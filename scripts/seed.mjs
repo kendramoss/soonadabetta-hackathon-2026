@@ -28,7 +28,14 @@ if (!JIRA_BASE_URL || !JIRA_EMAIL || !JIRA_API_TOKEN) {
   console.error('Set JIRA_BASE_URL, JIRA_EMAIL and JIRA_API_TOKEN (copy .env.example to .env).');
   process.exit(1);
 }
-const BASE = JIRA_BASE_URL.replace(/\/$/, '');
+// Keep only https://<site>.atlassian.net, even if a full page URL was pasted in.
+let BASE;
+try {
+  BASE = new URL(JIRA_BASE_URL.trim()).origin;
+} catch {
+  console.error(`JIRA_BASE_URL must look like https://your-site.atlassian.net (got "${JIRA_BASE_URL}").`);
+  process.exit(1);
+}
 const AUTH = `Basic ${Buffer.from(`${JIRA_EMAIL}:${JIRA_API_TOKEN}`).toString('base64')}`;
 
 async function call(method, path, body) {
@@ -38,8 +45,15 @@ async function call(method, path, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${text}`);
-  return text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(`${method} ${path} → ${res.status}: ${text.slice(0, 300)}`);
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      `${method} ${path} returned a web page, not data. Check JIRA_BASE_URL (${BASE}) and that your email and API token are right.`,
+    );
+  }
 }
 
 const adf = (...paragraphs) => ({
