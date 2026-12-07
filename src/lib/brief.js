@@ -132,7 +132,13 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
 
   const rank = (list) =>
     [...list]
-      .map((i) => ({ ...i, score: score(i, start, end), reason: reasonFor(i, start, end), shiftsOpen: shiftsOpen(i, end) }))
+      .map((i) => ({
+        ...i,
+        score: score(i, start, end),
+        reason: reasonFor(i, start, end),
+        shiftsOpen: shiftsOpen(i, end),
+        isNew: !(ms(i.openedAt) < start),
+      }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
   const ranked = rank(openAtHandover);
@@ -156,6 +162,8 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       end: shift.end.toISOString(),
     },
     lines: lineStatuses(openAtHandover, cfg),
+    // Everything still open at handover, ranked. mustKnow and carryOvers are views of this.
+    open: ranked,
     mustKnow,
     carryOvers,
     newThisShift,
@@ -189,6 +197,7 @@ export function summariseForAgent(brief) {
     generatedAt: brief.generatedAt,
     lines: brief.lines,
     mustKnow: brief.mustKnow.map(slim),
+    openSafetyIssues: (brief.open ?? brief.mustKnow).filter((i) => i.category === 'safety').map(slim),
     carryOvers: brief.carryOvers.map(slim),
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,

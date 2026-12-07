@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  ButtonGroup,
   Heading,
   Inline,
   Link,
+  LinkButton,
+  LoadingButton,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -13,7 +16,7 @@ import ForgeReconciler, {
   Text,
   xcss,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, rovo } from '@forge/bridge';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -32,7 +35,10 @@ const CATEGORY_APPEARANCE = {
 };
 
 const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'success' };
-const LINE_WORD = { red: 'Stop', amber: 'Watch', green: 'Running' };
+const LINE_WORD = { red: 'Stopped', amber: 'Watch', green: 'Running' };
+
+// Must match the rovo:agent module in manifest.yml.
+const VICIS = { type: 'forge', agentKey: 'vicis-agent', agentName: 'Vicis' };
 
 const card = xcss({
   padding: 'space.200',
@@ -49,7 +55,9 @@ const lineCard = xcss({
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',
+  backgroundColor: 'elevation.surface.raised',
   minWidth: '200px',
+  maxWidth: '320px',
 });
 
 const formatTime = (iso) =>
@@ -62,13 +70,36 @@ const formatTime = (iso) =>
     minute: '2-digit',
   });
 
-function IssueRow({ issue, rank }) {
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Plain words for the supervisor; the raw error goes to the browser console. */
+function friendly(action, err) {
+  console.error(`Vicis Works: ${action} failed`, err);
+  const msg = String(err?.message ?? err ?? '');
+  if (/Unknown shift/i.test(msg)) return "That shift's handover is no longer available. Reload the board and try again.";
+  if (/\b(401|403)\b|permission|scope/i.test(msg)) return "Vicis Works doesn't have permission to read this Jira project.";
+  if (/\b(5\d\d)\b|timed? ?out|network|fetch/i.test(msg)) return 'Jira is not responding right now. Try again in a moment.';
+  return "Something went wrong talking to Jira. Try again, and if it keeps happening, check the app's logs.";
+}
+
+function ageText(issue) {
+  if (issue.isNew ?? issue.shiftsOpen <= 1) return 'new this shift';
+  return `open ${plural(issue.shiftsOpen, 'shift')}`;
+}
+
+function IssueRow({ issue, rank, showAge = true }) {
+  const meta = [
+    issue.line,
+    issue.machine,
+    showAge && issue.shiftsOpen != null ? ageText(issue) : null,
+    issue.assignee && `owner ${issue.assignee}`,
+  ];
   return (
     <Stack space="space.050">
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
-        <Lozenge appearance={CATEGORY_APPEARANCE[issue.category]} isBold>
-          {CATEGORY_LABEL[issue.category]}
+        <Lozenge appearance={CATEGORY_APPEARANCE[issue.category] ?? 'default'} isBold>
+          {CATEGORY_LABEL[issue.category] ?? 'Task'}
         </Lozenge>
         <Link href={issue.url} openNewTab>
           {issue.key}
@@ -76,9 +107,7 @@ function IssueRow({ issue, rank }) {
         <Text>{issue.summary}</Text>
       </Inline>
       <Text size="small" color="color.text.subtle">
-        {[issue.line, issue.machine, issue.reason?.split(' · ').slice(-1)[0], issue.assignee && `owner ${issue.assignee}`]
-          .filter(Boolean)
-          .join(' · ')}
+        {meta.filter(Boolean).join(' · ')}
       </Text>
       {issue.lastComment ? (
         <Text size="small">
@@ -95,7 +124,7 @@ function Lines({ lines }) {
       {lines.map((l) => (
         <Box key={l.line} xcss={lineCard}>
           <Stack space="space.050">
-            <Inline space="space.100" alignBlock="center">
+            <Inline space="space.100" alignBlock="center" spread="space-between">
               <Strong>{l.line}</Strong>
               <Lozenge appearance={LINE_APPEARANCE[l.status]} isBold>
                 {LINE_WORD[l.status]}
@@ -106,6 +135,20 @@ function Lines({ lines }) {
         </Box>
       ))}
     </Inline>
+  );
+}
+
+function Section({ title, count, children }) {
+  return (
+    <Box xcss={card}>
+      <Stack space="space.200">
+        <Inline space="space.100" alignBlock="center">
+          <Heading size="medium">{title}</Heading>
+          {count ? <Lozenge>{String(count)}</Lozenge> : null}
+        </Inline>
+        {children}
+      </Stack>
+    </Box>
   );
 }
 
@@ -125,9 +168,9 @@ function Acknowledge({ brief, onAck, busy }) {
       <Stack space="space.100">
         <Text>Read the handover, then take the turn so everyone knows you're briefed.</Text>
         <Inline>
-          <Button appearance="primary" onClick={onAck} isDisabled={busy}>
+          <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
             Take the turn
-          </Button>
+          </LoadingButton>
         </Inline>
       </Stack>
     </SectionMessage>
@@ -136,24 +179,41 @@ function Acknowledge({ brief, onAck, busy }) {
 
 function App() {
   const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null); // { message, retry }
+  const [busy, setBusy] = useState(null); // name of the call in flight
+  const [rovoReady, setRovoReady] = useState(false);
 
-  const run = async (name, payload) => {
-    setBusy(true);
+  const run = async (name, payload, label) => {
+    setBusy(name);
     setError(null);
     try {
       return await invoke(name, payload);
     } catch (err) {
-      setError(err?.message ?? String(err));
+      setError({ message: friendly(label, err), retry: () => run(name, payload, label).then(apply(name)) });
       return null;
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
+  // What to do with each call's result, so a retry lands in the same place.
+  const apply = (name) => (result) => {
+    if (!result) return;
+    if (name === 'acknowledge') {
+      setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: result } } : d));
+    } else {
+      setData(result);
+    }
+  };
+
+  const load = () => run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+
   useEffect(() => {
-    run('getBoard').then((d) => d && setData(d));
+    load();
+    rovo
+      .isEnabled()
+      .then((ok) => setRovoReady(!!ok))
+      .catch(() => setRovoReady(false));
   }, []);
 
   if (!data && !error) {
@@ -168,39 +228,86 @@ function App() {
   if (!data) {
     return (
       <SectionMessage appearance="error" title="Couldn't load the handover">
-        <Text>{error}</Text>
+        <Stack space="space.100">
+          <Text>{error.message}</Text>
+          <Inline>
+            <LoadingButton onClick={load} isLoading={busy === 'getBoard'}>
+              Try again
+            </LoadingButton>
+          </Inline>
+        </Stack>
       </SectionMessage>
     );
   }
 
   const { brief, clock } = data;
 
-  const acknowledge = async () => {
-    const ack = await run('acknowledge', { shiftKey: brief.shift.key });
-    if (ack) setData({ ...data, brief: { ...brief, acknowledgement: ack } });
+  const acknowledge = () =>
+    run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
+  const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
+
+  const askVicis = async () => {
+    try {
+      await rovo.open({ ...VICIS, prompt: `Brief me on the ${brief.shift.name.toLowerCase()} shift that just ended.` });
+    } catch (err) {
+      console.error('Vicis Works: opening Rovo failed', err);
+      setError({ message: "Couldn't open Rovo. Use Ask Rovo in the top bar and pick Vicis.", retry: null });
+    }
   };
 
-  const regenerate = async () => {
-    const d = await run('regenerate');
-    if (d) setData(d);
-  };
+  const { counts } = brief;
 
   return (
     <Stack space="space.300">
-      <Stack space="space.050">
+      <Stack space="space.100">
         <Heading size="large">Shift handover</Heading>
         <Text>
-          <Strong>{brief.shift.label}</Strong> → now on: {clock.current.label}
+          <Strong>{brief.shift.label}</Strong>
         </Text>
         <Text size="small" color="color.text.subtle">
-          Generated {formatTime(brief.generatedAt)} · {brief.counts.open} open · {brief.counts.new} new ·{' '}
-          {brief.counts.resolved} resolved · {brief.counts.carriedOver} carried over
+          Now on: {clock.current.label} · built {formatTime(brief.generatedAt)}
         </Text>
+        <Inline space="space.100" shouldWrap>
+          {counts.safety ? (
+            <Lozenge appearance="removed" isBold>
+              {plural(counts.safety, 'safety issue')}
+            </Lozenge>
+          ) : null}
+          <Lozenge>{`${counts.open} open`}</Lozenge>
+          <Lozenge appearance="new">{`${counts.new} new`}</Lozenge>
+          <Lozenge appearance="success">{`${counts.resolved} resolved`}</Lozenge>
+          <Lozenge appearance="moved">{`${counts.carriedOver} carried over`}</Lozenge>
+        </Inline>
+        <ButtonGroup label="Handover actions">
+          {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
+          {brief.confluenceUrl ? (
+            <LinkButton href={brief.confluenceUrl} target="_blank">
+              Open in Confluence
+            </LinkButton>
+          ) : null}
+          <LoadingButton
+            appearance="subtle"
+            onClick={regenerate}
+            isLoading={busy === 'regenerate'}
+            isDisabled={!!busy}
+          >
+            Rebuild handover
+          </LoadingButton>
+        </ButtonGroup>
       </Stack>
 
       {error ? (
-        <SectionMessage appearance="warning" title="Something went wrong">
-          <Text>{error}</Text>
+        <SectionMessage appearance="warning" title="That didn't work">
+          <Stack space="space.100">
+            <Text>{error.message}</Text>
+            {error.retry ? (
+              <Inline>
+                <Button onClick={error.retry} isDisabled={!!busy}>
+                  Try again
+                </Button>
+              </Inline>
+            ) : null}
+          </Stack>
         </SectionMessage>
       ) : null}
 
@@ -211,67 +318,46 @@ function App() {
         <Lines lines={brief.lines} />
       </Stack>
 
-      <Box xcss={card}>
-        <Stack space="space.200">
-          <Heading size="medium">Must know</Heading>
-          {brief.mustKnow.length ? (
-            brief.mustKnow.map((i, n) => <IssueRow key={i.key} issue={i} rank={n + 1} />)
-          ) : (
-            <Text>Nothing open. A quiet shift.</Text>
-          )}
-        </Stack>
-      </Box>
+      <Section title="Must know">
+        {brief.mustKnow.length ? (
+          brief.mustKnow.map((i, n) => <IssueRow key={i.key} issue={i} rank={n + 1} />)
+        ) : (
+          <Text>Nothing open. A quiet shift.</Text>
+        )}
+      </Section>
 
-      <Box xcss={card}>
-        <Stack space="space.200">
-          <Heading size="medium">Carried over</Heading>
-          {brief.carryOvers.length ? (
-            brief.carryOvers.map((i) => (
-              <Stack key={i.key} space="space.050">
-                <Inline space="space.100" alignBlock="center">
-                  <Lozenge appearance={i.shiftsOpen >= 3 ? 'removed' : 'moved'}>{`open ${i.shiftsOpen} shifts`}</Lozenge>
-                </Inline>
-                <IssueRow issue={i} />
-              </Stack>
-            ))
-          ) : (
-            <Text>Nothing carried over.</Text>
-          )}
-        </Stack>
-      </Box>
-
-      <Box xcss={card}>
-        <Stack space="space.100">
-          <Heading size="medium">Resolved this shift</Heading>
-          {brief.resolvedThisShift.length ? (
-            brief.resolvedThisShift.map((i) => (
-              <Inline key={i.key} space="space.100" alignBlock="center">
-                <Lozenge appearance="success">Done</Lozenge>
-                <Link href={i.url} openNewTab>
-                  {i.key}
-                </Link>
-                <Text>{i.summary}</Text>
+      <Section title="Carried over" count={brief.carryOvers.length}>
+        {brief.carryOvers.length ? (
+          brief.carryOvers.map((i) => (
+            <Stack key={i.key} space="space.050">
+              <Inline>
+                <Lozenge appearance={i.shiftsOpen >= 3 ? 'removed' : 'moved'}>
+                  {`open ${plural(i.shiftsOpen, 'shift')}`}
+                </Lozenge>
               </Inline>
-            ))
-          ) : (
-            <Text>Nothing resolved this shift.</Text>
-          )}
-        </Stack>
-      </Box>
+              <IssueRow issue={i} showAge={false} />
+            </Stack>
+          ))
+        ) : (
+          <Text>Nothing carried over.</Text>
+        )}
+      </Section>
 
-      <Inline space="space.100" alignBlock="center">
-        <Button onClick={regenerate} isDisabled={busy}>
-          Rebuild handover
-        </Button>
-        {brief.confluenceUrl ? (
-          <Link href={brief.confluenceUrl} openNewTab>
-            Open in Confluence
-          </Link>
-        ) : null}
-        <Text size="small" color="color.text.subtle">
-          Ask Vicis in Rovo: "Has Moulder-07 overheated before?"
-        </Text>
-      </Inline>
+      <Section title="Resolved this shift" count={brief.resolvedThisShift.length}>
+        {brief.resolvedThisShift.length ? (
+          brief.resolvedThisShift.map((i) => (
+            <Inline key={i.key} space="space.100" alignBlock="center" shouldWrap>
+              <Lozenge appearance="success">Done</Lozenge>
+              <Link href={i.url} openNewTab>
+                {i.key}
+              </Link>
+              <Text>{i.summary}</Text>
+            </Inline>
+          ))
+        ) : (
+          <Text>Nothing resolved this shift.</Text>
+        )}
+      </Section>
     </Stack>
   );
 }

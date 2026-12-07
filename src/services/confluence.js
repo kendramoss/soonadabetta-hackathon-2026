@@ -41,38 +41,112 @@ export function renderHandoverPage(brief) {
   ].join('\n');
 }
 
-/** Publish the brief as a Confluence page. Never throws: Confluence is a nice-to-have. */
+/** Confluence label for a machine or line, matching the Jira label convention. */
+export const machineLabel = (machine) => `machine-${String(machine).toLowerCase().replace(/\s+/g, '-').replace(/^machine-/, '')}`;
+export const lineLabel = (line) => String(line).toLowerCase().trim().replace(/\s+/g, '-');
+
+// CQL string literal: escape backslashes and quotes.
+const cqlString = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+
+/** CQL for plant-memory pages about machines and/or a line (pages carry matching labels). */
+export function plantMemoryCql({ spaceKey, machine, machines = [], line }) {
+  const labels = [...new Set([...machines, machine].filter(Boolean).map(machineLabel))];
+  if (line) labels.push(lineLabel(line));
+  if (!labels.length) return null;
+  return `space = ${cqlString(spaceKey)} AND type = page AND label in (${labels.map(cqlString).join(', ')}) ORDER BY lastmodified DESC`;
+}
+
+const json = { Accept: 'application/json' };
+
+async function findSpace() {
+  const res = await api
+    .asApp()
+    .requestConfluence(route`/wiki/api/v2/spaces?keys=${CONFIG.confluenceSpaceKey}`, { headers: json });
+  if (!res.ok) {
+    console.warn(`Confluence space lookup failed (${res.status}): ${await res.text()}`);
+    return null;
+  }
+  const space = (await res.json()).results?.[0];
+  if (!space) console.warn(`Confluence space ${CONFIG.confluenceSpaceKey} not found`);
+  return space ?? null;
+}
+
+async function findPageByTitle(spaceId, title) {
+  const res = await api
+    .asApp()
+    .requestConfluence(route`/wiki/api/v2/pages?space-id=${spaceId}&title=${title}&status=current`, { headers: json });
+  return res.ok ? ((await res.json()).results?.[0] ?? null) : null;
+}
+
+const pageUrl = (page, base) => {
+  const webui = page?._links?.webui;
+  const root = page?._links?.base ?? base;
+  return webui && root ? `${root}${webui}` : null;
+};
+
+/**
+ * Publish the brief as a Confluence page, updating it if this shift already has one
+ * (so "Rebuild handover" never hits Confluence's duplicate-title rule).
+ * Never throws: Confluence is a nice-to-have.
+ */
 export async function publishHandoverPage(brief) {
   if (!CONFIG.publishToConfluence) return null;
   try {
-    const spaceRes = await api
-      .asApp()
-      .requestConfluence(route`/wiki/api/v2/spaces?keys=${CONFIG.confluenceSpaceKey}`, {
-        headers: { Accept: 'application/json' },
-      });
-    const space = spaceRes.ok ? (await spaceRes.json()).results?.[0] : null;
-    if (!space) {
-      console.warn(`Confluence space ${CONFIG.confluenceSpaceKey} not found`);
-      return null;
-    }
-    const res = await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        spaceId: space.id,
-        status: 'current',
-        title: `Handover: ${brief.shift.label}`,
-        body: { representation: 'storage', value: renderHandoverPage(brief) },
-      }),
-    });
+    const space = await findSpace();
+    if (!space) return null;
+    const title = `Handover: ${brief.shift.label}`;
+    const body = { representation: 'storage', value: renderHandoverPage(brief) };
+    const existing = await findPageByTitle(space.id, title);
+
+    const res = existing
+      ? await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${existing.id}`, {
+          method: 'PUT',
+          headers: { ...json, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: existing.id,
+            status: 'current',
+            title,
+            body,
+            version: { number: (existing.version?.number ?? 1) + 1, message: 'Rebuilt by Vicis Works' },
+          }),
+        })
+      : await api.asApp().requestConfluence(route`/wiki/api/v2/pages`, {
+          method: 'POST',
+          headers: { ...json, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ spaceId: space.id, status: 'current', title, body }),
+        });
     if (!res.ok) {
-      console.warn(`Confluence page not created (${res.status}): ${await res.text()}`);
-      return null;
+      console.warn(`Confluence page not ${existing ? 'updated' : 'created'} (${res.status}): ${await res.text()}`);
+      return pageUrl(existing, null);
     }
-    const page = await res.json();
-    return page._links?.base && page._links?.webui ? `${page._links.base}${page._links.webui}` : null;
+    return pageUrl(await res.json(), null);
   } catch (err) {
     console.warn('Confluence publish failed', err);
     return null;
+  }
+}
+
+/** Plant-memory pages (fixes, SOPs) for a machine or line. Never throws; [] when off or not found. */
+export async function findPlantMemory({ machines = [], line } = {}) {
+  if (!CONFIG.publishToConfluence) return [];
+  const cql = plantMemoryCql({ spaceKey: CONFIG.confluenceSpaceKey, machines, line });
+  if (!cql) return [];
+  try {
+    const res = await api
+      .asApp()
+      .requestConfluence(route`/wiki/rest/api/search?cql=${cql}&limit=5`, { headers: json });
+    if (!res.ok) {
+      console.warn(`Confluence search failed (${res.status}): ${await res.text()}`);
+      return [];
+    }
+    const data = await res.json();
+    const base = data._links?.base ?? '';
+    return (data.results ?? []).map((r) => ({
+      title: r.content?.title ?? r.title,
+      url: r.url ? `${base}${r.url}` : pageUrl(r.content, base),
+    }));
+  } catch (err) {
+    console.warn('Confluence search failed', err);
+    return [];
   }
 }

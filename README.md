@@ -80,18 +80,21 @@ npm run seed -- --clean          # wipe earlier seed issues first, then recreate
 
 Then click **Rebuild handover** on the Shift Board. Seed issues carry their real-world timestamps in an issue property (`vicis`), because Jira won't let you back-date `created`.
 
-If you set `CONFLUENCE_SPACE_KEY`, the seed also creates two "plant memory" pages (the Moulder-07 fix and the Line 3 start-up SOP), which the agent can point people to.
+If you set `CONFLUENCE_SPACE_KEY`, the seed also creates two "plant memory" pages (the Moulder-07 fix and the Line 3 start-up SOP). They carry the same labels as the Jira issues (`machine-moulder-07`, `line-3`), so `get-line-history` returns them as `relatedPages` and Vicis links them.
 
-### Confluence handover pages (optional)
+### Confluence
 
-1. Uncomment the three Confluence scopes in `manifest.yml`.
-2. Set `publishToConfluence: true` and `confluenceSpaceKey` in `src/lib/config.js`.
-3. Run `forge deploy` and accept the new scopes with `forge install --upgrade`.
+Handover pages and plant-memory search are on by default (`publishToConfluence` and `confluenceSpaceKey` in `src/lib/config.js`; the Confluence scopes are in `manifest.yml`).
+
+1. Create a Confluence space with the key in `confluenceSpaceKey` (default `PLANT`).
+2. Run `forge deploy` and accept the new scopes with `forge install --upgrade`.
+
+Each handover becomes a page titled `Handover: <shift>`. Rebuilding a shift updates its page rather than creating a duplicate. If the space is missing, the board just shows no Confluence link.
 
 ## Development
 
 ```bash
-npm test                         # unit tests for shift maths and brief ranking
+npm test                         # unit tests: shift maths, brief ranking, Confluence, dates
 forge lint                       # manifest and code checks
 forge tunnel                     # live-reload against your dev site
 forge logs                       # scheduler and action logs

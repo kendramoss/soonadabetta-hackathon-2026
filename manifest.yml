@@ -27,9 +27,19 @@ modules:
 
         How to answer:
         - For "what happened", "what do I need to know" or "brief me" questions, call get-shift-brief.
-        - For questions about items still open from earlier shifts, call get-carry-overs.
+          Use shift "current" for the shift in progress, or a key like 2026-12-07-C for a specific shift.
+        - For "any safety issues?", call get-shift-brief and report openSafetyIssues. If it is empty,
+          say plainly that there are no open safety issues.
+        - For "what is still open", "what's overdue" or "what has been open longest", call get-carry-overs
+          (add the line if one is named). openItems is sorted longest-open first.
         - For "has this happened before", "who fixed it", or history questions about a line or a
           machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
+          A family name like "conveyor" covers every conveyor; say which machines matched.
+          If it returns relatedPages, link them by title: they hold the plant's known fixes and SOPs.
+        - If an action returns a note saying a line or machine doesn't exist, say so and list the ones that do.
+          Do not guess a close match.
+        - If the question is vague, call get-shift-brief, give the top three things in one line each,
+          then offer two or three specific follow-up questions.
         - Prefer these Vicis actions over general Jira search for shift and machine questions.
         - Lead with safety issues, then lines that are down, then quality holds.
         - Always cite Jira issue keys (e.g. PLANT-12) so the supervisor can open them.
@@ -63,9 +73,10 @@ modules:
       actionVerb: GET
       description: >
         Returns the handover brief for a factory shift: status of each
-        production line, the top things the next shift must know, items carried
-        over from earlier shifts, and what was resolved. Use this when the user
-        asks what happened on a shift.
+        production line, the top things the next shift must know, open safety
+        issues, items carried over from earlier shifts, and what was resolved.
+        Use this when the user asks what happened on a shift, asks about safety,
+        or asks something vague about the plant.
       inputs:
         shift:
           title: Shift
@@ -80,23 +91,25 @@ modules:
       function: actionCarryOvers
       actionVerb: GET
       description: >
-        Returns open issues that have been carried over across shifts, with how
-        many shifts each has been open. Use this when the user asks what is
-        still open or overdue.
+        Returns everything still open at the last handover, longest-open first,
+        with how many shifts each has been open and whether it was carried over
+        from an earlier shift. Use this when the user asks what is still open,
+        overdue, or has been open longest, optionally for one line.
       inputs:
         line:
           title: Production line
           type: string
           required: false
-          description: Optional line name to filter by, e.g. "Line 3".
+          description: Optional line to filter by, e.g. "Line 3" (also accepts "L3" or "3").
     - key: get-line-history
       name: Get line or machine history
       function: actionLineHistory
       actionVerb: GET
       description: >
         Returns past issues for a production line or machine, including how each
-        was fixed and who handled it. Use this for "has this happened before" or
-        "who fixed it" questions.
+        was fixed and who handled it, plus related Confluence pages (known fixes
+        and SOPs). Use this for "has this happened before" or "who fixed it"
+        questions.
       inputs:
         line:
           title: Production line
@@ -107,7 +120,9 @@ modules:
           title: Machine
           type: string
           required: false
-          description: Machine name, e.g. "moulder-07" or "Moulder-07".
+          description: >
+            Machine name, e.g. "moulder-07", "Moulder 7", or a family like
+            "conveyor" to cover every conveyor.
         days:
           title: Days to look back
           type: integer
@@ -135,11 +150,11 @@ permissions:
     - read:jira-work
     - read:jira-user
     - storage:app
-    # To publish handover pages to Confluence, uncomment these and set
-    # publishToConfluence: true in src/lib/config.js (see README).
-    # - read:space:confluence
-    # - read:page:confluence
-    # - write:page:confluence
+    # Confluence handover pages and plant-memory search (publishToConfluence in src/lib/config.js).
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - search:confluence
 
 app:
   runtime:

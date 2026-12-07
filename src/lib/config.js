@@ -22,7 +22,8 @@ export const CONFIG = {
   // Generate the brief this long after a shift ends at the latest (scheduler runs hourly).
   generateWindowHours: 3,
 
-  // Confluence history pages. Also uncomment the Confluence scopes in manifest.yml.
-  publishToConfluence: false,
+  // Confluence: publishes each handover as a page and lets Vicis link plant-memory pages
+  // (fixes, SOPs) labelled with a machine or line. Needs the Confluence scopes in manifest.yml.
+  publishToConfluence: true,
   confluenceSpaceKey: 'PLANT',
 };

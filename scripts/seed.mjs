@@ -279,24 +279,40 @@ async function confluencePages() {
   const pages = [
     {
       title: 'Moulder-07 overheating fix',
+      labels: ['machine-moulder-07', 'line-3', 'plant-memory'],
       body: '<p>Symptom: barrel zone 3 over-temperature alarm, short shots.</p><p>Check in this order:</p><ol><li>Cooling water filter: clean if more than a third blocked.</li><li>Thermocouple TC-3: compare against a handheld probe. Replace if off by more than 5°C.</li><li>Cooling tower pump: check it has not tripped.</li></ol><p>Run at 80% speed until TC-3 is verified.</p>',
     },
     {
       title: 'Line 3 SOP: Moulder start-up after a stop',
+      labels: ['line-3', 'machine-moulder-07', 'plant-memory'],
       body: '<ol><li>Confirm all zone temperatures are within ±5°C of setpoint.</li><li>Purge 3 shots.</li><li>QA first-off approval before releasing product.</li></ol>',
     },
   ];
   for (const p of pages) {
     try {
-      await call('POST', '/wiki/api/v2/pages', {
-        spaceId: space.id,
-        status: 'current',
-        title: p.title,
-        body: { representation: 'storage', value: p.body },
-      });
-      console.log(`  created page "${p.title}"`);
+      // Reuse the page if an earlier seed made it, so re-seeding just re-applies the labels.
+      const found = await call(
+        'GET',
+        `/wiki/api/v2/pages?space-id=${space.id}&title=${encodeURIComponent(p.title)}&status=current`,
+      );
+      let page = found.results?.[0];
+      if (!page) {
+        page = await call('POST', '/wiki/api/v2/pages', {
+          spaceId: space.id,
+          status: 'current',
+          title: p.title,
+          body: { representation: 'storage', value: p.body },
+        });
+      }
+      // Labels let Vicis find the page from a machine or line (see findPlantMemory).
+      await call(
+        'POST',
+        `/wiki/rest/api/content/${page.id}/label`,
+        p.labels.map((name) => ({ prefix: 'global', name })),
+      );
+      console.log(`  ${found.results?.[0] ? 'labelled' : 'created'} page "${p.title}"`);
     } catch (err) {
-      console.warn(`  ! page "${p.title}" not created (it may already exist)`);
+      console.warn(`  ! page "${p.title}": ${err.message}`);
     }
   }
 }
