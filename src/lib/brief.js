@@ -1,0 +1,199 @@
+// Pure handover logic: turns Jira issues into a deterministic shift brief.
+// No AI here on purpose, so the Shift Board never depends on a model being available.
+import { CONFIG } from './config.js';
+import { SHIFT_LENGTH_MS, shiftLabel } from './shifts.js';
+
+const CATEGORY_WEIGHT = {
+  safety: 100,
+  'line-down': 90,
+  'quality-hold': 70,
+  breakdown: 60,
+  task: 20,
+};
+
+const CATEGORY_LABEL = {
+  safety: 'Safety',
+  'line-down': 'Line down',
+  'quality-hold': 'Quality hold',
+  breakdown: 'Breakdown',
+  task: 'Task',
+};
+
+const PRIORITY_BONUS = { highest: 15, high: 8 };
+
+/** Flatten Atlassian Document Format (or a plain string) to text. */
+export function adfToText(node) {
+  if (!node) return '';
+  if (typeof node === 'string') return node;
+  if (node.type === 'text') return node.text ?? '';
+  const children = (node.content ?? []).map(adfToText).join(node.type === 'doc' ? '\n' : '');
+  return node.type === 'paragraph' ? `${children}\n` : children;
+}
+
+function categorise(labels, typeName) {
+  const set = new Set(labels.map((l) => l.toLowerCase()));
+  const type = (typeName ?? '').toLowerCase();
+  if (set.has('safety') || type === 'safety') return 'safety';
+  if (set.has('line-down')) return 'line-down';
+  if (set.has('quality-hold') || type === 'quality hold') return 'quality-hold';
+  if (set.has('breakdown') || type === 'breakdown') return 'breakdown';
+  return 'task';
+}
+
+/**
+ * Normalise a raw Jira issue (REST v3 search result) into the shape the brief uses.
+ * The optional `vicis` issue property lets seed data carry realistic timestamps,
+ * since Jira does not let you back-date `created`.
+ */
+export function normaliseIssue(raw, siteUrl = '') {
+  const f = raw.fields ?? {};
+  const prop = raw.properties?.vicis ?? {};
+  const labels = f.labels ?? [];
+  const machineLabel = labels.find((l) => l.toLowerCase().startsWith('machine-'));
+  const comments = f.comment?.comments ?? [];
+  const last = comments[comments.length - 1];
+  const done = f.status?.statusCategory?.key === 'done';
+  return {
+    key: raw.key,
+    url: siteUrl ? `${siteUrl.replace(/\/$/, '')}/browse/${raw.key}` : `/browse/${raw.key}`,
+    summary: f.summary ?? '',
+    category: categorise(labels, f.issuetype?.name),
+    line: f.components?.[0]?.name ?? 'Unassigned',
+    machine: machineLabel ? machineLabel.slice('machine-'.length) : null,
+    status: f.status?.name ?? 'Unknown',
+    done,
+    priority: f.priority?.name ?? null,
+    assignee: f.assignee?.displayName ?? null,
+    openedAt: prop.openedAt ?? f.created ?? null,
+    lastActivityAt: prop.occurredAt ?? f.updated ?? null,
+    resolvedAt: done ? prop.resolvedAt ?? f.resolutiondate ?? f.updated ?? null : null,
+    lastComment: last ? adfToText(last.body).trim() : null,
+    lastCommentBy: last?.author?.displayName ?? null,
+  };
+}
+
+const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);
+const within = (iso, start, end) => {
+  const t = ms(iso);
+  return t >= start && t < end;
+};
+
+function shiftsOpen(issue, shiftEnd) {
+  const opened = ms(issue.openedAt);
+  if (Number.isNaN(opened)) return 1;
+  return Math.max(1, Math.ceil((shiftEnd - opened) / SHIFT_LENGTH_MS));
+}
+
+// Category dominates (x10 keeps every tier ahead of the max 50 bonus points),
+// so a safety issue always outranks a line-down, whatever its priority or age.
+function score(issue, start, end) {
+  let s = (CATEGORY_WEIGHT[issue.category] ?? 0) * 10;
+  s += PRIORITY_BONUS[(issue.priority ?? '').toLowerCase()] ?? 0;
+  if (within(issue.lastActivityAt, start, end) || within(issue.openedAt, start, end)) s += 10;
+  s += Math.min(25, (shiftsOpen(issue, end) - 1) * 5);
+  return s;
+}
+
+function reasonFor(issue, start, end) {
+  const parts = [CATEGORY_LABEL[issue.category]];
+  if (issue.machine) parts.push(issue.machine);
+  const n = shiftsOpen(issue, end);
+  if (ms(issue.openedAt) < start) parts.push(`open ${n} shifts`);
+  else parts.push('new this shift');
+  return parts.join(' · ');
+}
+
+function lineStatuses(openIssues, cfg) {
+  const names = [...new Set([...cfg.lines, ...openIssues.map((i) => i.line)])].filter(
+    (n) => n !== 'Unassigned' || openIssues.some((i) => i.line === 'Unassigned'),
+  );
+  return names.map((line) => {
+    const issues = openIssues.filter((i) => i.line === line);
+    const red = issues.filter((i) => i.category === 'safety' || i.category === 'line-down');
+    const amber = issues.filter((i) => i.category === 'breakdown' || i.category === 'quality-hold');
+    const status = red.length ? 'red' : amber.length ? 'amber' : 'green';
+    const headline = (red[0] ?? amber[0])?.summary ?? 'Running normally';
+    return { line, status, headline, openCount: issues.length };
+  });
+}
+
+/**
+ * Build the handover brief for one shift.
+ * @param {{ issues: object[], shift: {key,id,name,start,end}, now?: Date, siteUrl?: string, cfg?: object }} args
+ */
+export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg = CONFIG }) {
+  const start = shift.start.getTime();
+  const end = shift.end.getTime();
+  // Only issues that existed by the end of the shift are part of its story.
+  const existed = issues.filter((i) => Number.isNaN(ms(i.openedAt)) || ms(i.openedAt) < end);
+
+  // Open at handover time = not done, or done only after the shift ended.
+  const openAtHandover = existed.filter((i) => !i.done || ms(i.resolvedAt) >= end);
+
+  const rank = (list) =>
+    [...list]
+      .map((i) => ({ ...i, score: score(i, start, end), reason: reasonFor(i, start, end), shiftsOpen: shiftsOpen(i, end) }))
+      .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
+
+  const ranked = rank(openAtHandover);
+  const mustKnow = ranked.slice(0, 3);
+  const carryOvers = ranked
+    .filter((i) => ms(i.openedAt) < start)
+    .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);
+  const newThisShift = existed.filter((i) => within(i.openedAt, start, end));
+  const resolvedThisShift = existed.filter((i) => i.done && within(i.resolvedAt, start, end));
+
+  return {
+    version: 1,
+    generatedAt: now.toISOString(),
+    siteUrl,
+    shift: {
+      key: shift.key,
+      id: shift.id,
+      name: shift.name,
+      label: shiftLabel(shift, cfg),
+      start: shift.start.toISOString(),
+      end: shift.end.toISOString(),
+    },
+    lines: lineStatuses(openAtHandover, cfg),
+    mustKnow,
+    carryOvers,
+    newThisShift,
+    resolvedThisShift,
+    counts: {
+      open: openAtHandover.length,
+      new: newThisShift.length,
+      resolved: resolvedThisShift.length,
+      carriedOver: carryOvers.length,
+      safety: openAtHandover.filter((i) => i.category === 'safety').length,
+    },
+  };
+}
+
+/** A compact version for Rovo actions, so the agent gets signal, not noise. */
+export function summariseForAgent(brief) {
+  const slim = (i) => ({
+    key: i.key,
+    summary: i.summary,
+    category: CATEGORY_LABEL[i.category],
+    line: i.line,
+    machine: i.machine,
+    status: i.status,
+    assignee: i.assignee,
+    shiftsOpen: i.shiftsOpen,
+    latestNote: i.lastComment,
+    url: i.url,
+  });
+  return {
+    shift: brief.shift.label,
+    generatedAt: brief.generatedAt,
+    lines: brief.lines,
+    mustKnow: brief.mustKnow.map(slim),
+    carryOvers: brief.carryOvers.map(slim),
+    resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
+    counts: brief.counts,
+    acknowledgement: brief.acknowledgement ?? null,
+  };
+}
+
+export { CATEGORY_LABEL };

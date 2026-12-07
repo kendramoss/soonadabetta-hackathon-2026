@@ -1,0 +1,143 @@
+modules:
+  # ── Shift Board: the handover screen the incoming supervisor opens ──
+  jira:globalPage:
+    - key: vicis-shift-board
+      resource: board
+      render: native
+      resolver:
+        function: resolver
+      title: Vicis Works · Shift Board
+
+  # ── Builds the handover automatically when a shift ends ──
+  scheduledTrigger:
+    - key: vicis-handover-scheduler
+      function: scheduler
+      interval: hour
+
+  # ── Rovo agent: ask follow-up questions about the handover ──
+  rovo:agent:
+    - key: vicis-agent
+      name: Vicis
+      description: Your shift handover assistant for the factory floor. Ask what happened on the last shift, what is still open, or whether a machine has failed before.
+      prompt: >
+        You are Vicis, a shift handover assistant for supervisors on a manufacturing floor.
+        Your job is to make sure the incoming shift starts fully briefed.
+
+        How to answer:
+        - For "what happened", "what do I need to know" or "brief me" questions, call get-shift-brief.
+        - For questions about items still open from earlier shifts, call get-carry-overs.
+        - For "has this happened before", "who fixed it", or history questions about a line
+          or a machine, call get-line-history with the line (e.g. "Line 3") and/or the
+          machine (e.g. "moulder-07").
+        - Lead with safety issues, then lines that are down, then quality holds.
+        - Always cite Jira issue keys (e.g. PLANT-12) so the supervisor can open them.
+        - Be brief and practical: short sentences, plain words, no filler. Supervisors read
+          this on the floor.
+        - If something is uncertain or missing from the data, say so plainly instead of guessing.
+        - Never invent issue keys, people, or fixes.
+      conversationStarters:
+        - Brief me on the last shift
+        - What is still open from earlier shifts?
+        - Has Moulder-07 overheated before?
+      actions:
+        - get-shift-brief
+        - get-carry-overs
+        - get-line-history
+
+  # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
+  rovo:mcp:
+    - key: vicis-mcp
+      name: Vicis Works shift handover
+      tools:
+        - get-shift-brief
+        - get-carry-overs
+        - get-line-history
+
+  action:
+    - key: get-shift-brief
+      name: Get shift brief
+      function: actionShiftBrief
+      actionVerb: GET
+      description: >
+        Returns the handover brief for a factory shift: status of each production line,
+        the top things the next shift must know, items carried over from earlier shifts,
+        and what was resolved. Use this when the user asks what happened on a shift.
+      inputs:
+        shift:
+          title: Shift
+          type: string
+          required: false
+          description: >
+            Which shift. "latest" (default) is the most recently finished shift.
+            "current" is the shift in progress. Or a shift key like 2026-12-07-C.
+    - key: get-carry-overs
+      name: Get carry-over items
+      function: actionCarryOvers
+      actionVerb: GET
+      description: >
+        Returns open issues that have been carried over across shifts, with how many shifts
+        each has been open. Use this when the user asks what is still open or overdue.
+      inputs:
+        line:
+          title: Production line
+          type: string
+          required: false
+          description: Optional line name to filter by, e.g. "Line 3".
+    - key: get-line-history
+      name: Get line or machine history
+      function: actionLineHistory
+      actionVerb: GET
+      description: >
+        Returns past issues for a production line or machine, including how each was fixed
+        and who handled it. Use this for "has this happened before" or "who fixed it" questions.
+      inputs:
+        line:
+          title: Production line
+          type: string
+          required: false
+          description: Line name, e.g. "Line 3".
+        machine:
+          title: Machine
+          type: string
+          required: false
+          description: Machine name, e.g. "moulder-07" or "Moulder-07".
+        days:
+          title: Days to look back
+          type: integer
+          required: false
+          description: How far back to search. Defaults to 120.
+
+  function:
+    - key: resolver
+      handler: index.resolverHandler
+    - key: scheduler
+      handler: index.schedulerHandler
+    - key: actionShiftBrief
+      handler: index.actionShiftBrief
+    - key: actionCarryOvers
+      handler: index.actionCarryOvers
+    - key: actionLineHistory
+      handler: index.actionLineHistory
+
+resources:
+  - key: board
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - storage:app
+    # To publish handover pages to Confluence, uncomment these and set
+    # publishToConfluence: true in src/lib/config.js (see README).
+    # - read:space:confluence
+    # - read:page:confluence
+    # - write:page:confluence
+
+app:
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+    architecture: arm64
+  # `forge register` replaces this with your real app ID.
+  id: ari:cloud:ecosystem::app/REPLACE-WITH-forge-register
