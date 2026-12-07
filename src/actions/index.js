@@ -5,6 +5,16 @@ import { getPreviousShift, resolveShift } from '../lib/shifts.js';
 import { getOrCreateBrief, previewHandover } from '../services/handover.js';
 import { getSiteUrl, searchIssues } from '../services/jira.js';
 
+/** "41 days ago", "6 hours ago" — so the agent states dates plainly. */
+export function ago(iso, now = Date.now()) {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  if (Number.isNaN(t)) return null;
+  const hours = Math.round((now - t) / 3.6e6);
+  if (hours < 1) return 'less than an hour ago';
+  if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
 const clean = (s) => (typeof s === 'string' ? s.trim() : '');
 // JQL string literal: escape backslashes and quotes.
 const jqlString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -61,8 +71,10 @@ export async function lineHistory(payload = {}) {
     .filter((i) => !i.openedAt || new Date(i.openedAt).getTime() >= cutoff)
     .sort((a, b) => new Date(b.openedAt) - new Date(a.openedAt));
 
+  const now = Date.now();
   return {
     query: { line: line || null, machine: machine || null, days },
+    note: 'openedAt / resolvedAt / happened are the real event dates. Jira "created" dates may differ for imported records; ignore them.',
     total: issues.length,
     resolvedBefore: issues.filter((i) => i.done).length,
     history: issues.map((i) => ({
@@ -72,6 +84,7 @@ export async function lineHistory(payload = {}) {
       line: i.line,
       machine: i.machine,
       status: i.status,
+      happened: ago(i.openedAt, now),
       openedAt: i.openedAt,
       resolvedAt: i.resolvedAt,
       handledBy: i.assignee ?? i.lastCommentBy,
