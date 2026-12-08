@@ -72,11 +72,9 @@ modules:
       function: actionShiftBrief
       actionVerb: GET
       description: >
-        Returns the handover brief for a factory shift: status of each
-        production line, the top things the next shift must know, open safety
-        issues, items carried over from earlier shifts, and what was resolved.
-        Use this when the user asks what happened on a shift, asks about safety,
-        or asks something vague about the plant.
+        Returns a shift's handover brief: line status, what the next shift must
+        know, open safety issues, carry-overs and what was resolved. Use for
+        "what happened" questions, safety questions or vague questions.
       inputs:
         shift:
           title: Shift
@@ -92,9 +90,8 @@ modules:
       actionVerb: GET
       description: >
         Returns everything still open at the last handover, longest-open first,
-        with how many shifts each has been open and whether it was carried over
-        from an earlier shift. Use this when the user asks what is still open,
-        overdue, or has been open longest, optionally for one line.
+        with how many shifts each has been open. Use when the user asks what is
+        still open, overdue or open longest, optionally for one line.
       inputs:
         line:
           title: Production line
@@ -106,10 +103,9 @@ modules:
       function: actionLineHistory
       actionVerb: GET
       description: >
-        Returns past issues for a production line or machine, including how each
-        was fixed and who handled it, plus related Confluence pages (known fixes
-        and SOPs). Use this for "has this happened before" or "who fixed it"
-        questions.
+        Returns past issues for a line or machine, how each was fixed and who
+        fixed it, plus related Confluence pages (known fixes and SOPs). Use for
+        "has this happened before" or "who fixed it" questions.
       inputs:
         line:
           title: Production line
