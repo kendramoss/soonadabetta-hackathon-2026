@@ -219,3 +219,11 @@ test('own labels are checked when saved', async () => {
   assert.equal(saved.categoryLabels, 'safety: hse');
   await saveSettings({ categoryLabels: '' });
 });
+
+test('the shift brief tool says whether anyone has taken the turn', async () => {
+  jira = plantJira({});
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
+  assert.equal(brief.error, undefined);
+  assert.equal(brief.turn.taken, false);
+  assert.match(brief.turn.note, /Nobody has taken the turn/);
+});

@@ -25,7 +25,7 @@ Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shi
 2. **Cite issue keys** (`PLANT-12`) for every item, so the supervisor can open it.
 3. **Use the tools' dates.** `happened`, `openedAt` and `resolvedAt` are the real event times. Jira's created dates are not, so don't use or mention them.
 4. **Check deadlines against `now`.** `get-shift-brief` and `get-carry-overs` return the plant's local time. If a note says "check by 09:00" and `now` is later, say it is overdue.
-5. **Read out the outgoing supervisor's notes.** `get-shift-brief` returns `handoverNotes`; mention them right after the top three items.
+5. **Read out the outgoing supervisor's notes.** `get-shift-brief` returns `handoverNotes`; mention them right after the top three items. `turn` says whether the incoming supervisor has taken the turn, and who and when.
 6. **Use the plant's memory.** An item with `happenedBefore` has failed the same way before: say when and how it was fixed. When `get-line-history` returns `relatedPages`, link them by title.
 7. **Check for gaps.** `get-shift-brief` returns `gaps`: open items nobody updated during the shift. Name them and ask whether to leave a note on them; say if nobody has taken the turn yet (`acknowledgement` is null).
 8. **Shift in progress:** if `inProgress` is true, first say what was raised this shift (`newThisShift`, or "nothing new yet"), then what is still open from earlier shifts.

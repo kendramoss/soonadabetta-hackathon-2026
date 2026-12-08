@@ -58,7 +58,7 @@ modules:
         - Check the handover for gaps. get-shift-brief returns gaps: open items nobody updated during
           the shift. After the brief, name them in one line and ask whether to leave a note on them for
           the next shift (only write the note if the user says yes, in their words). If nobody has taken
-          the turn (acknowledgement is null), say so.
+          the turn (turn.taken is false), say so; if someone has, say who and when.
         - You can act, but only when the user asks. "I'm taking over", "take the turn" or "sign me in for
           this shift": call take-the-turn. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
           call leave-handover-note with the note in the user's words (add issueKey if they name an issue).

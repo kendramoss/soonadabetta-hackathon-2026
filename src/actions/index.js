@@ -32,7 +32,14 @@ export async function shiftBrief(payload = {}) {
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
-  return { ...summariseForAgent(brief), inProgress, now: formatLocal(now) };
+  // Who took the turn (and when), so the agent can say whether the incoming supervisor has signed on.
+  const ack = brief.acknowledgement;
+  const turn = inProgress
+    ? { taken: false, note: 'This shift is still in progress; its handover is not given yet.' }
+    : ack
+      ? { taken: true, by: ack.displayName, at: formatLocal(ack.at) }
+      : { taken: false, note: 'Nobody has taken the turn for this handover yet.' };
+  return { ...summariseForAgent(brief), turn, inProgress, now: formatLocal(now) };
 }
 
 const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== 'Unassigned');
