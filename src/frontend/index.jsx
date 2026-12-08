@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  Checkbox,
   Heading,
   Label,
   Inline,
@@ -10,14 +11,21 @@ import ForgeReconciler, {
   LoadingButton,
   Lozenge,
   Popup,
+  ProgressTracker,
   SectionMessage,
   Select,
   Spinner,
   Stack,
   Strong,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
   Text,
   TextArea,
   Textfield,
+  Tooltip,
+  User,
   xcss,
 } from '@forge/react';
 import { invoke, rovo } from '@forge/bridge';
@@ -37,11 +45,20 @@ const URGENT = new Set(['safety', 'line-down']);
 // Centred in Jira's content area, which narrows when the sidebar or Rovo panel opens, so the
 // column moves with them.
 // The basic layout has no page margin of its own, so the column brings its own top and bottom space.
+// Space between a tab's name and what it shows.
+const tabBody = xcss({ paddingBlockStart: 'space.200', width: '100%' });
+
 const page = xcss({ width: '100%', maxWidth: '760px', paddingBlock: 'space.400' });
 
 // A running line needs no colour; only stopped and watch lines should catch the eye.
 const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'default' };
 const LINE_WORD = { red: 'Stopped', amber: 'Watch', green: 'Running' };
+const LINE_MEANING = {
+  red: 'Stopped: a line-down issue is open on this line.',
+  amber: 'Watch: running, but something open here needs attention.',
+  green: 'Running: nothing open that affects this line.',
+  safety: 'Safety: a safety issue is open on this line. Deal with it first.',
+};
 
 // Must match the rovo:agent module in manifest.yml.
 const VICIS = { type: 'forge', agentKey: 'vicis-agent', agentName: 'Vicis' };
@@ -55,16 +72,6 @@ const card = xcss({
   backgroundColor: 'elevation.surface.raised',
 });
 
-const lineCard = xcss({
-  padding: 'space.150',
-  borderRadius: 'border.radius.200',
-  borderWidth: 'border.width',
-  borderStyle: 'solid',
-  borderColor: 'color.border',
-  backgroundColor: 'elevation.surface.raised',
-  minWidth: '200px',
-  maxWidth: '240px',
-});
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
 const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
@@ -81,7 +88,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
 const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to)/;
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know)/;
 function userMessage(msg) {
   const m = msg.match(USER_ERRORS);
   if (!m) return null;
@@ -173,24 +180,14 @@ function SeenBefore({ memory, machine }) {
   );
 }
 
-function Lines({ lines }) {
+/** One tag per line: a safety issue outranks the running status. Hover says what it means. */
+function LineTag({ line }) {
   return (
-    <Inline space="space.150" shouldWrap>
-      {lines.map((l) => (
-        <Box key={l.line} xcss={lineCard}>
-          <Stack space="space.050">
-            <Inline space="space.100" alignBlock="center" spread="space-between">
-              <Strong>{l.line}</Strong>
-              {/* One tag per line: a safety issue outranks the running status. */}
-              <Lozenge appearance={l.safety ? 'removed' : LINE_APPEARANCE[l.status]}>
-                {l.safety ? 'Safety' : LINE_WORD[l.status]}
-              </Lozenge>
-            </Inline>
-            <Text size="small">{l.headline}</Text>
-          </Stack>
-        </Box>
-      ))}
-    </Inline>
+    <Tooltip content={LINE_MEANING[line.safety ? 'safety' : line.status]}>
+      <Lozenge appearance={line.safety ? 'removed' : LINE_APPEARANCE[line.status]}>
+        {line.safety ? 'Safety' : LINE_WORD[line.status]}
+      </Lozenge>
+    </Tooltip>
   );
 }
 
@@ -345,17 +342,6 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
   const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
-  // Closed by default: the supervisor reading the handover never needs these fields.
-  const [open, setOpen] = useState(false);
-  if (!open) {
-    return (
-      <Inline>
-        <Button appearance="subtle" onClick={() => setOpen(true)}>
-          Plant settings (Jira admins)
-        </Button>
-      </Inline>
-    );
-  }
   return (
     <Section title="Plant settings">
       <Text size="small" color="color.text.subtle">
@@ -437,17 +423,18 @@ function HelpContent() {
       <Stack space="space.200">
         <Stack space="space.050">
           <Strong>Starting your shift?</Strong>
-          <Text>1. Read Must know: the three things to deal with first.</Text>
+          <Text>Open the Start of shift tab.</Text>
+          <Text>1. Read each Must know item and tick "I've read this".</Text>
           <Text>2. Ask Vicis about anything that isn't clear.</Text>
-          <Text>3. Click Take the turn, near the bottom, so everyone knows you're in charge.</Text>
+          <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Leave a note for the next shift at the bottom of the page. Pick an open item to post it on that issue too.</Text>
+          <Text>Open the End of shift tab and leave a note for the next shift. Pick an open item to post it on that issue too.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
-          <Text>Lines: each line is Running, Watch or Stopped. Safety is marked in red.</Text>
+          <Text>Board: every open item, in a column for its line. Hover a line's tag to see what it means.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
@@ -479,16 +466,18 @@ function PageHeader() {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone }) {
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 }) {
   const ack = brief.acknowledgement;
   if (ack) {
+    const mine = me && ack.accountId === me;
     return (
-      <SectionMessage appearance="success" title="Turn taken">
+      <SectionMessage appearance="success" title={mine ? "You're in charge. Have a good shift." : 'Turn taken'}>
         <Stack space="space.100">
-          <Text>
-            {ack.displayName} took over at {formatTime(ack.at, timeZone)}.
-          </Text>
-          {me && ack.accountId === me ? (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
+            <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
+          </Inline>
+          {mine ? (
             <Inline>
               <LoadingButton appearance="subtle" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
                 Took it by mistake? Give it back
@@ -500,11 +489,15 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone }) {
     );
   }
   return (
-    <SectionMessage appearance="information" title="Starting your shift?">
+    <SectionMessage appearance="information" title={unread ? 'Almost there' : 'Ready to take over?'}>
       <Stack space="space.100">
-        <Text>You've read the handover. Take the turn so everyone knows you're briefed and in charge.</Text>
+        <Text>
+          {unread
+            ? `Tick ${unread === 1 ? 'the last Must know item' : `the ${unread} Must know items`} above as read, then take the turn.`
+            : "You've read the handover. Take the turn so everyone knows you're briefed and in charge."}
+        </Text>
         <Inline>
-          <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
+          <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || unread > 0}>
             Take the turn
           </LoadingButton>
         </Inline>
@@ -554,13 +547,147 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
   );
 }
 
+const todo = xcss({
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border',
+  backgroundColor: 'elevation.surface.raised',
+});
+const todoDone = xcss({
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border.success',
+  backgroundColor: 'color.background.success.subtlest',
+});
+
+/** A Must know item as a to-do: read it, tick it. */
+function MustKnowItem({ issue, rank, checked, onToggle }) {
+  return (
+    <Box xcss={checked ? todoDone : todo}>
+      <Stack space="space.150">
+        <IssueRow issue={issue} rank={rank} />
+        <Checkbox
+          id={`read-${issue.key}`}
+          label="I've read this"
+          isChecked={checked}
+          onChange={(e) => onToggle(issue.key, e.target.checked)}
+        />
+      </Stack>
+    </Box>
+  );
+}
+
+/** Read, take the turn, in charge: where the incoming supervisor is. */
+function StartTracker({ total, read, taken }) {
+  const allRead = read >= total;
+  return (
+    <ProgressTracker
+      label="Starting your shift"
+      spacing="compact"
+      items={[
+        {
+          id: 'read',
+          label: total ? `Read ${Math.min(read, total)}/${total}` : 'Read the handover',
+          percentageComplete: taken || allRead ? 100 : Math.round((read / Math.max(total, 1)) * 100),
+          status: taken || allRead ? 'visited' : 'current',
+        },
+        { id: 'turn', label: 'Take the turn', percentageComplete: taken ? 100 : 0, status: taken ? 'visited' : allRead ? 'current' : 'unvisited' },
+        { id: 'charge', label: "You're in charge", percentageComplete: 0, status: taken ? 'current' : 'unvisited' },
+      ]}
+    />
+  );
+}
+
+// Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
+const column = xcss({
+  padding: 'space.100',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'elevation.surface.sunken',
+  flexGrow: 1,
+  flexBasis: '0',
+  minWidth: '0',
+});
+const boardCard = xcss({
+  padding: 'space.150',
+  borderRadius: 'border.radius.100',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border',
+  backgroundColor: 'elevation.surface.raised',
+});
+
+/** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
+function BoardCard({ issue }) {
+  const urgent = URGENT.has(issue.category);
+  return (
+    <Box xcss={boardCard}>
+      <Stack space="space.075">
+        <Inline space="space.075" alignBlock="center" shouldWrap>
+          {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
+          <Link href={issue.url} openNewTab>
+            {issue.key}
+          </Link>
+        </Inline>
+        <Text>{issue.summary}</Text>
+        <Text size="small" color="color.text.subtle">
+          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), issue.machine, issue.shiftsOpen != null && ageText(issue), issue.quiet && 'no update last shift']
+            .filter(Boolean)
+            .join(' · ')}
+        </Text>
+        {issue.seenBefore ? (
+          <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
+            <Text size="small" color="color.text.accent.blue">
+              {`Happened before: ${issue.seenBefore.count === 1 ? 'once' : `${issue.seenBefore.count} times`} in ${issue.seenBefore.days} days`}
+            </Text>
+          </Tooltip>
+        ) : null}
+      </Stack>
+    </Box>
+  );
+}
+
+/** The board view: one column per line, every open item as a card, like a kanban board. */
+function LineBoard({ lines, items }) {
+  const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
+  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
+  const loose = items.filter((i) => !i.line);
+  if (loose.length) columns.push({ name: 'No line', line: null, items: loose });
+  return (
+    <Inline space="space.100" alignBlock="start">
+      {columns.map((c) => (
+        <Box key={c.name} xcss={column}>
+          <Stack space="space.100">
+            <Inline space="space.100" alignBlock="center" spread="space-between">
+              <Inline space="space.075" alignBlock="center">
+                <Strong>{c.name}</Strong>
+                <Text color="color.text.subtle">{String(c.items.length)}</Text>
+              </Inline>
+              {c.line ? <LineTag line={c.line} /> : null}
+            </Inline>
+            {c.items.length ? (
+              c.items.map((i) => <BoardCard key={i.key} issue={i} />)
+            ) : (
+              <Text size="small" color="color.text.subtle">
+                Nothing open.
+              </Text>
+            )}
+          </Stack>
+        </Box>
+      ))}
+    </Inline>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
-  const [lineFilter, setLineFilter] = useState(null); // one line's items only, or all
 
   const setupDemo = async () => {
     setBusy('demoSetup');
@@ -754,20 +881,123 @@ function App() {
   };
 
   const { counts } = brief;
-  // The line filter narrows the lists below; the header counts stay plant-wide.
-  const onLine = (list) => (lineFilter ? (list ?? []).filter((i) => i.line === lineFilter) : list ?? []);
-  const view = {
-    ...brief,
-    mustKnow: onLine(brief.mustKnow),
-    carryOvers: onLine(brief.carryOvers),
-    open: onLine(brief.open),
-    resolvedThisShift: onLine(brief.resolvedThisShift),
+  const mustKnow = brief.mustKnow ?? [];
+  const myReads = new Set(data.myReads ?? []);
+  const readCount = mustKnow.filter((i) => myReads.has(i.key)).length;
+  const taken = !!brief.acknowledgement;
+
+  const toggleRead = async (issueKey, read) => {
+    // Tick at once; the server's answer then becomes the truth (or the tick is undone on failure).
+    const flip = (on) => (d) => {
+      const keys = new Set(d.myReads ?? []);
+      if (on) keys.add(issueKey);
+      else keys.delete(issueKey);
+      return { ...d, myReads: [...keys] };
+    };
+    setData(flip(read));
+    const result = await run('markRead', { shiftKey: brief.shift.key, issueKey, read }, 'saving the tick');
+    setData(result ? (d) => ({ ...d, myReads: result.myReads }) : flip(!read));
   };
-  const lineNames = [...new Set([...(brief.lines ?? []).map((l) => l.name ?? l.line), ...(brief.open ?? []).map((i) => i.line)])].filter(Boolean);
-  const shown = new Set([...view.mustKnow, ...view.carryOvers].map((i) => i.key));
-  const alsoOpen = (view.open ?? []).filter((i) => !shown.has(i.key));
-  const topKeys = new Set(view.mustKnow.map((i) => i.key));
-  const carried = view.carryOvers.filter((i) => !topKeys.has(i.key));
+
+  // Every open item once, in the board's order: Must know first, then the rest.
+  const seen = new Set();
+  const openItems = [...mustKnow, ...(brief.carryOvers ?? []), ...(brief.open ?? [])].filter((i) =>
+    seen.has(i.key) ? false : seen.add(i.key),
+  );
+  const closed = brief.resolvedThisShift ?? [];
+
+  const tabs = [
+    {
+      id: 'start',
+      label: taken ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
+      panel: (
+        <Stack space="space.300">
+          <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
+          <HandoverNotes notes={brief.notes} timeZone={tz} />
+          <Stack space="space.150">
+            <Heading size="medium">Must know</Heading>
+            {mustKnow.length ? (
+              mustKnow.map((i, n) => (
+                <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={toggleRead} />
+              ))
+            ) : (
+              <Text>Nothing open. A quiet shift.</Text>
+            )}
+          </Stack>
+          <Acknowledge
+            brief={brief}
+            me={data.me}
+            onAck={acknowledge}
+            onGiveBack={giveBack}
+            busy={busy}
+            timeZone={tz}
+            unread={mustKnow.length - readCount}
+          />
+        </Stack>
+      ),
+    },
+    {
+      id: 'board',
+      label: `Board (${openItems.length})`,
+      panel: (
+        <Stack space="space.300">
+          <LineBoard lines={brief.lines} items={openItems} />
+          {closed.length ? (
+            <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+              {closed.map((i) => (
+                <Stack key={i.key} space="space.050">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Link href={i.url} openNewTab>
+                      {i.key}
+                    </Link>
+                    <Text>{i.summary}</Text>
+                  </Inline>
+                  {i.lastComment ? (
+                    <Text size="small">
+                      <Strong>Outcome:</Strong> {i.lastComment}
+                    </Text>
+                  ) : null}
+                </Stack>
+              ))}
+            </Section>
+          ) : null}
+        </Stack>
+      ),
+    },
+    {
+      id: 'end',
+      label: 'End of shift',
+      panel: (
+        <LeaveNote
+          notesFor={data.notesFor ?? clock.next.label}
+          myNotes={data.myNotes}
+          onSave={saveNote}
+          busy={busy}
+          soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
+          issues={brief.open ?? []}
+        />
+      ),
+    },
+    ...(isAdmin && data.settings
+      ? [
+          {
+            id: 'settings',
+            label: 'Settings',
+            panel: (
+              <PlantSettings
+                settings={data.settings}
+                clock={clock}
+                seedCount={data.setup?.seedCount ?? 0}
+                onSave={saveSettings}
+                onReset={setupDemo}
+                busy={busy}
+                progress={progress}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <Stack space="space.300">
@@ -785,7 +1015,7 @@ function App() {
               `${counts.open} still open`,
               `${counts.resolved} closed`,
               brief.gaps?.length ? `${brief.gaps.length} with no update` : null,
-              brief.acknowledgement ? `turn taken by ${brief.acknowledgement.displayName}` : 'turn not taken yet',
+              taken ? `turn taken by ${brief.acknowledgement.displayName}` : 'turn not taken yet',
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -798,12 +1028,7 @@ function App() {
               Open in Confluence
             </LinkButton>
           ) : null}
-          <LoadingButton
-            appearance="subtle"
-            onClick={regenerate}
-            isLoading={busy === 'regenerate'}
-            isDisabled={!!busy}
-          >
+          <LoadingButton appearance="subtle" onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
             Rebuild handover
           </LoadingButton>
         </Inline>
@@ -823,95 +1048,20 @@ function App() {
         </Text>
       ) : null}
 
-      <HandoverNotes notes={brief.notes} timeZone={tz} />
-
-      <Stack space="space.100">
-        <Heading size="medium">Lines</Heading>
-        <Lines lines={brief.lines} />
-        {lineNames.length > 1 ? (
-          <Box xcss={{ maxWidth: '260px' }}>
-            <Select
-              inputId="vicis-line-filter"
-              aria-label="Show items for"
-              isClearable
-              placeholder="All lines"
-              value={lineFilter ? { label: lineFilter, value: lineFilter } : null}
-              options={lineNames.map((l) => ({ label: l, value: l }))}
-              onChange={(o) => setLineFilter(o?.value ?? null)}
-            />
-          </Box>
-        ) : null}
-      </Stack>
-
-      <Section title="Must know">
-        {view.mustKnow.length ? (
-          view.mustKnow.map((i, n) => <IssueRow key={i.key} issue={i} rank={n + 1} />)
-        ) : (
-          <Text>Nothing open. A quiet shift.</Text>
-        )}
-      </Section>
-
-      {/* New this shift but outside the top three: without this they appear nowhere. */}
-      {alsoOpen.length ? (
-        <Section title="Also open" count={alsoOpen.length}>
-          {alsoOpen.map((i) => (
-            <IssueRow key={i.key} issue={i} />
+      {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
+          so a half-written note survives a look at the board. */}
+      <Tabs id="vicis-views" shouldUnmountTabPanelOnChange={false}>
+        <TabList>
+          {tabs.map((t) => (
+            <Tab key={t.id}>{t.label}</Tab>
           ))}
-        </Section>
-      ) : null}
-
-      {/* Carried over, without what Must know already shows (its rows say how long they've been open). */}
-      {/* Empty sections are left out: the header counts already say "0 closed". */}
-      {carried.length ? (
-        <Section title="Carried over" count={carried.length}>
-          {carried.map((i) => (
-            <IssueRow key={i.key} issue={i} />
-          ))}
-        </Section>
-      ) : null}
-
-      {view.resolvedThisShift.length ? (
-        <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={view.resolvedThisShift.length}>
-          {view.resolvedThisShift.map((i) => (
-            <Stack key={i.key} space="space.050">
-              <Inline space="space.100" alignBlock="center" shouldWrap>
-                <Link href={i.url} openNewTab>
-                  {i.key}
-                </Link>
-                <Text>{i.summary}</Text>
-              </Inline>
-              {i.lastComment ? (
-                <Text size="small">
-                  <Strong>Outcome:</Strong> {i.lastComment}
-                </Text>
-              ) : null}
-            </Stack>
-          ))}
-        </Section>
-      ) : null}
-
-      <Acknowledge brief={brief} me={data.me} onAck={acknowledge} onGiveBack={giveBack} busy={busy} timeZone={tz} />
-
-      <LeaveNote
-        notesFor={data.notesFor ?? clock.next.label}
-        myNotes={data.myNotes}
-        onSave={saveNote}
-        busy={busy}
-        soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
-        issues={brief.open ?? []}
-      />
-
-      {isAdmin && data.settings ? (
-        <PlantSettings
-          settings={data.settings}
-          clock={clock}
-          seedCount={data.setup?.seedCount ?? 0}
-          onSave={saveSettings}
-          onReset={setupDemo}
-          busy={busy}
-          progress={progress}
-        />
-      ) : null}
+        </TabList>
+        {tabs.map((t) => (
+          <TabPanel key={t.id}>
+            <Box xcss={tabBody}>{t.panel}</Box>
+          </TabPanel>
+        ))}
+      </Tabs>
     </Stack>
   );
 }

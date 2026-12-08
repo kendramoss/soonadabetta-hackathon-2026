@@ -18,6 +18,21 @@ const HISTORY_DAYS = 120;
 const KIND = { 'line-down': 'failure', breakdown: 'failure' };
 export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
+/** Fixed issues on these machines, newest first (null when Jira can't be searched). */
+async function pastFixes(machines, siteUrl) {
+  const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
+  try {
+    const raw = await searchIssues(
+      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
+      { max: 100 },
+    );
+    return raw.map((r) => normaliseIssue(r, siteUrl));
+  } catch (err) {
+    console.warn('Machine history lookup failed', err);
+    return null;
+  }
+}
+
 /**
  * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
  * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
@@ -25,37 +40,41 @@ export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 async function attachMachineHistory(brief, siteUrl, now) {
   const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
   if (!machines.length) return brief;
-  const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
-  let past;
-  try {
-    const raw = await searchIssues(
-      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
-      { max: 100 },
-    );
-    past = raw.map((r) => normaliseIssue(r, siteUrl));
-  } catch (err) {
-    console.warn('Machine history lookup failed', err);
-    return brief;
-  }
-  const cutoff = now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
-  const memory = (issue) => {
-    if (!issue.machine) return null;
-    const before = past
-      // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
-      .filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category) && p.key !== issue.key)
-      .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
-      .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
-      .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
-    if (!before.length) return null;
-    const last = before[0];
-    return {
-      count: before.length,
-      days: HISTORY_DAYS,
-      last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null },
-    };
-  };
+  const past = await pastFixes(machines, siteUrl);
+  if (!past) return brief;
+  const memory = (issue) => memoryFor(issue, past, now);
   const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
   return { ...brief, open: withMemory(brief.open), mustKnow: withMemory(brief.mustKnow), carryOvers: withMemory(brief.carryOvers) };
+}
+
+/** This machine's earlier fixes for the same kind of problem, before this issue was raised. */
+export function memoryFor(issue, past, now) {
+  if (!issue.machine) return null;
+  const cutoff = now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const before = past
+    // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
+    .filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category) && p.key !== issue.key)
+    .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
+    .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
+    .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
+  if (!before.length) return null;
+  const last = before[0];
+  return {
+    count: before.length,
+    days: HISTORY_DAYS,
+    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null },
+  };
+}
+
+/** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
+export async function issueMemory(issueKey, { now = new Date() } = {}) {
+  const siteUrl = await getSiteUrl();
+  const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
+  if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
+  const issue = normaliseIssue(raw[0], siteUrl);
+  if (!issue.machine) return { inPlant: true, machine: null };
+  const past = await pastFixes([issue.machine], siteUrl);
+  return { inPlant: true, machine: issue.machine, memory: past ? memoryFor(issue, past, now) : null, lookupFailed: !past };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */

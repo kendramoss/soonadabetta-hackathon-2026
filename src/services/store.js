@@ -49,6 +49,21 @@ export async function getLatestBrief() {
   return key ? getBrief(key) : null;
 }
 
+// Read-and-sign: which Must know items each person has ticked as read, per shift.
+const readsKey = (shiftKey, accountId) => `reads:${CONFIG.projectKey}:${shiftKey}:${accountId}`;
+
+export async function getReads(shiftKey, accountId) {
+  if (!accountId) return [];
+  return (await kvs.get(readsKey(shiftKey, accountId))) ?? [];
+}
+
+export async function setRead(shiftKey, accountId, issueKey, read) {
+  const current = await getReads(shiftKey, accountId);
+  const next = read ? [...new Set([...current, issueKey])] : current.filter((k) => k !== issueKey);
+  await kvs.set(readsKey(shiftKey, accountId), next);
+  return next;
+}
+
 export async function saveAcknowledgement(shiftKey, ack) {
   await kvs.set(ackKey(shiftKey), ack);
   return ack;

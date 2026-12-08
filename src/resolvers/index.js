@@ -5,8 +5,8 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { freshBrief, generateHandover, previewHandover } from '../services/handover.js';
-import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
+import { freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
+import { clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse } from '../services/permissions.js';
@@ -55,10 +55,10 @@ define('getBoard', async ({ context }) => {
   }
   const setup = isEmpty(brief) || access.admin ? await demoStatus().catch(() => null) : null;
   const writing = noteShift(now);
-  const myNotes = await getNotes(writing.key);
+  const [myNotes, myReads] = await Promise.all([getNotes(writing.key), getReads(brief.shift.key, context.accountId)]);
   // Early in a shift, notes join the handover just given; otherwise the next one.
   const readers = writing.key === getShiftAt(now).key ? getNextShift(now) : getShiftAt(now);
-  return { ...base, brief, setup, myNotes, notesFor: shiftLabel(readers) };
+  return { ...base, brief, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
 });
 
 /**
@@ -114,10 +114,39 @@ define('currentShift', async ({ context }) => {
   return { current: { ...brief, endsAt: shift.end.toISOString() } };
 });
 
-/** "Take the turn": the incoming supervisor signs that they've read the handover. */
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+
+/** Read-and-sign: tick (or untick) a Must know item as read, for this person and shift. */
+define('markRead', async ({ payload, context }) => {
+  await requireBrowse(context.accountId, { write: true });
+  const { shiftKey, issueKey, read } = payload ?? {};
+  if (!shiftKey || !(await getBrief(shiftKey))) throw new Error('Unknown shift');
+  if (!ISSUE_KEY.test(String(issueKey ?? ''))) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
+  return { myReads: await setRead(shiftKey, context.accountId, issueKey, !!read) };
+});
+
+/**
+ * "Take the turn": the incoming supervisor signs that they've read the handover. On the board
+ * that means ticking every Must know item first.
+ */
 define('acknowledge', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
-  return takeTurn(context.accountId, { shiftKey: payload?.shiftKey });
+  const shiftKey = payload?.shiftKey;
+  const brief = shiftKey ? await getBrief(shiftKey) : null;
+  if (brief && !brief.acknowledgement) {
+    const reads = new Set(await getReads(shiftKey, context.accountId));
+    const unread = (brief.mustKnow ?? []).map((i) => i.key).filter((k) => !reads.has(k));
+    if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
+  }
+  return takeTurn(context.accountId, { shiftKey });
+});
+
+/** "Happened before" on the Jira issue itself (issue glance). */
+define('issueMemory', async ({ context }) => {
+  await requireBrowse(context.accountId);
+  const issueKey = context.extension?.issue?.key;
+  if (!issueKey) throw new Error('No issue in this view.');
+  return issueMemory(issueKey);
 });
 
 /** Give back a turn taken by mistake (only the person who took it). */

@@ -10,7 +10,12 @@ At 7 AM the night supervisor is tired and in a hurry. The machine that nearly fa
 
 **Who it's for:** production and maintenance supervisors in plants that already track breakdowns, safety issues and quality holds in Jira (common where maintenance and engineering teams share Jira with IT, or where a CMMS is too heavy for a small plant). Vicis Works adds the shift layer Jira doesn't have.
 
-- **Shift Board.** Each production line as *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag), the **3 things you must know**, everything **carried over** and for how many shifts, and what was **fixed**.
+- **Shift Board**, in four tabs, one per job:
+  - **Start of shift:** the **3 things you must know** as a checklist. The incoming supervisor ticks each one as read (read-and-sign), a progress tracker shows where they are, and **Take the turn** unlocks once all three are ticked.
+  - **Board:** every open item as a card, in a column for its production line, like a kanban board. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag; hover a tag for what it means), with what was **fixed** on the shift below.
+  - **End of shift:** the outgoing supervisor's notes for the next shift.
+  - **Settings:** Plant settings, for Jira admins only.
+- **Plant memory on the Jira issue.** A *Happened before?* glance on each plant issue shows how the same problem on that machine was fixed last time, where the maintenance tech already works.
 - **Plant memory on the board.** When a machine on the board has had the same problem before, the board shows when, and how it was fixed, without anyone asking.
 - **Both sides of the handover.** The outgoing supervisor leaves notes for the next shift (optionally posted on the issue). The incoming supervisor **takes the turn**, so there's a record of who took over and when.
 - **Automatic handover.** An hourly scheduled job builds the handover as soon as a shift ends and publishes it to Confluence as a searchable history.
@@ -75,7 +80,7 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**.
    - *What's been open longest?*
    - *I'm taking over* (Vicis takes the turn for you; Rovo asks you to confirm first)
    - *Tell the next shift the PP top-up is due at 16:00*
-5. Scroll down: leave a note for the next shift, and open **Plant settings** (the button at the bottom, Jira admins only) to change the time zone or **Reset demo story** to place the story on the shift that just ended again.
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Open **Board** to see every open item by line, and **End of shift** to leave a note for the next shift. On **Settings** (Jira admins only), change the time zone or **Reset demo story** to place the story on the shift that just ended again. Open a demo issue such as Moulder-07's and click **Happened before?** under Details to see plant memory on the issue itself.
 6. *Optional, MCP tools from an outside agent:* a site admin turns on tools for the app at **admin.atlassian.com → your site → Connected apps → Vicis Works → View app details → Tools → Enable tools**, for both the Jira and the Confluence installation (it can take a minute to apply). Then add `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` as an MCP server in your client (for example Claude Code: `claude mcp add --transport http vicis-works <url>`), sign in, and ask it to brief you on the last shift. [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md) tells the agent how to use the tools.
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.

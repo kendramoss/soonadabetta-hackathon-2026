@@ -10,6 +10,16 @@ modules:
         function: resolver
       title: Vicis Works · Shift Board
 
+  # ── Plant memory on the Jira issue itself: how this machine's problem was fixed before ──
+  jira:issueGlance:
+    - key: vicis-plant-memory
+      resource: glance
+      render: native
+      resolver:
+        function: resolver
+      title: Vicis Works · Plant memory
+      label: Happened before?
+
   # ── Builds the handover automatically when a shift ends ──
   scheduledTrigger:
     - key: vicis-handover-scheduler
@@ -193,6 +203,8 @@ modules:
 resources:
   - key: board
     path: src/frontend/index.jsx
+  - key: glance
+    path: src/frontend/glance.jsx
 
 permissions:
   scopes:

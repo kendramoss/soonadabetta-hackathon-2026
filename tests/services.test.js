@@ -37,9 +37,13 @@ mock.module('@forge/api', {
   defaultExport: api,
   namedExports: { route: (strings, ...vals) => strings.reduce((s, str, i) => s + str + (i < vals.length ? encodeURIComponent(vals[i]) : ''), '') },
 });
+// Resolver handlers are kept by name, so tests can call them as the board does.
+const resolvers = {};
 mock.module('@forge/resolver', {
   defaultExport: class {
-    define() {}
+    define(name, fn) {
+      resolvers[name] = fn;
+    }
     getDefinitions() {
       return {};
     }
@@ -51,7 +55,7 @@ const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
-const { sameKind, flagRepeats } = await import('../src/services/handover.js');
+const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
@@ -226,4 +230,54 @@ test('the shift brief tool says whether anyone has taken the turn', async () => 
   assert.equal(brief.error, undefined);
   assert.equal(brief.turn.taken, false);
   assert.match(brief.turn.note, /Nobody has taken the turn/);
+});
+
+test('read-and-sign: the board takes the turn only after every Must know item is ticked', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, {
+    shift: { key: shift.key, label: 'Night shift' },
+    open: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {},
+    mustKnow: [{ key: 'PLANT-26' }, { key: 'PLANT-27' }],
+  });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context }), /PLANT-26, PLANT-27/);
+
+  await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-26', read: true }, context });
+  const { myReads } = await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-27', read: true }, context });
+  assert.deepEqual(myReads, ['PLANT-26', 'PLANT-27']);
+  // Ticks are per person: someone else has read nothing yet.
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context: { accountId: 'acc-2' } }), /Tick each/);
+
+  const ack = await resolvers.acknowledge({ payload: { shiftKey: shift.key }, context });
+  assert.equal(ack.alreadyTaken, false);
+  assert.equal(ack.displayName, 'Siti Rahman');
+});
+
+test('read ticks refuse bad issue keys and unknown shifts', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, mustKnow: [] });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'oops', read: true }, context }), /not an issue key/);
+  await assert.rejects(resolvers.markRead({ payload: { shiftKey: 'nope', issueKey: 'PLANT-1', read: true }, context }), /Unknown shift/);
+});
+
+test('plant memory for one issue: same machine, same kind, earlier, newest fix first', () => {
+  const issue = { key: 'PLANT-25', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
+  const past = [
+    { key: 'PLANT-34', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
+    { key: 'PLANT-35', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
+    { key: 'PLANT-36', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-37', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+  ];
+  const memory = memoryFor(issue, past, new Date('2026-12-08T03:00:00Z'));
+  assert.equal(memory.count, 2);
+  assert.equal(memory.last.key, 'PLANT-34');
+  assert.equal(memory.last.fix, 'Replaced TC-3.');
+  assert.equal(memoryFor({ ...issue, machine: null }, past, new Date()), null);
+});
+
+test('the issue glance says when an issue is not in the plant project', async () => {
+  assert.deepEqual(await issueMemory('OTHER-1'), { inPlant: false, projectKey: 'PLANT' });
+  const search = calls.find((c) => c.path === '/rest/api/3/search/jql');
+  assert.match(search.body.jql, /project = "PLANT" AND key = "OTHER-1"/);
 });
