@@ -1,7 +1,8 @@
 import { CONFIG } from '../lib/config.js';
-import { buildBrief, normaliseIssue } from '../lib/brief.js';
+import { AUTO_PREFIX, buildBrief, normaliseIssue } from '../lib/brief.js';
+import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { getSiteUrl, searchIssues } from './jira.js';
+import { addComment, getSiteUrl, projectExists, searchIssues } from './jira.js';
 import { getBrief, saveBrief } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 
@@ -87,12 +88,40 @@ export async function getOrCreateBrief(shift, opts = {}) {
   return (await getBrief(shift.key)) ?? generateHandover(shift, opts);
 }
 
+/**
+ * Vicis acts on its own at shift end: when a failure raised this shift has happened before on the
+ * same machine, it comments on the issue with how it was fixed last time, so whoever works on it
+ * sees the fix in Jira, not only on the board. Once per issue.
+ */
+export async function flagRepeats(brief) {
+  const posted = [];
+  for (const issue of brief.open ?? []) {
+    if (!issue.seenBefore || issue.done || !issue.isNew) continue;
+    const key = `flagged:${CONFIG.projectKey}:${issue.key}`;
+    if (await kvs.get(key)) continue;
+    const { count, days, last } = issue.seenBefore;
+    const times = count + 1;
+    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${issue.machine} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
+    try {
+      await addComment(issue.key, text.slice(0, 1000));
+      await kvs.set(key, new Date().toISOString());
+      posted.push(issue.key);
+    } catch (err) {
+      console.warn('Repeat-failure comment failed', issue.key, err);
+    }
+  }
+  return posted;
+}
+
 /** Called hourly: build the brief for a shift that has just ended. */
 export async function runScheduledHandover(now = new Date()) {
+  // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
+  if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const shift = getPreviousShift(now);
   const sinceEnd = now.getTime() - shift.end.getTime();
   if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
   if (await getBrief(shift.key)) return { skipped: 'already generated', shift: shift.key };
   const brief = await generateHandover(shift, { now });
-  return { generated: brief.shift.key };
+  const flagged = await flagRepeats(brief);
+  return { generated: brief.shift.key, flagged };
 }

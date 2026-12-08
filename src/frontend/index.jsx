@@ -106,7 +106,7 @@ function ageText(issue) {
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
 }
 
-function IssueRow({ issue, rank, showAge = true }) {
+function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
   const meta = [
     issue.line,
     issue.machine,
@@ -127,7 +127,7 @@ function IssueRow({ issue, rank, showAge = true }) {
         {issue.seenBefore ? (
           <Lozenge appearance="removed">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
         ) : null}
-        {issue.quiet ? <Lozenge appearance="moved">No update last shift</Lozenge> : null}
+        {issue.quiet ? <Lozenge appearance="moved">{quietText}</Lozenge> : null}
         {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
       </Inline>
       <Text size="small" color="color.text.subtle">
@@ -232,7 +232,7 @@ function HandoverNotes({ notes, timeZone }) {
 }
 
 /** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ notesFor, myNotes, onSave, busy }) {
+function LeaveNote({ notesFor, myNotes, onSave, busy, soFar }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -258,6 +258,7 @@ function LeaveNote({ notesFor, myNotes, onSave, busy }) {
           {n.issueKey ? ` (on ${n.issueKey})` : ''}
         </Text>
       ))}
+      {soFar}
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
         <TextArea
@@ -276,6 +277,42 @@ function LeaveNote({ notesFor, myNotes, onSave, busy }) {
         </Inline>
       </Stack>
     </Section>
+  );
+}
+
+/** The outgoing side: what the handover for the shift in progress will contain so far. */
+function ShiftSoFar({ current, onLoad, busy, timeZone }) {
+  if (!current) {
+    return (
+      <Inline>
+        <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
+          Show this shift so far
+        </LoadingButton>
+      </Inline>
+    );
+  }
+  const raised = current.newThisShift ?? [];
+  const closed = current.resolvedThisShift ?? [];
+  return (
+    <Stack space="space.150">
+      <Text size="small" color="color.text.subtle">
+        {`${current.shift.label} so far, as the next shift will see it at ${formatTime(current.endsAt, timeZone)}. `}
+        {`${raised.length} raised, ${closed.length} closed, ${current.gaps?.length ?? 0} carried in with no update yet.`}
+      </Text>
+      {(current.mustKnow ?? []).map((i, n) => (
+        <IssueRow key={i.key} issue={i} rank={n + 1} quietText="No update yet this shift" />
+      ))}
+      {current.gaps?.length ? (
+        <Text size="small">
+          <Strong>No update yet this shift:</Strong> {current.gaps.map((g) => `${g.key} ${g.summary}`).join('; ')}
+        </Text>
+      ) : null}
+      <Inline>
+        <Button appearance="subtle" onClick={onLoad} isDisabled={!!busy}>
+          Refresh
+        </Button>
+      </Inline>
+    </Stack>
   );
 }
 
@@ -356,8 +393,8 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
         </Inline>
         {seedCount ? (
           <Text size="small" color="color.text.subtle">
-            Reset demo story deletes the {seedCount} demo issues and creates them again around the shift that just
-            ended. Other issues are not touched.
+            Reset demo story deletes the {seedCount} demo issues, with any comments added to them, and creates them
+            again around the shift that just ended. Other issues are not touched.
           </Text>
         ) : null}
       </Stack>
@@ -609,6 +646,7 @@ function App() {
 
   const acknowledge = () =>
     run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
+  const loadCurrent = () => run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
   const giveBack = () =>
     run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
   const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
@@ -762,7 +800,13 @@ function App() {
 
       <Acknowledge brief={brief} me={data.me} onAck={acknowledge} onGiveBack={giveBack} busy={busy} timeZone={tz} />
 
-      <LeaveNote notesFor={data.notesFor ?? clock.next.label} myNotes={data.myNotes} onSave={saveNote} busy={busy} />
+      <LeaveNote
+        notesFor={data.notesFor ?? clock.next.label}
+        myNotes={data.myNotes}
+        onSave={saveNote}
+        busy={busy}
+        soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
+      />
 
       {isAdmin && data.settings ? (
         <PlantSettings

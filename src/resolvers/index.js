@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { freshBrief, generateHandover } from '../services/handover.js';
+import { flagRepeats, freshBrief, generateHandover, previewHandover } from '../services/handover.js';
 import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
@@ -91,6 +91,7 @@ define('demoSetup', async ({ payload, context }) => {
       issueKey: (built.open ?? []).find((i) => i.summary.startsWith(match))?.key ?? null,
     }));
     await setNotes(shift.key, notes);
+    await flagRepeats(built); // the same automatic repeat-failure comment the scheduler posts
     return { brief: await getBrief(shift.key), clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);
@@ -98,27 +99,37 @@ define('demoSetup', async ({ payload, context }) => {
 
 /** Rebuild the latest handover. */
 define('regenerate', async ({ context }) => {
+  const access = await requireBrowse(context.accountId, { write: true });
+  const now = new Date();
+  // Only a Jira admin rewrites the Confluence record; anyone else refreshes the board.
+  const brief = await generateHandover(getPreviousShift(now), { now, publish: !!access.admin });
+  return { brief, clock: clock(now) };
+});
+
+/** The outgoing side: the shift in progress, built live from Jira and not stored. */
+define('currentShift', async ({ context }) => {
   await requireBrowse(context.accountId);
   const now = new Date();
-  const brief = await generateHandover(getPreviousShift(now), { now });
-  return { brief, clock: clock(now) };
+  const shift = getShiftAt(now);
+  const brief = await previewHandover(shift, { now });
+  return { current: { ...brief, endsAt: shift.end.toISOString() } };
 });
 
 /** "Take the turn": the incoming supervisor signs that they've read the handover. */
 define('acknowledge', async ({ payload, context }) => {
-  await requireBrowse(context.accountId);
+  await requireBrowse(context.accountId, { write: true });
   return takeTurn(context.accountId, { shiftKey: payload?.shiftKey });
 });
 
 /** Give back a turn taken by mistake (only the person who took it). */
 define('giveBackTurn', async ({ payload, context }) => {
-  await requireBrowse(context.accountId);
+  await requireBrowse(context.accountId, { write: true });
   return giveBackTurn(context.accountId, { shiftKey: payload?.shiftKey });
 });
 
 /** The outgoing supervisor leaves a note for the next shift (optionally on an issue). */
 define('leaveNote', async ({ payload, context }) => {
-  await requireBrowse(context.accountId);
+  await requireBrowse(context.accountId, { write: true });
   const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
 });

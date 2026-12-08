@@ -76,3 +76,19 @@ export async function getDisplayName(accountId) {
   }
   return null;
 }
+
+/** Add a plain-text comment to an issue, as the app. */
+export async function addComment(issueKey, text) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }),
+  });
+  if (!res.ok) throw new Error(`Comment on ${issueKey} failed (${res.status})`);
+}
+
+/** Whether the plant's Jira project exists (the scheduler skips sites that haven't set it up). */
+export async function projectExists(projectKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: { Accept: 'application/json' } });
+  return res.ok;
+}

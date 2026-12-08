@@ -142,3 +142,24 @@ test('a real comment during the shift clears the gap; the seed story\'s own comm
   const brief = buildBrief({ issues: [seeded, touched].map((r) => normaliseIssue(r)), shift, now: new Date(at(8)) });
   assert.deepEqual(brief.gaps.map((g) => g.key), ['PLANT-1']);
 });
+
+test('shifts open follows the shift length (12-hour shifts)', () => {
+  n = 0;
+  const twelve = { ...shift, end: new Date(shift.start.getTime() + 12 * H) };
+  const issues = [raw({ labels: ['breakdown'], opened: at(-12) })].map((r) => normaliseIssue(r));
+  const brief = buildBrief({ issues, shift: twelve, now: new Date(at(13)) });
+  assert.equal(brief.open[0].shiftsOpen, 2); // opened one 12-hour shift earlier
+});
+
+test("Vicis's own automatic comments are not people's notes, fixes or activity", () => {
+  n = 0;
+  const r = raw({ labels: ['breakdown'], opened: at(-10), comment: 'Ahmad: replaced TC-3' });
+  r.fields.comment.comments.push({
+    author: { displayName: 'Vicis Works' },
+    created: at(3),
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Vicis Works (automatic): this is the 3rd time' }] }] },
+  });
+  const i = normaliseIssue(r);
+  assert.equal(i.lastComment, 'Ahmad: replaced TC-3');
+  assert.equal(i.activityTimes.includes(at(3)), false);
+});

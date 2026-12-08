@@ -65,8 +65,12 @@ export async function requireAdmin(accountId) {
   return access;
 }
 
-export async function requireBrowse(accountId) {
+export async function requireBrowse(accountId, { write = false } = {}) {
   const access = await checkAccess(accountId);
   if (access.browse === false) throw new AccessError(`You don't have access to the ${CONFIG.projectKey} project in Jira.`);
+  // Fail closed for changes: if Jira couldn't confirm access, nothing is written.
+  if (write && !access.checked) {
+    throw new AccessError("Jira couldn't confirm your access just now, so nothing was changed. Try again in a minute.");
+  }
   return access;
 }

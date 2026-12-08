@@ -17,6 +17,14 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 /** "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it. */
 export async function takeTurn(accountId, { shiftKey, now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
+  if (!shiftKey) {
+    // Asked within half an hour of a shift change: they mean the handover about to be built.
+    const current = getShiftAt(now);
+    const untilEnd = current.end.getTime() - now.getTime();
+    if (untilEnd < 30 * 60 * 1000) {
+      throw new Error(`The handover for the ${shiftLabel(current)} is built at ${formatLocal(current.end).split(', ')[1]}. Take the turn after that.`);
+    }
+  }
   const brief = shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now });
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };

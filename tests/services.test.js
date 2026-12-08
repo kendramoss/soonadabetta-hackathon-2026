@@ -51,7 +51,7 @@ const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
-const { sameKind } = await import('../src/services/handover.js');
+const { sameKind, flagRepeats } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
@@ -186,4 +186,20 @@ test('plant memory: a line-down breakdown and a plain breakdown are the same kin
   assert.equal(sameKind('breakdown', 'breakdown'), true);
   assert.equal(sameKind('safety', 'breakdown'), false);
   assert.equal(sameKind('quality-hold', 'line-down'), false);
+});
+
+test('repeat failures get one automatic comment, with the last fix', async () => {
+  const brief = { open: [{ key: 'PLANT-7', machine: 'moulder-07', isNew: true, done: false, seenBefore: { count: 2, days: 120, last: { key: 'PLANT-3', summary: 'Moulder-07 overheating', fix: 'Replaced TC-3.' } } }] };
+  assert.deepEqual(await flagRepeats(brief), ['PLANT-7']);
+  const posted = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment'));
+  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time moulder-07 .* Replaced TC-3\./);
+  assert.deepEqual(await flagRepeats(brief), []); // once per issue
+});
+
+test('write actions are refused when Jira cannot confirm access', async () => {
+  jira = plantJira({ permissionsStatus: 500 });
+  const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-1' } });
+  assert.match(note.error, /nothing was changed/);
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
+  assert.equal(brief.error?.includes('nothing was changed') ?? false, false); // reading still works
 });

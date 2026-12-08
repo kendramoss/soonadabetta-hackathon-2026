@@ -26,7 +26,7 @@ const accountOf = (payload, context) =>
 // Each call loads the site's Plant settings and checks that the person can see the plant project
 // (the app reads as itself, so it must not show a project to someone Jira would hide it from).
 // Errors become a readable message for the agent instead of a failed call.
-const safe = (fn) => async (payload, context) => {
+const safe = (fn, { write = false } = {}) => async (payload, context) => {
   try {
     await loadSettings();
     const accountId = accountOf(payload, context);
@@ -34,6 +34,7 @@ const safe = (fn) => async (payload, context) => {
     if (!accountId) return { error: 'Vicis could not tell who is asking, so it shows nothing. Try again from Rovo chat.' };
     const access = await checkAccess(accountId);
     if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
+    if (write && !access.checked) return { error: "Jira couldn't confirm this person's access just now, so nothing was changed." };
     return await fn(payload ?? {}, accountId);
   } catch (err) {
     console.error(err);
@@ -51,8 +52,8 @@ export const actionTakeTurn = safe(async (_payload, accountId) => {
   return ack.alreadyTaken
     ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
     : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
-});
+}, { write: true });
 
 export const actionLeaveNote = safe(async (payload, accountId) =>
   leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined }),
-);
+{ write: true });

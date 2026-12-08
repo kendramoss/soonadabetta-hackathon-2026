@@ -1,7 +1,7 @@
 // Pure handover logic: turns Jira issues into a deterministic shift brief.
 // No AI here on purpose, so the Shift Board never depends on a model being available.
 import { CONFIG } from './config.js';
-import { SHIFT_LENGTH_MS, shiftLabel } from './shifts.js';
+import { shiftLabel } from './shifts.js';
 
 const CATEGORY_WEIGHT = {
   safety: 100,
@@ -32,6 +32,9 @@ export function adfToText(node) {
   return node.type === 'paragraph' ? `${children}\n` : children;
 }
 
+/** Start of the comments Vicis Works posts by itself (see services/handover.js). */
+export const AUTO_PREFIX = 'Vicis Works (automatic):';
+
 function categorise(labels, typeName) {
   const set = new Set(labels.map((l) => l.toLowerCase()));
   const type = (typeName ?? '').toLowerCase();
@@ -52,7 +55,9 @@ export function normaliseIssue(raw, siteUrl = '') {
   const prop = raw.properties?.vicis ?? {};
   const labels = f.labels ?? [];
   const machineLabel = labels.find((l) => l.toLowerCase().startsWith('machine-'));
-  const comments = f.comment?.comments ?? [];
+  const allComments = f.comment?.comments ?? [];
+  // Vicis's own automatic comments (repeat-failure warnings) are not people's notes or fixes.
+  const comments = allComments.filter((c) => !adfToText(c.body).startsWith(AUTO_PREFIX));
   const last = comments[comments.length - 1];
   // Activity: the story's event time (seed data) or Jira's updated time, plus any real comment
   // (comments after the seed story's own ones).
@@ -88,10 +93,12 @@ const within = (iso, start, end) => {
   return t >= start && t < end;
 };
 
+// Shift length comes from the plant's pattern (8 or 12 hours), via the shift being built.
+let shiftLengthMs = 8 * 60 * 60 * 1000;
 function shiftsOpen(issue, shiftEnd) {
   const opened = ms(issue.openedAt);
   if (Number.isNaN(opened)) return 1;
-  return Math.max(1, Math.ceil((shiftEnd - opened) / SHIFT_LENGTH_MS));
+  return Math.max(1, Math.ceil((shiftEnd - opened) / shiftLengthMs));
 }
 
 // Category dominates (x10 keeps every tier ahead of the max 65 bonus points),
@@ -140,6 +147,7 @@ function lineStatuses(rankedOpen, cfg) {
 export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg = CONFIG }) {
   const start = shift.start.getTime();
   const end = shift.end.getTime();
+  shiftLengthMs = end - start;
   // Only issues that existed by the end of the shift are part of its story.
   const existed = issues.filter((i) => Number.isNaN(ms(i.openedAt)) || ms(i.openedAt) < end);
 
