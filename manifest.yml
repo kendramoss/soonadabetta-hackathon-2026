@@ -4,6 +4,8 @@ modules:
     - key: vicis-shift-board
       resource: board
       render: native
+      # basic: Jira doesn't draw its own title; the board shows it inside its centred column.
+      layout: basic
       resolver:
         function: resolver
       title: Vicis Works · Shift Board

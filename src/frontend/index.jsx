@@ -9,6 +9,7 @@ import ForgeReconciler, {
   LinkButton,
   LoadingButton,
   Lozenge,
+  Popup,
   SectionMessage,
   Select,
   Spinner,
@@ -35,7 +36,8 @@ const URGENT = new Set(['safety', 'line-down']);
 // The board reads in one column: wider than this and the eye has to travel across the screen.
 // Centred in Jira's content area, which narrows when the sidebar or Rovo panel opens, so the
 // column moves with them.
-const page = xcss({ width: '100%', maxWidth: '760px' });
+// The basic layout has no page margin of its own, so the column brings its own top and bottom space.
+const page = xcss({ width: '100%', maxWidth: '760px', paddingBlock: 'space.400' });
 
 // A running line needs no colour; only stopped and watch lines should catch the eye.
 const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'default' };
@@ -426,24 +428,54 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   );
 }
 
-/** First thing on the board: what each of the two supervisors does here. */
-function Guide({ turnTaken }) {
+const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
+
+/** The help panel: what each of the two supervisors does here, and what the board shows. */
+function HelpContent() {
   return (
-    <Box xcss={card}>
-      <Stack space="space.100">
-        {turnTaken ? null : (
-          <Stack space="space.050">
-            <Strong>Starting your shift?</Strong>
-            <Text>1. Read Must know below: the three things to deal with first.</Text>
-            <Text>2. Ask Vicis about anything that isn't clear.</Text>
-            <Text>3. Click Take the turn at the bottom, so everyone knows you're in charge.</Text>
-          </Stack>
-        )}
-        <Text>
-          <Strong>Ending your shift?</Strong> Leave a note for the next shift at the bottom of this page.
-        </Text>
+    <Box xcss={helpPanel}>
+      <Stack space="space.200">
+        <Stack space="space.050">
+          <Strong>Starting your shift?</Strong>
+          <Text>1. Read Must know: the three things to deal with first.</Text>
+          <Text>2. Ask Vicis about anything that isn't clear.</Text>
+          <Text>3. Click Take the turn, near the bottom, so everyone knows you're in charge.</Text>
+        </Stack>
+        <Stack space="space.050">
+          <Strong>Ending your shift?</Strong>
+          <Text>Leave a note for the next shift at the bottom of the page. Pick an open item to post it on that issue too.</Text>
+        </Stack>
+        <Stack space="space.050">
+          <Strong>What the board shows</Strong>
+          <Text>Lines: each line is Running, Watch or Stopped. Safety is marked in red.</Text>
+          <Text>Must know: ranked by plain rules, safety first.</Text>
+          <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
+          <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
+        </Stack>
       </Stack>
     </Box>
+  );
+}
+
+/** Page title and help, at the top of the centred column on every screen of the board. */
+function PageHeader() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Inline spread="space-between" alignBlock="center">
+      <Heading size="large">Vicis Works · Shift Board</Heading>
+      <Popup
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        placement="bottom-end"
+        label="What to do on this page"
+        content={() => <HelpContent />}
+        trigger={() => (
+          <Button isSelected={open} onClick={() => setOpen(!open)}>
+            What do I do here?
+          </Button>
+        )}
+      />
+    </Inline>
   );
 }
 
@@ -669,7 +701,6 @@ function App() {
     return (
       <Stack space="space.300">
         <Stack space="space.100">
-          <Heading size="large">Shift handover</Heading>
           <Text>
             Vicis Works builds each shift's handover from the {setup?.projectKey ?? 'PLANT'} Jira project: which lines are
             stopped, what the next shift must know first, and what is still open.
@@ -741,7 +772,6 @@ function App() {
   return (
     <Stack space="space.300">
       <Stack space="space.100">
-        <Heading size="large">Shift handover</Heading>
         <Text>
           Handed over from the <Strong>{brief.shift.label}</Strong>
         </Text>
@@ -778,8 +808,6 @@ function App() {
           </LoadingButton>
         </Inline>
       </Stack>
-
-      <Guide turnTaken={!!brief.acknowledgement} />
 
       {problem}
 
@@ -892,7 +920,10 @@ ForgeReconciler.render(
   <React.StrictMode>
     <Inline alignInline="center">
       <Box xcss={page}>
-        <App />
+        <Stack space="space.300">
+          <PageHeader />
+          <App />
+        </Stack>
       </Box>
     </Inline>
   </React.StrictMode>,
