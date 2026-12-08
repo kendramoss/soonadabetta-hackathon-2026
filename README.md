@@ -75,7 +75,8 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**.
    - *What's been open longest?*
    - *I'm taking over* (Vicis takes the turn for you; Rovo asks you to confirm first)
    - *Tell the next shift the PP top-up is due at 16:00*
-5. Scroll down: leave a note for the next shift, and under **Plant settings** change the time zone or **Reset demo story** to place the story on the shift that just ended again.
+5. Scroll down: leave a note for the next shift, and open **Plant settings** (the button at the bottom, Jira admins only) to change the time zone or **Reset demo story** to place the story on the shift that just ended again.
+6. *Optional, MCP tools from an outside agent:* a site admin turns on tools for the app at **admin.atlassian.com → your site → Connected apps → Vicis Works → View app details → Tools → Enable tools**, for both the Jira and the Confluence installation (it can take a minute to apply). Then add `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` as an MCP server in your client (for example Claude Code: `claude mcp add --transport http vicis-works <url>`), sign in, and ask it to brief you on the last shift. [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md) tells the agent how to use the tools.
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
 
