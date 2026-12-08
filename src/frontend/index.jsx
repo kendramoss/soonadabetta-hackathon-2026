@@ -356,7 +356,7 @@ function App() {
           <Strong>{brief.shift.label}</Strong>
         </Text>
         <Text size="small" color="color.text.subtle">
-          Now on: {clock.current.label} · built {formatTime(brief.generatedAt)}
+          Now on: {clock.current.label} · built {formatTime(brief.generatedAt)} · plant time (MYT, UTC+8)
         </Text>
         <Inline space="space.100" shouldWrap>
           {counts.safety ? (
