@@ -256,6 +256,8 @@ function App() {
   };
 
   const { counts } = brief;
+  const shown = new Set([...brief.mustKnow, ...brief.carryOvers].map((i) => i.key));
+  const alsoOpen = (brief.open ?? []).filter((i) => !shown.has(i.key));
 
   return (
     <Stack space="space.300">
@@ -325,6 +327,15 @@ function App() {
           <Text>Nothing open. A quiet shift.</Text>
         )}
       </Section>
+
+      {/* New this shift but outside the top three: without this they appear nowhere. */}
+      {alsoOpen.length ? (
+        <Section title="Also open" count={alsoOpen.length}>
+          {alsoOpen.map((i) => (
+            <IssueRow key={i.key} issue={i} />
+          ))}
+        </Section>
+      ) : null}
 
       <Section title="Carried over" count={brief.carryOvers.length}>
         {brief.carryOvers.length ? (
