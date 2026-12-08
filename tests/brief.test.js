@@ -52,6 +52,16 @@ test('normalises categories, machine, links and comments', () => {
   assert.equal(moulder.lastCommentBy, 'Raj');
 });
 
+test('within a category, a Highest item new this shift outranks an older Medium one', () => {
+  n = 0;
+  const issues = [
+    raw({ labels: ['breakdown'], line: 'Line 1', opened: at(-19), occurred: at(2) }), // Medium, open 4 shifts, touched this shift
+    raw({ labels: ['breakdown'], line: 'Line 3', opened: at(4), priority: 'Highest' }), // new this shift
+  ].map((r) => normaliseIssue(r));
+  const brief = buildBrief({ issues, shift });
+  assert.deepEqual(brief.mustKnow.map((i) => i.key), ['PLANT-2', 'PLANT-1']);
+});
+
 test('must-know ranks safety first, then line down, then quality hold', () => {
   const brief = buildBrief({ issues: scenario(), shift });
   assert.deepEqual(

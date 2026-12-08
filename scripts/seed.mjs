@@ -82,7 +82,8 @@ const STORY = [
   {
     summary: 'Moulder-07 overheating, barrel zone 3 alarm',
     line: 'Line 3',
-    labels: ['breakdown', 'line-down', 'machine-moulder-07'],
+    // Not line-down: the moulder restarted at 80% speed, so Line 3 is on watch, not stopped (#40).
+    labels: ['breakdown', 'machine-moulder-07'],
     priority: 'Highest',
     openedAt: at(4 * H + 10 * 60 * 1000),
     occurredAt: at(5 * H + 40 * 60 * 1000),

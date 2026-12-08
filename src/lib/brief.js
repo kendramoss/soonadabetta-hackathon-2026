@@ -19,7 +19,9 @@ const CATEGORY_LABEL = {
   task: 'Task',
 };
 
-const PRIORITY_BONUS = { highest: 15, high: 8 };
+// Big enough that, within one category, a Highest item new this shift outranks an older
+// Medium one (age adds at most 25), and still below the 100-point gap between categories.
+const PRIORITY_BONUS = { highest: 30, high: 15 };
 
 /** Flatten Atlassian Document Format (or a plain string) to text. */
 export function adfToText(node) {
@@ -84,7 +86,7 @@ function shiftsOpen(issue, shiftEnd) {
   return Math.max(1, Math.ceil((shiftEnd - opened) / SHIFT_LENGTH_MS));
 }
 
-// Category dominates (x10 keeps every tier ahead of the max 50 bonus points),
+// Category dominates (x10 keeps every tier ahead of the max 65 bonus points),
 // so a safety issue always outranks a line-down, whatever its priority or age.
 function score(issue, start, end) {
   let s = (CATEGORY_WEIGHT[issue.category] ?? 0) * 10;
