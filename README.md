@@ -12,7 +12,8 @@ At 7 AM the night supervisor is tired and in a hurry. The machine that nearly fa
 - **Take the turn.** The incoming supervisor signs that they've read the handover, so there's a record of who took over and when.
 - **Automatic handover.** An hourly scheduled job builds the brief as soon as a shift ends. It can also publish it to Confluence as a searchable history.
 - **Vicis, the Rovo agent.** Ask follow-ups such as *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and who fixed them, with links.
-- **MCP tools.** The same actions are exposed through `rovo:mcp`, so other AI agents can ask *"What happened on night shift?"*
+- **MCP tools.** The same actions are exposed through `rovo:mcp`, so other AI agents can ask *"What happened on night shift?"* An open-source skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to use them.
+- **Set up demo data.** One click on a fresh site creates a demo plant (Jira project, 12 issues, Confluence pages), so anyone can try it in a minute.
 
 ## How it works
 
