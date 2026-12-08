@@ -1,7 +1,7 @@
 // Rovo actions. The same functions back the Rovo agent and the MCP tools.
 import { CONFIG } from '../lib/config.js';
 import { normaliseIssue, summariseForAgent, CATEGORY_LABEL } from '../lib/brief.js';
-import { getPreviousShift, resolveShift } from '../lib/shifts.js';
+import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
 import { getOrCreateBrief, previewHandover } from '../services/handover.js';
 import { getSiteUrl, searchIssues } from '../services/jira.js';
 import { findPlantMemory } from '../services/confluence.js';
@@ -32,7 +32,7 @@ export async function shiftBrief(payload = {}) {
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await getOrCreateBrief(shift, { now });
-  return { ...summariseForAgent(brief), inProgress };
+  return { ...summariseForAgent(brief), inProgress, now: formatLocal(now) };
 }
 
 const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== 'Unassigned');
@@ -56,6 +56,7 @@ export async function carryOvers(payload = {}) {
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || (b.score ?? 0) - (a.score ?? 0));
   return {
     shift: brief.shift.label,
+    now: formatLocal(new Date()),
     line,
     total: items.length,
     carriedOver: items.filter((i) => i.isNew === false || i.shiftsOpen > 1).length,

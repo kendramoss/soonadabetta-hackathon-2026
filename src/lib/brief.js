@@ -199,6 +199,8 @@ export function summariseForAgent(brief) {
     mustKnow: brief.mustKnow.map(slim),
     openSafetyIssues: (brief.open ?? brief.mustKnow).filter((i) => i.category === 'safety').map(slim),
     carryOvers: brief.carryOvers.map(slim),
+    // Raised during this shift (open or already resolved). Empty means nothing new was logged.
+    newThisShift: (brief.newThisShift ?? []).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
     acknowledgement: brief.acknowledgement ?? null,

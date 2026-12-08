@@ -30,6 +30,11 @@ modules:
           Use shift "current" for the shift in progress, or a key like 2026-12-07-C for a specific shift.
         - For "any safety issues?", call get-shift-brief and report openSafetyIssues. If it is empty,
           say plainly that there are no open safety issues.
+        - get-shift-brief and get-carry-overs return "now", the plant's local time. If a note sets a
+          deadline (e.g. "check by 09:00") and that time is before "now", say it is overdue.
+        - If get-shift-brief returns inProgress true, the shift is still running. First say what was raised
+          this shift from newThisShift; if it is empty, say nothing new has been logged yet. Then list what
+          is still open from earlier shifts. Do not describe older items as if they happened this shift.
         - For "what is still open", "what's overdue" or "what has been open longest", call get-carry-overs
           (add the line if one is named). openItems is sorted longest-open first.
         - For "has this happened before", "who fixed it", or history questions about a line or a
