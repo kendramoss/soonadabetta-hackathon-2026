@@ -2,7 +2,7 @@
 import { CONFIG } from '../lib/config.js';
 import { normaliseIssue, summariseForAgent, CATEGORY_LABEL } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
-import { getOrCreateBrief, previewHandover } from '../services/handover.js';
+import { freshBrief, previewHandover } from '../services/handover.js';
 import { getSiteUrl, searchIssues } from '../services/jira.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
@@ -31,7 +31,7 @@ export async function shiftBrief(payload = {}) {
   // A shift still in progress gets a live snapshot that is not stored,
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
-  const brief = inProgress ? await previewHandover(shift, { now }) : await getOrCreateBrief(shift, { now });
+  const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
   return { ...summariseForAgent(brief), inProgress, now: formatLocal(now) };
 }
 
@@ -39,7 +39,7 @@ const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) =
 
 /** Everything still open at the last handover, longest-open first. Optional line filter. */
 export async function carryOvers(payload = {}) {
-  const brief = await getOrCreateBrief(getPreviousShift());
+  const brief = await freshBrief(getPreviousShift());
   // Briefs stored before `open` existed only kept carry-overs.
   const all = brief.open ?? brief.carryOvers;
   const asked = clean(payload.line);

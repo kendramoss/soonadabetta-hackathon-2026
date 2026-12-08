@@ -12,6 +12,11 @@ function handoverJql() {
 
 const HISTORY_DAYS = 120;
 
+// "Same kind of problem" for plant memory. A breakdown that stopped the line (line-down) and one
+// that didn't are the same machine failure; safety and quality holds stay separate.
+const KIND = { 'line-down': 'failure', breakdown: 'failure' };
+export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
+
 /**
  * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
  * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
@@ -36,7 +41,7 @@ async function attachMachineHistory(brief, siteUrl, now) {
     if (!issue.machine) return null;
     const before = past
       // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
-      .filter((p) => p.machine === issue.machine && p.category === issue.category && p.key !== issue.key)
+      .filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category) && p.key !== issue.key)
       .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
       .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
       .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
@@ -60,6 +65,14 @@ export async function previewHandover(shift, { now = new Date() } = {}) {
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
+/** Stored handover for a shift, refreshed (board only, not Confluence) when older than staleMs. */
+export const STALE_MS = 15 * 60 * 1000;
+export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS } = {}) {
+  const brief = await getOrCreateBrief(shift, { now });
+  if (now.getTime() - new Date(brief.generatedAt).getTime() <= staleMs) return brief;
+  return generateHandover(shift, { now, publish: false });
+}
+
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const brief = await previewHandover(shift, { now });
   if (publish) brief.confluenceUrl = await publishHandoverPage(brief);

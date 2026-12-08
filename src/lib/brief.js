@@ -146,6 +146,8 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
         reason: reasonFor(i, start, end),
         shiftsOpen: shiftsOpen(i, end),
         isNew: !(ms(i.openedAt) < start),
+        // Gap check: carried in from an earlier shift and nobody touched it during this one.
+        quiet: !i.done && ms(i.openedAt) < start && !(ms(i.lastActivityAt) >= start),
       }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
@@ -170,6 +172,8 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       end: shift.end.toISOString(),
     },
     lines: lineStatuses(ranked, cfg),
+    // What the handover itself is missing: open items nobody updated during the shift.
+    gaps: ranked.filter((i) => i.quiet).map((i) => ({ key: i.key, summary: i.summary, category: i.category, shiftsOpen: shiftsOpen(i, end) })),
     // Everything still open at handover, ranked. mustKnow and carryOvers are views of this.
     open: ranked,
     mustKnow,
@@ -200,6 +204,7 @@ export function summariseForAgent(brief) {
     latestNote: i.lastComment,
     url: i.url,
     ...(i.seenBefore ? { happenedBefore: i.seenBefore } : {}),
+    ...(i.quiet ? { noUpdateThisShift: true } : {}),
   });
   return {
     shift: brief.shift.label,
@@ -213,6 +218,8 @@ export function summariseForAgent(brief) {
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
     acknowledgement: brief.acknowledgement ?? null,
+    // Open items nobody updated during the shift: ask whether to leave a note on them.
+    gaps: brief.gaps ?? [],
     // Written by the outgoing supervisor for this handover (board or Vicis).
     handoverNotes: (brief.notes ?? []).map((n) => ({ by: n.by, at: n.at, text: n.text, issueKey: n.issueKey })),
   };

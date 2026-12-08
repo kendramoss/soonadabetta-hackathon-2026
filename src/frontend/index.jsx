@@ -76,10 +76,23 @@ const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// Messages the app writes for people (validation, permissions): show them as they are.
+const USER_ERRORS =
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to)/;
+function userMessage(msg) {
+  const m = msg.match(USER_ERRORS);
+  if (!m) return null;
+  // Keep the sentence that holds the match, without any "Error:" prefix from the bridge.
+  // Drop what the bridge puts in front ("There was an error invoking the function - ", "Error: ").
+  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim();
+}
+
 /** Plain words for the supervisor; the raw error goes to the browser console. */
 function friendly(action, err) {
   console.error(`Vicis Works: ${action} failed`, err);
   const msg = String(err?.message ?? err ?? '');
+  const own = userMessage(msg);
+  if (own) return own;
   if (/Unknown shift/i.test(msg)) return "That shift's handover is no longer available. Reload the board and try again.";
   if (/\b(401|403)\b|permission|scope/i.test(msg)) return "Vicis Works doesn't have permission to read this Jira project.";
   if (/\b(5\d\d)\b|timed? ?out|network|fetch/i.test(msg)) return 'Jira is not responding right now. Try again in a moment.';
@@ -114,6 +127,7 @@ function IssueRow({ issue, rank, showAge = true }) {
         {issue.seenBefore ? (
           <Lozenge appearance="removed">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
         ) : null}
+        {issue.quiet ? <Lozenge appearance="moved">No update last shift</Lozenge> : null}
         {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
       </Inline>
       <Text size="small" color="color.text.subtle">
@@ -451,7 +465,10 @@ function App() {
     try {
       return await invoke(name, payload);
     } catch (err) {
-      setError({ message: friendly(label, err), retry: () => run(name, payload, label).then(apply(name)) });
+      const message = friendly(label, err);
+      // Retrying can't fix a refused permission or a bad input.
+      const retry = userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
+      setError({ message, retry });
       return null;
     } finally {
       setBusy(null);
@@ -613,7 +630,8 @@ function App() {
             </Lozenge>
           ) : null}
           <Lozenge>{`${counts.open} still open`}</Lozenge>
-          <Lozenge appearance="success">{`${counts.resolved} fixed this shift`}</Lozenge>
+          <Lozenge appearance="success">{`${counts.resolved} fixed on the ${brief.shift.name.toLowerCase()} shift`}</Lozenge>
+          {brief.gaps?.length ? <Lozenge appearance="moved">{`${brief.gaps.length} with no update`}</Lozenge> : null}
           {brief.acknowledgement ? (
             <Lozenge appearance="success">{`Turn taken by ${brief.acknowledgement.displayName}`}</Lozenge>
           ) : (
@@ -681,7 +699,7 @@ function App() {
         )}
       </Section>
 
-      <Section title="Resolved this shift" count={brief.resolvedThisShift.length}>
+      <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={brief.resolvedThisShift.length}>
         {brief.resolvedThisShift.length ? (
           brief.resolvedThisShift.map((i) => (
             <Stack key={i.key} space="space.050">
@@ -700,7 +718,7 @@ function App() {
             </Stack>
           ))
         ) : (
-          <Text>Nothing resolved this shift.</Text>
+          <Text>Nothing was fixed on that shift.</Text>
         )}
       </Section>
 

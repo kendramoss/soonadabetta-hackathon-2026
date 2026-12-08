@@ -79,6 +79,20 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**.
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
 
+### Why the app asks for these scopes
+
+| Scope | Why |
+|---|---|
+| `read:jira-work`, `read:jira-user` | Read the plant's issues and show who did what |
+| `write:jira-work` | Post handover notes as issue comments; demo setup creates issues |
+| `manage:jira-project`, `manage:jira-configuration`, `write:project:jira`, `write:project.component:jira` | **Set up demo data** only: create the PLANT project and its line components |
+| `read:space:confluence`, `read:page:confluence`, `search:confluence` | Find known-fix pages for a machine (plant memory) |
+| `write:page:confluence` | Write each shift's handover page |
+| `write:space:confluence`, `write:label:confluence`, `read:label:confluence`, `write:confluence-content` | **Set up demo data** only: create the demo space and label its pages |
+| `storage:app` | Keep handovers, notes, the turn record and Plant settings |
+
+The project and space scopes are used only when a Jira admin clicks **Set up demo data** or **Reset demo story**.
+
 ### Permissions
 
 Vicis Works reads and writes as the app, so it checks each person's own Jira permissions: only people who can browse the plant project see it on the board or through Vicis, and only Jira admins can set up or reset the demo and change Plant settings. Posting a note on an issue also needs the person's Add Comments permission, and notes and comments are signed with the person's name. If Jira can't answer a permission check, reading the handover stays allowed but every change is refused, and Rovo or MCP calls that don't say who is asking get nothing.

@@ -51,6 +51,7 @@ const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
+const { sameKind } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
@@ -178,4 +179,11 @@ test('settings: validated, saved per site, and applied to CONFIG', async () => {
   await loadSettings(); // another site with nothing saved gets the defaults back
   assert.equal(CONFIG.projectKey, 'PLANT');
   assert.equal(CONFIG.timeZone, 'Asia/Kuala_Lumpur');
+});
+
+test('plant memory: a line-down breakdown and a plain breakdown are the same kind of failure', () => {
+  assert.equal(sameKind('line-down', 'breakdown'), true);
+  assert.equal(sameKind('breakdown', 'breakdown'), true);
+  assert.equal(sameKind('safety', 'breakdown'), false);
+  assert.equal(sameKind('quality-hold', 'line-down'), false);
 });

@@ -117,3 +117,16 @@ test('adfToText handles plain strings and nested docs', () => {
     'ab',
   );
 });
+
+test('gap check: carried-over items nobody touched during the shift are flagged', () => {
+  n = 0;
+  const issues = [
+    raw({ labels: ['breakdown'], opened: at(-10) }), // carried over, last activity before the shift
+    raw({ labels: ['breakdown'], opened: at(-10), occurred: at(3) }), // carried over, updated during the shift
+    raw({ labels: ['safety'], opened: at(2) }), // new this shift: never a gap
+  ].map((r) => normaliseIssue(r));
+  const brief = buildBrief({ issues, shift, now: new Date(at(8)) });
+  assert.deepEqual(brief.gaps.map((g) => g.key), ['PLANT-1']);
+  assert.equal(summariseForAgent(brief).gaps.length, 1);
+  assert.equal(summariseForAgent(brief).mustKnow.find((i) => i.key === 'PLANT-1').noUpdateThisShift, true);
+});

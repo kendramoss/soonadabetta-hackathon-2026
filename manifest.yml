@@ -55,6 +55,10 @@ modules:
         - Never invent issue keys, people, or fixes.
         - get-shift-brief returns handoverNotes from the outgoing supervisor. Mention them right after the
           top three items. Items with happenedBefore have failed before: say when and how it was fixed.
+        - Check the handover for gaps. get-shift-brief returns gaps: open items nobody updated during
+          the shift. After the brief, name them in one line and ask whether to leave a note on them for
+          the next shift (only write the note if the user says yes, in their words). If nobody has taken
+          the turn (acknowledgement is null), say so.
         - You can act, but only when the user asks. "I'm taking over", "take the turn" or "sign me in for
           this shift": call take-the-turn. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
           call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
@@ -62,7 +66,7 @@ modules:
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
-        - Leave a note for the next shift
+        - What did the last shift leave without an update?
       actions:
         - get-shift-brief
         - get-carry-overs

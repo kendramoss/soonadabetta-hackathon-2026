@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { generateHandover, getOrCreateBrief } from '../services/handover.js';
+import { freshBrief, generateHandover } from '../services/handover.js';
 import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
@@ -14,10 +14,6 @@ import { hasSavedSettings, loadSettings, saveSettings } from '../services/settin
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
 
 const resolver = new Resolver();
-
-// A handover is built when its shift ends; when the board is opened later, rebuild it if it is
-// older than this, so issues changed since then show their current state.
-const STALE_MS = 15 * 60 * 1000;
 
 function clock(now) {
   const current = getShiftAt(now);
@@ -49,11 +45,8 @@ define('getBoard', async ({ context }) => {
   let brief;
   try {
     const shift = getPreviousShift(now);
-    brief = await getOrCreateBrief(shift, { now });
-    if (now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS) {
-      // Refresh the board only; the Confluence page stays as it was handed over.
-      brief = await generateHandover(shift, { now, publish: false });
-    }
+    // Refreshed when stale (board only; the Confluence page stays as it was handed over).
+    brief = await freshBrief(shift, { now });
   } catch (err) {
     // A fresh site (a judge's) has no plant project yet: offer the demo setup instead of an error.
     const status = await demoStatus().catch(() => null);

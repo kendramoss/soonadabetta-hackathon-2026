@@ -31,7 +31,7 @@ export function demoStory(shift) {
       priority: 'Highest',
       openedAt: at(4 * H + 10 * 60 * 1000),
       occurredAt: at(5 * H + 40 * 60 * 1000),
-      description: 'Barrel zone 3 over-temperature alarm tripped. Line 3 stopped.',
+      description: 'Barrel zone 3 over-temperature alarm tripped. Line 3 stopped, then restarted at 80% speed.',
       comments: [
         `${RAJ}: Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}. Stopped the line, called maintenance.`,
         `${AHMAD}: Cleaned the cooling water filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}, do NOT go back to full speed before that.`,

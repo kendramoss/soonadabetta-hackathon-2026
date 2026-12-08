@@ -5,6 +5,7 @@ import { loadSettings } from './services/settings.js';
 import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { CONFIG } from './lib/config.js';
+import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
 
 export { resolverHandler };
@@ -48,7 +49,7 @@ export const actionLineHistory = safe(lineHistory);
 export const actionTakeTurn = safe(async (_payload, accountId) => {
   const ack = await takeTurn(accountId);
   return ack.alreadyTaken
-    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${ack.at}.`, ...ack }
+    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
     : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
 });
 
