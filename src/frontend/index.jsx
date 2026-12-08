@@ -33,7 +33,9 @@ const CATEGORY_LABEL = {
 const URGENT = new Set(['safety', 'line-down']);
 
 // The board reads in one column: wider than this and the eye has to travel across the screen.
-const page = xcss({ maxWidth: '760px' });
+// Centred in Jira's content area, which narrows when the sidebar or Rovo panel opens, so the
+// column moves with them.
+const page = xcss({ width: '100%', maxWidth: '760px' });
 
 // A running line needs no colour; only stopped and watch lines should catch the eye.
 const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'default' };
@@ -424,6 +426,27 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   );
 }
 
+/** First thing on the board: what each of the two supervisors does here. */
+function Guide({ turnTaken }) {
+  return (
+    <Box xcss={card}>
+      <Stack space="space.100">
+        {turnTaken ? null : (
+          <Stack space="space.050">
+            <Strong>Starting your shift?</Strong>
+            <Text>1. Read Must know below: the three things to deal with first.</Text>
+            <Text>2. Ask Vicis about anything that isn't clear.</Text>
+            <Text>3. Click Take the turn at the bottom, so everyone knows you're in charge.</Text>
+          </Stack>
+        )}
+        <Text>
+          <Strong>Ending your shift?</Strong> Leave a note for the next shift at the bottom of this page.
+        </Text>
+      </Stack>
+    </Box>
+  );
+}
+
 function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone }) {
   const ack = brief.acknowledgement;
   if (ack) {
@@ -756,6 +779,8 @@ function App() {
         </Inline>
       </Stack>
 
+      <Guide turnTaken={!!brief.acknowledgement} />
+
       {problem}
 
       {rovoReady === false || !brief.confluenceUrl ? (
@@ -865,8 +890,10 @@ function App() {
 
 ForgeReconciler.render(
   <React.StrictMode>
-    <Box xcss={page}>
-      <App />
-    </Box>
+    <Inline alignInline="center">
+      <Box xcss={page}>
+        <App />
+      </Box>
+    </Inline>
   </React.StrictMode>,
 );
