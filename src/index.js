@@ -29,10 +29,10 @@ const safe = (fn) => async (payload, context) => {
   try {
     await loadSettings();
     const accountId = accountOf(payload, context);
-    if (accountId) {
-      const access = await checkAccess(accountId);
-      if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
-    }
+    // No caller, no data: the app reads as itself, so it must know whose permissions apply.
+    if (!accountId) return { error: 'Vicis could not tell who is asking, so it shows nothing. Try again from Rovo chat.' };
+    const access = await checkAccess(accountId);
+    if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
     return await fn(payload ?? {}, accountId);
   } catch (err) {
     console.error(err);

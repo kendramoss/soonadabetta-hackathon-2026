@@ -32,6 +32,11 @@ export async function addNote(shiftKey, note) {
   return notes;
 }
 
+/** Replace a shift's notes (used by the demo reset). */
+export async function setNotes(shiftKey, notes) {
+  await kvs.set(notesKey(shiftKey), notes.slice(-MAX_NOTES));
+}
+
 export async function clearAcknowledgement(shiftKey) {
   await kvs.delete(ackKey(shiftKey));
 }

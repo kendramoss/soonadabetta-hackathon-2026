@@ -209,3 +209,25 @@ export const eventProperty = (item) => ({
   occurredAt: item.occurredAt,
   ...(item.resolvedAt ? { resolvedAt: item.resolvedAt } : {}),
 });
+
+/**
+ * Notes Raj, the outgoing night supervisor, leaves for the next shift, so a fresh demo shows both
+ * sides of the handover. `match` finds the issue in the built brief by its summary.
+ */
+export function demoNotes(shift) {
+  const at = (minsBeforeEnd) => new Date(shift.end.getTime() - minsBeforeEnd * 60 * 1000).toISOString();
+  return [
+    {
+      match: 'Moulder-07 overheating, barrel zone 3',
+      by: 'Raj (outgoing supervisor)',
+      at: at(25),
+      text: 'Moulder-07 is on 80% speed after the zone 3 trip. Keep it there until Ahmad has checked TC-3, even if the alarm stays quiet.',
+    },
+    {
+      match: 'Resin dryer 2',
+      by: 'Raj (outgoing supervisor)',
+      at: at(15),
+      text: 'Stores promised the PP granules for Dryer 2 by mid-shift. If they are not here by then, call them; Line 3 runs dry soon after.',
+    },
+  ];
+}

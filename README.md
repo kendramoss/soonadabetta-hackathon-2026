@@ -44,7 +44,7 @@ The Shift Board ranking is **deterministic**: safety first, then lines that are 
 | Machine | Label `machine-<name>`, e.g. `machine-moulder-07` |
 | Shift notes | Issue comments |
 
-Jira admins set the plant's **time zone**, project key and lines under **Plant settings** at the bottom of the board (defaults in [`src/lib/config.js`](src/lib/config.js)). Shifts are three 8-hour shifts in plant time (07–15, 15–23, 23–07), daylight saving included.
+Jira admins set the plant's **time zone**, Jira project, Confluence space and lines under **Plant settings** at the bottom of the board (defaults in [`src/lib/config.js`](src/lib/config.js)). Shifts are three 8-hour shifts in plant time (07–15, 15–23, 23–07), daylight saving included.
 
 ## Project layout
 
@@ -53,7 +53,7 @@ manifest.yml               Forge modules: global page, scheduled trigger, Rovo a
 src/index.js               Forge entry points
 src/lib/                   Pure logic (shifts, brief ranking, the demo story) — unit tested, no Forge imports
 src/services/              Jira search, storage, Confluence, handover, notes and turn, permissions, settings, demo setup
-src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge, leaveNote, saveSettings, demoSetup)
+src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge, giveBackTurn, leaveNote, saveSettings, demoSetup)
 src/actions/               Rovo actions / MCP tools (shift brief, carry-overs, line history; notes and turn in src/index.js)
 src/frontend/index.jsx     Shift Board UI (UI Kit)
 scripts/seed.mjs           Demo data from the command line (same story as Set up demo data)
@@ -81,11 +81,11 @@ If your site already has a `PLANT` project, change the project key under Plant s
 
 ### Permissions
 
-Vicis Works reads and writes as the app, so it checks each person's own Jira permissions: only people who can browse the plant project see it on the board or through Vicis, and only Jira admins can set up or reset the demo and change Plant settings. Notes and comments it writes are signed with the person's name.
+Vicis Works reads and writes as the app, so it checks each person's own Jira permissions: only people who can browse the plant project see it on the board or through Vicis, and only Jira admins can set up or reset the demo and change Plant settings. Posting a note on an issue also needs the person's Add Comments permission, and notes and comments are signed with the person's name. If Jira can't answer a permission check, reading the handover stays allowed but every change is refused, and Rovo or MCP calls that don't say who is asking get nothing.
 
 ## Setup
 
-You need Node.js 24.22+ (for Forge CLI 16) and an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**. The app works on the Jira project with the key `PLANT`; **Set up demo data** on the board creates it if it's missing.
+You need Node.js 22 or later (the app runs on Forge's `nodejs22.x` runtime; use whatever Node version your Forge CLI asks for) and an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**. The app works on the Jira project with the key `PLANT`; **Set up demo data** on the board creates it if it's missing.
 
 ```bash
 npm install -g @forge/cli
@@ -120,7 +120,7 @@ Handover pages and plant-memory search are on by default (`publishToConfluence` 
 1. Have a Confluence space with the key in `confluenceSpaceKey` (default `PLANT`). **Set up demo data** creates it.
 2. Install the app in Confluence too (`forge install --product confluence`), and accept new scopes after a deploy with `forge install --upgrade`.
 
-Each handover becomes a page titled `Handover: <shift>`. Rebuilding a shift updates its page rather than creating a duplicate. If the space is missing, the board just shows no Confluence link.
+Each handover becomes a page titled `Handover: <shift>` when its shift ends. Later refreshes of the board don't change the page, so it stays a record of what was handed over; **Rebuild handover** updates it on purpose. If the space is missing, the board just shows no Confluence link.
 
 ## Development
 
@@ -134,7 +134,7 @@ forge logs                       # scheduler and action logs
 ## Roadmap for the hackathon
 
 - [x] Shift Board, automatic handover, sign-off
-- [x] Rovo agent with three actions, exposed through `rovo:mcp`
+- [x] Rovo agent with five actions (three read, two write), exposed through `rovo:mcp`
 - [x] Seed script with the demo storyline
 - [x] In-app **Set up demo data**, so judges can test in their own site
 - [x] `app.rovo` metadata (required for `rovo:mcp` deployments from 5 Jan 2027)

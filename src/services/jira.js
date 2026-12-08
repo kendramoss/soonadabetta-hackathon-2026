@@ -43,20 +43,20 @@ export async function searchIssues(jql, { max = 300 } = {}) {
   return issues;
 }
 
-let cachedSiteUrl;
-
-/** Base URL of the Jira site, for building issue links in briefs. */
+/**
+ * Base URL of the Jira site, for building issue links in briefs. Read on each call, never cached
+ * in the module: one warm function container can serve more than one installation.
+ */
 export async function getSiteUrl() {
-  if (cachedSiteUrl) return cachedSiteUrl;
   try {
     const res = await api.asApp().requestJira(route`/rest/api/3/serverInfo`, {
       headers: { Accept: 'application/json' },
     });
-    if (res.ok) cachedSiteUrl = (await res.json()).baseUrl ?? '';
+    if (res.ok) return (await res.json()).baseUrl ?? '';
   } catch (err) {
     console.warn('Could not read site URL', err);
   }
-  return cachedSiteUrl ?? '';
+  return '';
 }
 
 /**

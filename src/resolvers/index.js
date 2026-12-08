@@ -6,11 +6,12 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, shiftLabel, zoneLabel } from '../lib/shifts.js';
 import { generateHandover, getOrCreateBrief } from '../services/handover.js';
-import { clearAcknowledgement, getNotes } from '../services/store.js';
+import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
+import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse } from '../services/permissions.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
-import { leaveNote, takeTurn } from '../services/turn.js';
+import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
 
 const resolver = new Resolver();
 
@@ -42,7 +43,7 @@ const define = (name, fn) =>
 define('getBoard', async ({ context }) => {
   const now = new Date();
   const access = await checkAccess(context.accountId);
-  const base = { clock: clock(now), access: { admin: access.admin }, settings: currentSettings() };
+  const base = { clock: clock(now), access: { admin: access.admin }, settings: currentSettings(), me: context.accountId };
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
 
   let brief;
@@ -50,7 +51,8 @@ define('getBoard', async ({ context }) => {
     const shift = getPreviousShift(now);
     brief = await getOrCreateBrief(shift, { now });
     if (now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS) {
-      brief = await generateHandover(shift, { now });
+      // Refresh the board only; the Confluence page stays as it was handed over.
+      brief = await generateHandover(shift, { now, publish: false });
     }
   } catch (err) {
     // A fresh site (a judge's) has no plant project yet: offer the demo setup instead of an error.
@@ -59,8 +61,11 @@ define('getBoard', async ({ context }) => {
     throw err;
   }
   const setup = isEmpty(brief) || access.admin ? await demoStatus().catch(() => null) : null;
-  const myNotes = await getNotes(getShiftAt(now).key);
-  return { ...base, brief, setup, myNotes };
+  const writing = noteShift(now);
+  const myNotes = await getNotes(writing.key);
+  // Early in a shift, notes join the handover just given; otherwise the next one.
+  const readers = writing.key === getShiftAt(now).key ? getNextShift(now) : getShiftAt(now);
+  return { ...base, brief, setup, myNotes, notesFor: shiftLabel(readers) };
 });
 
 /**
@@ -83,8 +88,15 @@ define('demoSetup', async ({ payload, context }) => {
     const now = new Date();
     const shift = getPreviousShift(now);
     await clearAcknowledgement(shift.key); // a reset story starts with nobody having taken the turn
-    const brief = await generateHandover(shift, { now });
-    return { brief, clock: clock(now) };
+    const built = await generateHandover(shift, { now });
+    // The night supervisor's notes for the next shift, on the issues they are about.
+    const notes = demoNotes(shift).map(({ match, ...note }) => ({
+      ...note,
+      accountId: null,
+      issueKey: (built.open ?? []).find((i) => i.summary.startsWith(match))?.key ?? null,
+    }));
+    await setNotes(shift.key, notes);
+    return { brief: await getBrief(shift.key), clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);
 });
@@ -103,18 +115,27 @@ define('acknowledge', async ({ payload, context }) => {
   return takeTurn(context.accountId, { shiftKey: payload?.shiftKey });
 });
 
+/** Give back a turn taken by mistake (only the person who took it). */
+define('giveBackTurn', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  return giveBackTurn(context.accountId, { shiftKey: payload?.shiftKey });
+});
+
 /** The outgoing supervisor leaves a note for the next shift (optionally on an issue). */
 define('leaveNote', async ({ payload, context }) => {
   await requireBrowse(context.accountId);
   const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined });
-  return { ...result, myNotes: await getNotes(getShiftAt(new Date()).key) };
+  return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
 });
 
 /** Plant settings: time zone, project, Confluence space, lines. Jira admins only. */
 define('saveSettings', async ({ payload, context }) => {
   await requireAdmin(context.accountId);
   const settings = await saveSettings(payload ?? {});
-  return { settings, clock: clock(new Date()) };
+  // Rebuild now, so a new project, time zone or line list shows at once rather than from cache.
+  const now = new Date();
+  const brief = await generateHandover(getPreviousShift(now), { now, publish: false }).catch(() => null);
+  return { settings, brief, clock: clock(now) };
 });
 
 export const handler = resolver.getDefinitions();

@@ -63,6 +63,8 @@ export async function previewHandover(shift, { now = new Date() } = {}) {
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const brief = await previewHandover(shift, { now });
   if (publish) brief.confluenceUrl = await publishHandoverPage(brief);
+  // A refresh keeps the page published when the shift ended: the record stays as handed over.
+  else brief.confluenceUrl = (await getBrief(shift.key))?.confluenceUrl ?? null;
   await saveBrief(brief);
   return getBrief(shift.key);
 }

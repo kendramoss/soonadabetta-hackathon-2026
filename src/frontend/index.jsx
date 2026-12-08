@@ -10,6 +10,7 @@ import ForgeReconciler, {
   LoadingButton,
   Lozenge,
   SectionMessage,
+  Select,
   Spinner,
   Stack,
   Strong,
@@ -85,6 +86,8 @@ function friendly(action, err) {
   return "Something went wrong talking to Jira. Try again, and if it keeps happening, check the app's logs.";
 }
 
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+
 function ageText(issue) {
   if (issue.isNew ?? issue.shiftsOpen <= 1) return 'new this shift';
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
@@ -108,6 +111,9 @@ function IssueRow({ issue, rank, showAge = true }) {
           {issue.key}
         </Link>
         <Text>{issue.summary}</Text>
+        {issue.seenBefore ? (
+          <Lozenge appearance="removed">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
+        ) : null}
         {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
       </Inline>
       <Text size="small" color="color.text.subtle">
@@ -203,7 +209,7 @@ function HandoverNotes({ notes, timeZone }) {
         <Stack key={n.at} space="space.025">
           <Text>{n.text}</Text>
           <Text size="small" color="color.text.subtle">
-            {[n.by, formatTime(n.at, timeZone), n.issueKey && `also on ${n.issueKey}`].filter(Boolean).join(' · ')}
+            {[n.by, formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
           </Text>
         </Stack>
       ))}
@@ -212,7 +218,7 @@ function HandoverNotes({ notes, timeZone }) {
 }
 
 /** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ clock, myNotes, onSave, busy }) {
+function LeaveNote({ notesFor, myNotes, onSave, busy }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -229,8 +235,8 @@ function LeaveNote({ clock, myNotes, onSave, busy }) {
   return (
     <Section title="Leaving at the end of this shift?" count={myNotes?.length || null}>
       <Text size="small" color="color.text.subtle">
-        Notes go to the next shift with their handover ({clock.next.label}). Add an issue key to also post the note on
-        that issue.
+        Your notes go with the handover for the {notesFor}. Add an issue key to also post the note on that issue as a
+        comment signed with your name.
       </Text>
       {(myNotes ?? []).map((n) => (
         <Text key={n.at} size="small">
@@ -260,9 +266,22 @@ function LeaveNote({ clock, myNotes, onSave, busy }) {
 }
 
 /** Jira admins: the plant's time zone, project and lines, and resetting the demo story. */
+function zoneOptions(current) {
+  let zones = [];
+  try {
+    zones = Intl.supportedValuesOf('timeZone');
+  } catch {
+    zones = [];
+  }
+  if (current && !zones.includes(current)) zones = [current, ...zones];
+  return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
+}
+
 function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, progress }) {
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
+  const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
+  const options = zoneOptions(settings.timeZone);
   const [lines, setLines] = useState((settings.lines ?? []).join(', '));
   return (
     <Section title="Plant settings">
@@ -271,14 +290,21 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
       </Text>
       <Stack space="space.100">
         <Label labelFor="vicis-tz">Time zone</Label>
-        <Textfield id="vicis-tz" defaultValue={settings.timeZone ?? ''} placeholder="America/Chicago" onChange={(e) => setTimeZone(e.target.value)} />
+        <Select
+          inputId="vicis-tz"
+          options={options}
+          defaultValue={options.find((o) => o.value === settings.timeZone)}
+          onChange={(opt) => setTimeZone(opt?.value ?? '')}
+        />
         <Label labelFor="vicis-project">Jira project key</Label>
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
+        <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
+        <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
         <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated)</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
-            onClick={() => onSave({ timeZone, projectKey, lines })}
+            onClick={() => onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines })}
             isLoading={busy === 'saveSettings'}
             isDisabled={!!busy}
           >
@@ -302,21 +328,30 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   );
 }
 
-function Acknowledge({ brief, onAck, busy, timeZone }) {
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone }) {
   const ack = brief.acknowledgement;
   if (ack) {
     return (
       <SectionMessage appearance="success" title="Turn taken">
-        <Text>
-          {ack.displayName} took over at {formatTime(ack.at, timeZone)}.
-        </Text>
+        <Stack space="space.100">
+          <Text>
+            {ack.displayName} took over at {formatTime(ack.at, timeZone)}.
+          </Text>
+          {me && ack.accountId === me ? (
+            <Inline>
+              <LoadingButton appearance="subtle" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
+                Took it by mistake? Give it back
+              </LoadingButton>
+            </Inline>
+          ) : null}
+        </Stack>
       </SectionMessage>
     );
   }
   return (
     <SectionMessage appearance="information" title="Starting your shift?">
       <Stack space="space.100">
-        <Text>Read the handover, then take the turn so everyone knows you're briefed.</Text>
+        <Text>You've read the handover. Take the turn so everyone knows you're briefed and in charge.</Text>
         <Inline>
           <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
             Take the turn
@@ -428,6 +463,8 @@ function App() {
     if (!result) return;
     if (name === 'acknowledge') {
       setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: result } } : d));
+    } else if (name === 'giveBackTurn') {
+      if (result.undone) setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: null } } : d));
     } else if (name === 'getBoard') {
       setData(result);
     } else {
@@ -532,6 +569,8 @@ function App() {
 
   const acknowledge = () =>
     run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
+  const giveBack = () =>
+    run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
   const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
   const saveNote = async (note) => {
     const result = await run('leaveNote', note, 'saving the note');
@@ -540,7 +579,7 @@ function App() {
   };
   const saveSettings = async (settings) => {
     const result = await run('saveSettings', settings, 'saving Plant settings');
-    // New time zone or project: rebuild the board from scratch.
+    // New time zone or project: load the board again (the server has already rebuilt the handover).
     if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
   };
 
@@ -574,9 +613,12 @@ function App() {
             </Lozenge>
           ) : null}
           <Lozenge>{`${counts.open} still open`}</Lozenge>
-          <Lozenge appearance="moved">{`${counts.carriedOver} from earlier shifts`}</Lozenge>
-          <Lozenge appearance="new">{`${counts.new} raised this shift`}</Lozenge>
           <Lozenge appearance="success">{`${counts.resolved} fixed this shift`}</Lozenge>
+          {brief.acknowledgement ? (
+            <Lozenge appearance="success">{`Turn taken by ${brief.acknowledgement.displayName}`}</Lozenge>
+          ) : (
+            <Lozenge appearance="moved">Turn not taken yet</Lozenge>
+          )}
         </Inline>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
@@ -599,8 +641,6 @@ function App() {
       {problem}
 
       <HandoverNotes notes={brief.notes} timeZone={tz} />
-
-      <Acknowledge brief={brief} onAck={acknowledge} busy={busy} timeZone={tz} />
 
       <Stack space="space.100">
         <Heading size="medium">Lines</Heading>
@@ -644,20 +684,29 @@ function App() {
       <Section title="Resolved this shift" count={brief.resolvedThisShift.length}>
         {brief.resolvedThisShift.length ? (
           brief.resolvedThisShift.map((i) => (
-            <Inline key={i.key} space="space.100" alignBlock="center" shouldWrap>
-              <Lozenge appearance="success">Done</Lozenge>
-              <Link href={i.url} openNewTab>
-                {i.key}
-              </Link>
-              <Text>{i.summary}</Text>
-            </Inline>
+            <Stack key={i.key} space="space.050">
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Lozenge appearance="success">Done</Lozenge>
+                <Link href={i.url} openNewTab>
+                  {i.key}
+                </Link>
+                <Text>{i.summary}</Text>
+              </Inline>
+              {i.lastComment ? (
+                <Text size="small">
+                  <Strong>How it was fixed:</Strong> {i.lastComment}
+                </Text>
+              ) : null}
+            </Stack>
           ))
         ) : (
           <Text>Nothing resolved this shift.</Text>
         )}
       </Section>
 
-      <LeaveNote clock={clock} myNotes={data.myNotes} onSave={saveNote} busy={busy} />
+      <Acknowledge brief={brief} me={data.me} onAck={acknowledge} onGiveBack={giveBack} busy={busy} timeZone={tz} />
+
+      <LeaveNote notesFor={data.notesFor ?? clock.next.label} myNotes={data.myNotes} onSave={saveNote} busy={busy} />
 
       {isAdmin && data.settings ? (
         <PlantSettings

@@ -5,7 +5,8 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, getBrief, saveAcknowledgement } from './store.js';
+import { addNote, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { requireComment } from './permissions.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -25,6 +26,25 @@ export async function takeTurn(accountId, { shiftKey, now = new Date() } = {}) {
     at: now.toISOString(),
   });
   return { ...ack, shift: brief.shift.label, alreadyTaken: false };
+}
+
+/** Undo a turn taken by mistake. Only the person who took it can give it back. */
+export async function giveBackTurn(accountId, { shiftKey, now = new Date() } = {}) {
+  const key = shiftKey ?? getPreviousShift(now).key;
+  const brief = await getBrief(key);
+  if (!brief?.acknowledgement) return { undone: false, message: 'Nobody has taken the turn yet.' };
+  if (brief.acknowledgement.accountId !== accountId) {
+    throw new Error(`Only ${brief.acknowledgement.displayName} can give back the turn they took.`);
+  }
+  await clearAcknowledgement(key);
+  return { undone: true };
+}
+
+/** Notes written in the first NOTE_GRACE_MIN of a shift still belong to the shift that just ended. */
+export const NOTE_GRACE_MIN = 45;
+export function noteShift(now) {
+  const current = getShiftAt(now);
+  return now.getTime() - current.start.getTime() < NOTE_GRACE_MIN * 60 * 1000 ? getPreviousShift(now) : current;
 }
 
 async function commentOnIssue(issueKey, text) {
@@ -53,11 +73,15 @@ export async function leaveNote(accountId, { text, issueKey, now = new Date() } 
     throw new Error(`Vicis only adds notes to ${CONFIG.projectKey} issues.`);
   }
 
+  if (key) await requireComment(accountId);
+
   const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
   if (key) await commentOnIssue(key, `${by} (handover note): ${clean}`);
 
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
-  const shift = getShiftAt(now);
+  // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
+  // note written then goes with the handover that was just given, not the next one.
+  const shift = noteShift(now);
   const note = { text: clean, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key };
   await addNote(shift.key, note);
   return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note };

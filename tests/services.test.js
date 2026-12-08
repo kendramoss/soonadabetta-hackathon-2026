@@ -46,7 +46,7 @@ mock.module('@forge/resolver', {
   },
 });
 
-const { leaveNote, takeTurn } = await import('../src/services/turn.js');
+const { leaveNote, takeTurn, giveBackTurn, noteShift } = await import('../src/services/turn.js');
 const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
@@ -56,7 +56,7 @@ const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
 
 /** A Jira that knows one user, the PLANT project, and who may see it. */
-const plantJira = ({ admin = true, browse = true, permissionsStatus = 200 } = {}) => (call) => {
+const plantJira = ({ admin = true, browse = true, comment = true, permissionsStatus = 200 } = {}) => (call) => {
   if (call.path.startsWith('/rest/api/3/user?')) return { body: { displayName: 'Siti Rahman' } };
   if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT' } };
   if (call.path === '/rest/api/3/permissions/check') {
@@ -64,7 +64,10 @@ const plantJira = ({ admin = true, browse = true, permissionsStatus = 200 } = {}
     return {
       body: {
         globalPermissions: admin ? ['ADMINISTER'] : [],
-        projectPermissions: [{ permission: 'BROWSE_PROJECTS', projects: browse ? [10001] : [] }],
+        projectPermissions: [
+          { permission: 'BROWSE_PROJECTS', projects: browse ? [10001] : [] },
+          { permission: 'ADD_COMMENTS', projects: comment ? [10001] : [] },
+        ],
       },
     };
   }
@@ -112,13 +115,46 @@ test('takeTurn: the first person keeps the turn', async () => {
   assert.equal(second.accountId, 'acc-1');
 });
 
-test('checkAccess reads admin and browse from Jira, and fails open if Jira cannot answer', async () => {
-  assert.deepEqual(await checkAccess('acc-1'), { admin: true, browse: true, checked: true });
-  jira = plantJira({ admin: false, browse: false });
-  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, checked: true });
+test('checkAccess reads admin, browse and comment from Jira', async () => {
+  assert.deepEqual(await checkAccess('acc-1'), { admin: true, browse: true, comment: true, checked: true });
+  jira = plantJira({ admin: false, browse: false, comment: false });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, comment: false, checked: true });
+  assert.deepEqual(await checkAccess(null), { admin: false, browse: false, comment: false, checked: true });
+});
+
+test('checkAccess fails open for reading and closed for changes when Jira cannot answer', async () => {
   jira = plantJira({ permissionsStatus: 500 });
-  assert.equal((await checkAccess('acc-1')).checked, false);
-  assert.deepEqual(await checkAccess(null), { admin: false, browse: false, checked: true });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: true, comment: false, checked: false });
+});
+
+test('leaveNote on an issue needs permission to comment there', async () => {
+  jira = plantJira({ comment: false });
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: 'PLANT-4', now: NOW }), /can't add comments/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
+  // A note with no issue doesn't touch Jira issues, so it is still allowed.
+  assert.equal((await leaveNote('acc-1', { text: 'x', now: NOW })).saved, true);
+});
+
+test('notes in the first minutes of a shift go with the handover just given', async () => {
+  const morningStart = new Date('2026-12-07T23:00:00Z'); // 07:00 MYT
+  const early = new Date(morningStart.getTime() + 10 * 60 * 1000);
+  const later = new Date(morningStart.getTime() + 60 * 60 * 1000);
+  assert.equal(noteShift(early).key, getPreviousShift(early).key);
+  assert.equal(noteShift(later).key, getShiftAt(later).key);
+});
+
+test('giveBackTurn: only the person who took the turn can undo it', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
+  await assert.rejects(giveBackTurn('acc-2', { shiftKey: shift.key }), /Only Siti Rahman/);
+  assert.equal((await giveBackTurn('acc-1', { shiftKey: shift.key })).undone, true);
+  assert.equal((await takeTurn('acc-2', { shiftKey: shift.key, now: NOW })).alreadyTaken, false);
+});
+
+test('Rovo actions refuse a call with no person behind it', async () => {
+  const brief = await actionShiftBrief({}, {});
+  assert.match(brief.error, /could not tell who is asking/);
 });
 
 test('Rovo actions refuse people who cannot browse the plant project', async () => {

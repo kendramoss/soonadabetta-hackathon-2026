@@ -82,9 +82,11 @@ export async function lineHistory(payload = {}) {
   const days = Number.isInteger(payload.days) && payload.days > 0 ? Math.min(payload.days, 365) : 120;
   if (!askedLine && !askedMachine) return { error: 'Tell me a line (e.g. "Line 3") or a machine (e.g. "moulder-07").' };
 
-  // Match names in code rather than JQL, so "conveyor", "Moulder 7" or "L3" still work.
-  const jql = `project = ${jqlString(CONFIG.projectKey)} ORDER BY created DESC`;
-  const [raw, siteUrl] = await Promise.all([searchIssues(jql, { max: 300 }), getSiteUrl()]);
+  // JQL narrows to issues with a machine or line label inside the window; names are then matched
+  // in code, so "conveyor", "Moulder 7" or "L3" still work. (created is never earlier than the
+  // real event time, so this window never drops an issue that the code filter would keep.)
+  const jql = `project = ${jqlString(CONFIG.projectKey)} AND created >= -${days}d AND (labels is not EMPTY OR component is not EMPTY) ORDER BY created DESC`;
+  const [raw, siteUrl] = await Promise.all([searchIssues(jql, { max: 1000 }), getSiteUrl()]);
   const all = raw.map((r) => normaliseIssue(r, siteUrl));
 
   const allMachines = [...new Set(all.map((i) => i.machine).filter(Boolean))].sort();
