@@ -106,7 +106,7 @@ forge logs                       # scheduler and action logs
 - [x] Rovo agent with three actions, exposed through `rovo:mcp`
 - [x] Seed script with the demo storyline
 - [ ] Teamwork Graph: "who worked this shift", "who owns this machine"
-- [ ] `app.rovo` metadata (required for `rovo:mcp` deployments from 5 Jan 2027, so deploy the final version before then)
+- [x] `app.rovo` metadata (required for `rovo:mcp` deployments from 5 Jan 2027)
 - [ ] Polish: empty states, the demo video, Devpost write-up
 
 ## Judging access
