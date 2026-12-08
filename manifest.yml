@@ -158,6 +158,15 @@ permissions:
     - search:confluence
 
 app:
+  # Required for rovo:mcp from 5 Jan 2027 (#17). Limits: tag 8, description 100, keywords 50 chars combined.
+  rovo:
+    tag: vicis
+    description: Factory shift handovers, open items and machine history from Jira and Confluence
+    keywords:
+      - shift-handover
+      - factory
+      - maintenance
+      - line-history
   runtime:
     name: nodejs22.x
     memoryMB: 256
