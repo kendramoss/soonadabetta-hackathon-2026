@@ -177,11 +177,73 @@ function Acknowledge({ brief, onAck, busy }) {
   );
 }
 
+/** Plain words for a failed demo setup. */
+function setupProblem(err) {
+  console.error('Vicis Works: demo setup failed', err);
+  const msg = String(err?.message ?? err ?? '');
+  if (/\b(401|403)\b|permission|administer/i.test(msg)) {
+    return 'You need to be a Jira admin to create the project. Ask an admin to click this button, or create a company-managed project with the key PLANT and try again.';
+  }
+  return "The demo data couldn't be created. Try again; anything already created is reused.";
+}
+
+/** Offered on a fresh site (a judge's): creates the demo plant from inside the app (#41). */
+function DemoSetup({ projectKey, projectExists, onStart, progress, busy }) {
+  return (
+    <SectionMessage appearance="information" title="Set up demo data">
+      <Stack space="space.100">
+        <Text>
+          {projectExists
+            ? `The ${projectKey} project has no issues yet.`
+            : `This site has no ${projectKey} project yet.`}{' '}
+          Vicis Works can create a demo plant for you: the {projectKey} Jira project with one night shift's issues, and a
+          Confluence space with two known-fix pages. It takes about a minute.
+        </Text>
+        <Inline space="space.100" alignBlock="center">
+          <LoadingButton appearance="primary" onClick={onStart} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+            Set up demo data
+          </LoadingButton>
+          {progress ? <Text>{progress}</Text> : null}
+        </Inline>
+      </Stack>
+    </SectionMessage>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(false);
+  const [progress, setProgress] = useState(null); // demo setup step, in words
+
+  const setupDemo = async () => {
+    setBusy('demoSetup');
+    setError(null);
+    try {
+      setProgress('Creating the project…');
+      const first = await invoke('demoSetup', { step: 'project' });
+      for (let i = 0; i < first.total; i += 1) {
+        setProgress(`Creating demo issues (${i + 1} of ${first.total})…`);
+        await invoke('demoSetup', { step: 'issue', shiftKey: first.shiftKey, index: i });
+      }
+      setProgress('Adding the Confluence pages…');
+      const pages = await invoke('demoSetup', { step: 'confluence' });
+      setProgress('Building the handover…');
+      setData(await invoke('demoSetup', { step: 'finish' }));
+      if (pages?.error) {
+        setError({
+          message: "The demo is ready, but the Confluence pages couldn't be created. The board and Vicis still work.",
+          retry: null,
+        });
+      }
+    } catch (err) {
+      setError({ message: setupProblem(err), retry: setupDemo });
+    } finally {
+      setBusy(null);
+      setProgress(null);
+    }
+  };
 
   const run = async (name, payload, label) => {
     setBusy(name);
@@ -240,7 +302,34 @@ function App() {
     );
   }
 
+  const problem = error ? (
+    <SectionMessage appearance="warning" title="That didn't work">
+      <Stack space="space.100">
+        <Text>{error.message}</Text>
+        {error.retry ? (
+          <Inline>
+            <Button onClick={error.retry} isDisabled={!!busy}>
+              Try again
+            </Button>
+          </Inline>
+        ) : null}
+      </Stack>
+    </SectionMessage>
+  ) : null;
+
+  if (data.needsSetup) {
+    return (
+      <Stack space="space.300">
+        <Heading size="large">Shift handover</Heading>
+        <DemoSetup projectKey={data.projectKey} projectExists={false} onStart={setupDemo} progress={progress} busy={busy} />
+        {problem}
+      </Stack>
+    );
+  }
+
   const { brief, clock } = data;
+  // A project with nothing in it: offer the demo too.
+  const isEmpty = !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length;
 
   const acknowledge = () =>
     run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
@@ -298,19 +387,16 @@ function App() {
         </ButtonGroup>
       </Stack>
 
-      {error ? (
-        <SectionMessage appearance="warning" title="That didn't work">
-          <Stack space="space.100">
-            <Text>{error.message}</Text>
-            {error.retry ? (
-              <Inline>
-                <Button onClick={error.retry} isDisabled={!!busy}>
-                  Try again
-                </Button>
-              </Inline>
-            ) : null}
-          </Stack>
-        </SectionMessage>
+      {problem}
+
+      {isEmpty ? (
+        <DemoSetup
+          projectKey={data.setup?.projectKey ?? 'PLANT'}
+          projectExists={data.setup?.projectExists ?? true}
+          onStart={setupDemo}
+          progress={progress}
+          busy={busy}
+        />
       ) : null}
 
       <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />

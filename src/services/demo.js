@@ -1,0 +1,211 @@
+// In-app demo setup (#41): creates the PLANT project, the demo story and the plant-memory pages
+// in the judge's own site, as the person who clicks the button (asUser), so no API token is needed.
+// The work is split into steps the Shift Board calls one after another, so no call runs into
+// Forge's time limit for a resolver.
+import apiModule, { route } from '@forge/api';
+import { CONFIG } from '../lib/config.js';
+import {
+  DEMO_PAGES,
+  DEMO_PROJECT_NAME,
+  DEMO_SPACE_NAME,
+  SEED_LABEL,
+  adf,
+  demoStory,
+  eventProperty,
+  issueFields,
+} from '../lib/demoStory.js';
+import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
+
+// CommonJS interop: see src/resolvers/index.js.
+const api = apiModule.default ?? apiModule;
+
+const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
+const PROJECT = CONFIG.projectKey;
+const SPACE = CONFIG.confluenceSpaceKey;
+
+/** Read a response; throw a readable error that names the step on failure. */
+async function body(res, what) {
+  const text = await res.text();
+  if (!res.ok) throw new Error(`${what} failed (${res.status}): ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : null;
+}
+
+const jira = (path, opts = {}) => api.asUser().requestJira(path, { headers: JSON_HEADERS, ...opts });
+const wiki = (path, opts = {}) => api.asUser().requestConfluence(path, { headers: JSON_HEADERS, ...opts });
+
+/** Does the demo project exist, and how many seeded issues does it hold? Read as the app. */
+export async function demoStatus() {
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${PROJECT}`, { headers: JSON_HEADERS });
+  if (res.status === 404) return { projectExists: false, projectKey: PROJECT };
+  await body(res, 'Reading the project');
+  return { projectExists: true, projectKey: PROJECT };
+}
+
+// Company-managed templates, so production lines can be Jira components.
+const PROJECT_TEMPLATES = [
+  { projectTypeKey: 'software', projectTemplateKey: 'com.pyxis.greenhopper.jira:gh-simplified-kanban-classic' },
+  { projectTypeKey: 'business', projectTemplateKey: 'com.atlassian.jira-core-project-templates:jira-core-project-management' },
+];
+
+async function ensureProject(accountId) {
+  const existing = await jira(route`/rest/api/3/project/${PROJECT}`);
+  if (existing.ok) return false;
+  if (existing.status !== 404) await body(existing, 'Reading the project');
+  let lastError;
+  for (const template of PROJECT_TEMPLATES) {
+    const res = await jira(route`/rest/api/3/project`, {
+      method: 'POST',
+      body: JSON.stringify({
+        key: PROJECT,
+        name: DEMO_PROJECT_NAME,
+        leadAccountId: accountId,
+        assigneeType: 'UNASSIGNED',
+        ...template,
+      }),
+    });
+    if (res.ok) return true;
+    lastError = `Creating the ${PROJECT} project failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
+    console.warn(lastError);
+  }
+  throw new Error(lastError);
+}
+
+async function ensureComponents(names) {
+  const existing = new Set(
+    ((await body(await jira(route`/rest/api/3/project/${PROJECT}/components`), 'Reading components')) ?? []).map(
+      (c) => c.name,
+    ),
+  );
+  for (const name of names) {
+    if (existing.has(name)) continue;
+    await body(
+      await jira(route`/rest/api/3/component`, { method: 'POST', body: JSON.stringify({ name, project: PROJECT }) }),
+      `Creating component ${name}`,
+    );
+  }
+}
+
+/** Delete issues from an earlier demo setup, so pressing the button again resets the story. */
+async function removeSeededIssues() {
+  const found = await body(
+    await jira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      body: JSON.stringify({ jql: `project = "${PROJECT}" AND labels = "${SEED_LABEL}"`, fields: ['summary'], maxResults: 100 }),
+    }),
+    'Finding old demo issues',
+  );
+  for (const issue of found?.issues ?? []) {
+    await body(await jira(route`/rest/api/3/issue/${issue.key}`, { method: 'DELETE' }), `Deleting ${issue.key}`);
+  }
+  return found?.issues?.length ?? 0;
+}
+
+/** Step 1: project, components, and a clean slate. Fixes the shift the story is anchored on. */
+export async function setupProject(accountId) {
+  const shift = getPreviousShift(new Date());
+  const created = await ensureProject(accountId);
+  const story = demoStory(shift);
+  await ensureComponents([...new Set(story.map((i) => i.line))]);
+  const removed = created ? 0 : await removeSeededIssues();
+  return { shiftKey: shift.key, total: story.length, projectCreated: created, removed };
+}
+
+async function createIssue(item) {
+  const send = (withPriority) =>
+    jira(route`/rest/api/3/issue`, {
+      method: 'POST',
+      body: JSON.stringify({ fields: issueFields(item, { projectKey: PROJECT, withPriority }) }),
+    });
+  let res = await send(true);
+  // Some project screens don't include priority; retry without it.
+  if (res.status === 400) {
+    const text = await res.text();
+    if (!text.includes('priority')) throw new Error(`Creating "${item.summary}" failed (400): ${text.slice(0, 300)}`);
+    res = await send(false);
+  }
+  return body(res, `Creating "${item.summary}"`);
+}
+
+async function transitionToDone(key) {
+  const { transitions } = await body(await jira(route`/rest/api/3/issue/${key}/transitions`), `Reading ${key} transitions`);
+  const done = transitions.find((tr) => tr.to?.statusCategory?.key === 'done');
+  if (!done) return console.warn(`No "done" transition for ${key}`);
+  await body(
+    await jira(route`/rest/api/3/issue/${key}/transitions`, { method: 'POST', body: JSON.stringify({ transition: { id: done.id } }) }),
+    `Closing ${key}`,
+  );
+}
+
+/** Step 2 (once per issue): create story item `index`, with its event dates, comments and status. */
+export async function setupIssue(shiftKey, index) {
+  const shift = getShiftByKey(shiftKey);
+  if (!shift) throw new Error(`Unknown shift ${shiftKey}`);
+  const item = demoStory(shift)[index];
+  if (!item) throw new Error(`No demo issue ${index}`);
+  const { key } = await createIssue(item);
+  await body(
+    await jira(route`/rest/api/3/issue/${key}/properties/vicis`, { method: 'PUT', body: JSON.stringify(eventProperty(item)) }),
+    `Dating ${key}`,
+  );
+  for (const c of item.comments) {
+    await body(
+      await jira(route`/rest/api/3/issue/${key}/comment`, { method: 'POST', body: JSON.stringify({ body: adf(c) }) }),
+      `Commenting on ${key}`,
+    );
+  }
+  if (item.done) await transitionToDone(key);
+  return { key };
+}
+
+async function ensureSpace() {
+  const found = await body(await wiki(route`/wiki/api/v2/spaces?keys=${SPACE}`), 'Reading the Confluence space');
+  if (found?.results?.[0]) return found.results[0];
+  const res = await wiki(route`/wiki/api/v2/spaces`, {
+    method: 'POST',
+    body: JSON.stringify({ key: SPACE, name: DEMO_SPACE_NAME, description: { value: 'Shift handovers and plant memory for Vicis Works.', representation: 'plain' } }),
+  });
+  if (res.ok) return body(res, 'Creating the Confluence space');
+  // Older sites: the v1 endpoint.
+  console.warn(`v2 space create failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
+  return body(
+    await wiki(route`/wiki/rest/api/space`, { method: 'POST', body: JSON.stringify({ key: SPACE, name: DEMO_SPACE_NAME }) }),
+    'Creating the Confluence space',
+  );
+}
+
+/** Step 3: the Confluence space and the labelled plant-memory pages. Never fails the setup. */
+export async function setupConfluence() {
+  if (!CONFIG.publishToConfluence) return { skipped: true };
+  try {
+    const space = await ensureSpace();
+    const pages = [];
+    for (const p of DEMO_PAGES) {
+      const found = await body(
+        await wiki(route`/wiki/api/v2/pages?space-id=${space.id}&title=${p.title}&status=current`),
+        `Finding "${p.title}"`,
+      );
+      const page =
+        found?.results?.[0] ??
+        (await body(
+          await wiki(route`/wiki/api/v2/pages`, {
+            method: 'POST',
+            body: JSON.stringify({ spaceId: space.id, status: 'current', title: p.title, body: { representation: 'storage', value: p.body } }),
+          }),
+          `Creating "${p.title}"`,
+        ));
+      await body(
+        await wiki(route`/wiki/rest/api/content/${page.id}/label`, {
+          method: 'POST',
+          body: JSON.stringify(p.labels.map((name) => ({ prefix: 'global', name }))),
+        }),
+        `Labelling "${p.title}"`,
+      );
+      pages.push(p.title);
+    }
+    return { pages };
+  } catch (err) {
+    // The board and Vicis work without Confluence; say what happened instead of failing the setup.
+    console.warn('Demo Confluence setup failed', err);
+    return { error: String(err.message ?? err) };
+  }
+}

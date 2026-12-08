@@ -55,9 +55,25 @@ scripts/seed.mjs           Demo data: a night shift with an overheating moulder,
 tests/                     node:test unit tests
 ```
 
+## Try it (judges)
+
+You need a Jira and Confluence Cloud site with **Rovo enabled**, and Jira admin rights (to create a project).
+
+1. Install Vicis Works from the installation link on the Devpost page, in Jira and in Confluence.
+2. In Jira, open **Apps → Vicis Works · Shift Board**.
+3. Click **Set up demo data**. If Atlassian asks to **Allow access**, allow it, then click the button again. In about a minute the app creates:
+   - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: one night shift's story plus the plant's history
+   - a Confluence space `PLANT` with two labelled known-fix pages
+4. The board then shows the night shift's handover. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
+   - *Brief me on the last shift*
+   - *Has Moulder-07 overheated before?*
+   - *What's been open longest?*
+
+Clicking **Set up demo data** again deletes the demo issues it made earlier and recreates the story around the shift that just ended.
+
 ## Setup
 
-You need Node.js 22+, an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**, and a Jira project with the key `PLANT`.
+You need Node.js 22+, an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**. The app works on the Jira project with the key `PLANT`; **Set up demo data** on the board creates it if it's missing.
 
 ```bash
 npm install -g @forge/cli
@@ -105,10 +121,12 @@ forge logs                       # scheduler and action logs
 - [x] Shift Board, automatic handover, sign-off
 - [x] Rovo agent with three actions, exposed through `rovo:mcp`
 - [x] Seed script with the demo storyline
-- [ ] Teamwork Graph: "who worked this shift", "who owns this machine"
+- [x] In-app **Set up demo data**, so judges can test in their own site
 - [x] `app.rovo` metadata (required for `rovo:mcp` deployments from 5 Jan 2027)
-- [ ] Polish: empty states, the demo video, Devpost write-up
+- [ ] Production deploy and installation link, demo video, Devpost write-up
+
+Teamwork Graph was dropped: a Codegeist submission can win only one bonus prize, and Vicis Works already enters Best Agents and Atlassian MCP.
 
 ## Judging access
 
-Before submitting, either make this repository public or give the judges' accounts access, as the Codegeist 2026 rules require.
+The Codegeist 2026 rules require an installation link and setup instructions (above), not repository access.

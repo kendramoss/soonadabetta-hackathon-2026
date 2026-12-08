@@ -7,6 +7,7 @@ import { getNextShift, getPreviousShift, getShiftAt, shiftLabel } from '../lib/s
 import { generateHandover, getOrCreateBrief } from '../services/handover.js';
 import { saveAcknowledgement, getBrief } from '../services/store.js';
 import { getMyDisplayName } from '../services/jira.js';
+import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 
 const resolver = new Resolver();
 
@@ -21,8 +22,35 @@ function clock(now) {
 /** The Shift Board: the most recently finished shift's handover. */
 resolver.define('getBoard', async () => {
   const now = new Date();
-  const brief = await getOrCreateBrief(getPreviousShift(now), { now });
-  return { brief, clock: clock(now) };
+  try {
+    const brief = await getOrCreateBrief(getPreviousShift(now), { now });
+    // An empty brief may mean there is no project at all (search returns nothing for a missing one).
+    const empty = !(brief.open ?? []).length && !brief.resolvedThisShift?.length && !brief.newThisShift?.length;
+    const setup = empty ? await demoStatus().catch(() => null) : null;
+    return { brief, clock: clock(now), setup };
+  } catch (err) {
+    // A fresh site (a judge's) has no plant project yet: offer the demo setup instead of an error.
+    const status = await demoStatus().catch(() => null);
+    if (status && !status.projectExists) return { needsSetup: true, ...status, clock: clock(now) };
+    throw err;
+  }
+});
+
+/**
+ * "Set up demo data" (#41), one step per call: project → each issue → confluence → finish.
+ * Runs as the person who clicks, so it needs no API token.
+ */
+resolver.define('demoSetup', async ({ payload, context }) => {
+  const { step, shiftKey, index } = payload ?? {};
+  if (step === 'project') return setupProject(context.accountId);
+  if (step === 'issue') return setupIssue(shiftKey, Number(index));
+  if (step === 'confluence') return setupConfluence();
+  if (step === 'finish') {
+    const now = new Date();
+    const brief = await generateHandover(getPreviousShift(now), { now });
+    return { brief, clock: clock(now) };
+  }
+  throw new Error(`Unknown setup step ${step}`);
 });
 
 /** Rebuild the latest handover (useful in demos after seeding new data). */
