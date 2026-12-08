@@ -1,4 +1,7 @@
-import api, { route } from '@forge/api';
+import apiModule, { route } from '@forge/api';
+
+// CommonJS interop: see src/resolvers/index.js.
+const api = apiModule.default ?? apiModule;
 import { CONFIG } from '../lib/config.js';
 import { CATEGORY_LABEL } from '../lib/brief.js';
 

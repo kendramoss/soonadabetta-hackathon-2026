@@ -1,4 +1,8 @@
-import Resolver from '@forge/resolver';
+import ResolverModule from '@forge/resolver';
+
+// @forge/resolver is CommonJS. With "type": "module" the bundler can hand us the
+// whole module object instead of the class, so take .default when it is there.
+const Resolver = ResolverModule.default ?? ResolverModule;
 import { getNextShift, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { generateHandover, getOrCreateBrief } from '../services/handover.js';
 import { saveAcknowledgement, getBrief } from '../services/store.js';
