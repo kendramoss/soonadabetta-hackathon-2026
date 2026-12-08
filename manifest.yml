@@ -155,8 +155,13 @@ permissions:
     # as the person who clicks, plus the Confluence space and labelled pages.
     - write:jira-work
     - manage:jira-project
+    - manage:jira-configuration
+    - write:project:jira
+    - write:project.component:jira
     - write:space:confluence
     - write:label:confluence
+    # The v1 add-label endpoint still checks the classic scope.
+    - write:confluence-content
     # Confluence handover pages and plant-memory search (publishToConfluence in src/lib/config.js).
     - read:space:confluence
     - read:page:confluence

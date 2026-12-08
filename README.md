@@ -58,11 +58,11 @@ tests/                     node:test unit tests
 
 ## Try it (judges)
 
-You need a Jira and Confluence Cloud site with **Rovo enabled**, and Jira admin rights (to create a project).
+You need a Jira and Confluence Cloud site with **Rovo enabled**.
 
 1. Install Vicis Works from the installation link on the Devpost page, in Jira and in Confluence.
 2. In Jira, open **Apps → Vicis Works · Shift Board**.
-3. Click **Set up demo data**. If Atlassian asks to **Allow access**, allow it, then click the button again. In about a minute the app creates:
+3. Click **Set up demo data**. The app does the work itself, so there is no access screen to approve. In about a minute it creates:
    - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: one night shift's story plus the plant's history
    - a Confluence space `PLANT` with two labelled known-fix pages
 4. The board then shows the handover for the shift that just ended: the demo story is always placed on that shift. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:

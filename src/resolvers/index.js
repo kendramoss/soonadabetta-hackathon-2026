@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import { getNextShift, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { generateHandover, getOrCreateBrief } from '../services/handover.js';
 import { saveAcknowledgement, getBrief } from '../services/store.js';
-import { getMyDisplayName } from '../services/jira.js';
+import { getDisplayName } from '../services/jira.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 
 const resolver = new Resolver();
@@ -68,7 +68,7 @@ resolver.define('acknowledge', async ({ payload, context }) => {
   if (existing) return existing;
   return saveAcknowledgement(shiftKey, {
     accountId: context.accountId,
-    displayName: (await getMyDisplayName()) ?? 'Incoming supervisor',
+    displayName: (await getDisplayName(context.accountId)) ?? 'Incoming supervisor',
     at: new Date().toISOString(),
   });
 });

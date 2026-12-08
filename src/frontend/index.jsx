@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
-  ButtonGroup,
   Heading,
   Inline,
   Link,
@@ -182,9 +181,9 @@ function setupProblem(err) {
   console.error('Vicis Works: demo setup failed', err);
   const msg = String(err?.message ?? err ?? '');
   if (/\b(401|403)\b|permission|administer/i.test(msg)) {
-    return 'You need to be a Jira admin to create the project. Ask an admin to click this button, or create a company-managed project with the key PLANT and try again.';
+    return "Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click Set up demo data again.";
   }
-  return "The demo data couldn't be created. Try again; anything already created is reused.";
+  return "The demo data couldn't be created. Click Set up demo data to try again: it starts over cleanly.";
 }
 
 /** Offered on a fresh site (a judge's): creates the demo plant from inside the app (#41). */
@@ -233,12 +232,15 @@ function App() {
       setData(await invoke('demoSetup', { step: 'finish' }));
       if (pages?.error) {
         setError({
-          message: "The demo is ready, but the Confluence pages couldn't be created. The board and Vicis still work.",
+          title: 'Demo ready, without the Confluence pages',
+          message:
+            "The board and Vicis work. Only the two known-fix pages in Confluence couldn't be set up, so Vicis won't link them.",
           retry: null,
         });
       }
     } catch (err) {
-      setError({ message: setupProblem(err), retry: setupDemo });
+      // No separate "Try again": the Set up demo data button right below does that.
+      setError({ message: setupProblem(err), retry: null });
     } finally {
       setBusy(null);
       setProgress(null);
@@ -303,7 +305,7 @@ function App() {
   }
 
   const problem = error ? (
-    <SectionMessage appearance="warning" title="That didn't work">
+    <SectionMessage appearance="warning" title={error.title ?? "That didn't work"}>
       <Stack space="space.100">
         <Text>{error.message}</Text>
         {error.retry ? (
@@ -317,19 +319,35 @@ function App() {
     </SectionMessage>
   ) : null;
 
-  if (data.needsSetup) {
+  // No project, or a project with nothing in it: show only the setup, not an empty board
+  // that would claim every line is running and it was "a quiet shift".
+  const brief = data.brief;
+  const isEmpty =
+    !data.needsSetup && !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length;
+  if (data.needsSetup || isEmpty) {
+    const setup = data.needsSetup ? data : data.setup;
     return (
       <Stack space="space.300">
-        <Heading size="large">Shift handover</Heading>
-        <DemoSetup projectKey={data.projectKey} projectExists={false} onStart={setupDemo} progress={progress} busy={busy} />
+        <Stack space="space.100">
+          <Heading size="large">Shift handover</Heading>
+          <Text>
+            Vicis Works builds each shift's handover from the {setup?.projectKey ?? 'PLANT'} Jira project: which lines are
+            stopped, what the next shift must know first, and what is still open.
+          </Text>
+        </Stack>
         {problem}
+        <DemoSetup
+          projectKey={setup?.projectKey ?? 'PLANT'}
+          projectExists={setup?.projectExists ?? !data.needsSetup}
+          onStart={setupDemo}
+          progress={progress}
+          busy={busy}
+        />
       </Stack>
     );
   }
 
-  const { brief, clock } = data;
-  // A project with nothing in it: offer the demo too.
-  const isEmpty = !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length;
+  const { clock } = data;
 
   const acknowledge = () =>
     run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
@@ -369,7 +387,7 @@ function App() {
           <Lozenge appearance="success">{`${counts.resolved} resolved`}</Lozenge>
           <Lozenge appearance="moved">{`${counts.carriedOver} carried over`}</Lozenge>
         </Inline>
-        <ButtonGroup label="Handover actions">
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
           {brief.confluenceUrl ? (
             <LinkButton href={brief.confluenceUrl} target="_blank">
@@ -384,22 +402,12 @@ function App() {
           >
             Rebuild handover
           </LoadingButton>
-        </ButtonGroup>
+        </Inline>
       </Stack>
 
       {problem}
 
-      {isEmpty ? (
-        <DemoSetup
-          projectKey={data.setup?.projectKey ?? 'PLANT'}
-          projectExists={data.setup?.projectExists ?? true}
-          onStart={setupDemo}
-          progress={progress}
-          busy={busy}
-        />
-      ) : null}
-
-      {isEmpty ? null : <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />}
+      <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />
 
       <Stack space="space.100">
         <Heading size="medium">Lines</Heading>

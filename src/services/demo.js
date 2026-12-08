@@ -1,5 +1,5 @@
 // In-app demo setup (#41): creates the PLANT project, the demo story and the plant-memory pages
-// in the judge's own site, as the person who clicks the button (asUser), so no API token is needed.
+// in the judge's own site, as the app, so no API token and no consent screen are needed.
 // The work is split into steps the Shift Board calls one after another, so no call runs into
 // Forge's time limit for a resolver.
 import apiModule, { route } from '@forge/api';
@@ -30,8 +30,10 @@ async function body(res, what) {
   return text ? JSON.parse(text) : null;
 }
 
-const jira = (path, opts = {}) => api.asUser().requestJira(path, { headers: JSON_HEADERS, ...opts });
-const wiki = (path, opts = {}) => api.asUser().requestConfluence(path, { headers: JSON_HEADERS, ...opts });
+// As the app, not the user: a user call makes Atlassian ask the judge to "Allow access" first,
+// and the consent didn't always stick. The app's own role on the site can create projects and spaces.
+const jira = (path, opts = {}) => api.asApp().requestJira(path, { headers: JSON_HEADERS, ...opts });
+const wiki = (path, opts = {}) => api.asApp().requestConfluence(path, { headers: JSON_HEADERS, ...opts });
 
 /** Does the demo project exist, and how many seeded issues does it hold? Read as the app. */
 export async function demoStatus() {

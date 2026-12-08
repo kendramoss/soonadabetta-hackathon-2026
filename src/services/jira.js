@@ -59,10 +59,14 @@ export async function getSiteUrl() {
   return cachedSiteUrl ?? '';
 }
 
-/** Display name of the user who triggered the call. */
-export async function getMyDisplayName() {
+/**
+ * Display name for an account, read as the app. (A user call would make Atlassian show an
+ * "Allow access" screen before Take the turn works.)
+ */
+export async function getDisplayName(accountId) {
+  if (!accountId) return null;
   try {
-    const res = await api.asUser().requestJira(route`/rest/api/3/myself`, {
+    const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${accountId}`, {
       headers: { Accept: 'application/json' },
     });
     if (res.ok) return (await res.json()).displayName ?? null;
