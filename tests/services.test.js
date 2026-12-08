@@ -211,3 +211,11 @@ test('the Confluence installation never runs the scheduler (only the Jira one do
   assert.match(res.body, /confluence installation/);
   assert.equal(calls.length, before);
 });
+
+test('own labels are checked when saved', async () => {
+  const { saveSettings } = await import('../src/services/settings.js');
+  await assert.rejects(saveSettings({ categoryLabels: 'urgent: hot' }), /not a category/);
+  const saved = await saveSettings({ categoryLabels: 'safety: hse' });
+  assert.equal(saved.categoryLabels, 'safety: hse');
+  await saveSettings({ categoryLabels: '' });
+});

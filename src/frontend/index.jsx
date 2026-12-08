@@ -249,8 +249,8 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
   return (
     <Section title="Leaving at the end of this shift?" count={myNotes?.length || null}>
       <Text size="small" color="color.text.subtle">
-        Your notes go with the handover for the {notesFor}. Add an issue key to also post the note on that issue as a
-        comment signed with your name.
+        Your notes go with the handover for the {notesFor}. Pick an open item to also post the note on that issue,
+        signed with your name.
       </Text>
       {(myNotes ?? []).map((n) => (
         <Text key={n.at} size="small">
@@ -345,6 +345,7 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   const [lines, setLines] = useState((settings.lines ?? []).join(', '));
   const [pattern, setPattern] = useState(settings.shiftPattern ?? '3x8');
   const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
+  const [ownLabels, setOwnLabels] = useState(settings.categoryLabels ?? '');
   const patternOptions = [
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
@@ -383,10 +384,21 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
         <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
         <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated)</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
+        <Label labelFor="vicis-labels">Your own labels (optional)</Label>
+        <Textfield
+          id="vicis-labels"
+          defaultValue={settings.categoryLabels ?? ''}
+          placeholder="safety: hse, near-miss; line-down: stoppage; breakdown: mech-fault"
+          onChange={(e) => setOwnLabels(e.target.value)}
+        />
+        <Text size="small" color="color.text.subtle">
+          Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
+          the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
+        </Text>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
             onClick={() =>
-              onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines, shiftPattern: pattern, firstShiftStart: firstStart })
+              onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines, shiftPattern: pattern, firstShiftStart: firstStart, categoryLabels: ownLabels })
             }
             isLoading={busy === 'saveSettings'}
             isDisabled={!!busy}
@@ -492,6 +504,7 @@ function App() {
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
+  const [lineFilter, setLineFilter] = useState(null); // one line's items only, or all
 
   const setupDemo = async () => {
     setBusy('demoSetup');
@@ -637,6 +650,12 @@ function App() {
             Vicis Works builds each shift's handover from the {setup?.projectKey ?? 'PLANT'} Jira project: which lines are
             stopped, what the next shift must know first, and what is still open.
           </Text>
+          {isEmpty && setup?.projectExists ? (
+            <Text>
+              Nothing in {setup.projectKey} is open, and nothing was raised or closed around the last shift. In a real plant
+              project that is a quiet shift. To try Vicis Works with a sample night shift, set up the demo data.
+            </Text>
+          ) : null}
         </Stack>
         {problem}
         <DemoSetup
@@ -680,10 +699,20 @@ function App() {
   };
 
   const { counts } = brief;
-  const shown = new Set([...brief.mustKnow, ...brief.carryOvers].map((i) => i.key));
-  const alsoOpen = (brief.open ?? []).filter((i) => !shown.has(i.key));
-  const topKeys = new Set(brief.mustKnow.map((i) => i.key));
-  const carried = brief.carryOvers.filter((i) => !topKeys.has(i.key));
+  // The line filter narrows the lists below; the header counts stay plant-wide.
+  const onLine = (list) => (lineFilter ? (list ?? []).filter((i) => i.line === lineFilter) : list ?? []);
+  const view = {
+    ...brief,
+    mustKnow: onLine(brief.mustKnow),
+    carryOvers: onLine(brief.carryOvers),
+    open: onLine(brief.open),
+    resolvedThisShift: onLine(brief.resolvedThisShift),
+  };
+  const lineNames = [...new Set([...(brief.lines ?? []).map((l) => l.name ?? l.line), ...(brief.open ?? []).map((i) => i.line)])].filter(Boolean);
+  const shown = new Set([...view.mustKnow, ...view.carryOvers].map((i) => i.key));
+  const alsoOpen = (view.open ?? []).filter((i) => !shown.has(i.key));
+  const topKeys = new Set(view.mustKnow.map((i) => i.key));
+  const carried = view.carryOvers.filter((i) => !topKeys.has(i.key));
 
   return (
     <Stack space="space.300">
@@ -747,11 +776,24 @@ function App() {
       <Stack space="space.100">
         <Heading size="medium">Lines</Heading>
         <Lines lines={brief.lines} />
+        {lineNames.length > 1 ? (
+          <Box xcss={{ maxWidth: '260px' }}>
+            <Select
+              inputId="vicis-line-filter"
+              aria-label="Show items for"
+              isClearable
+              placeholder="All lines"
+              value={lineFilter ? { label: lineFilter, value: lineFilter } : null}
+              options={lineNames.map((l) => ({ label: l, value: l }))}
+              onChange={(o) => setLineFilter(o?.value ?? null)}
+            />
+          </Box>
+        ) : null}
       </Stack>
 
       <Section title="Must know">
-        {brief.mustKnow.length ? (
-          brief.mustKnow.map((i, n) => <IssueRow key={i.key} issue={i} rank={n + 1} />)
+        {view.mustKnow.length ? (
+          view.mustKnow.map((i, n) => <IssueRow key={i.key} issue={i} rank={n + 1} />)
         ) : (
           <Text>Nothing open. A quiet shift.</Text>
         )}
@@ -780,13 +822,13 @@ function App() {
             </Stack>
           ))
         ) : (
-          <Text>{brief.carryOvers.length ? 'Nothing else carried over.' : 'Nothing carried over.'}</Text>
+          <Text>{view.carryOvers.length ? 'Nothing else carried over.' : 'Nothing carried over.'}</Text>
         )}
       </Section>
 
-      <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={brief.resolvedThisShift.length}>
-        {brief.resolvedThisShift.length ? (
-          brief.resolvedThisShift.map((i) => (
+      <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={view.resolvedThisShift.length}>
+        {view.resolvedThisShift.length ? (
+          view.resolvedThisShift.map((i) => (
             <Stack key={i.key} space="space.050">
               <Inline space="space.100" alignBlock="center" shouldWrap>
                 <Lozenge appearance="success">Done</Lozenge>

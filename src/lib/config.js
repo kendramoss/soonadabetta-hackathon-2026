@@ -20,6 +20,10 @@ export const CONFIG = {
     { id: 'C', name: 'Night', startHour: 23, endHour: 7 },
   ],
 
+  // A plant's own labels for each category, added to the built-in ones (safety, line-down,
+  // quality-hold, breakdown). Text, e.g. "safety: hse, near-miss; line-down: stoppage".
+  categoryLabels: '',
+
   // Production lines are Jira components. Lines listed here always show on the board.
   lines: ['Line 1', 'Line 2', 'Line 3'],
 
@@ -36,7 +40,7 @@ export const CONFIG = {
 };
 
 // What a site may override from Plant settings, and the defaults to fall back to.
-export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart'];
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
 
 /**
@@ -67,6 +71,22 @@ function shiftName(startHour, length) {
   if (startHour >= 4 && startHour < 12) return 'Morning';
   if (startHour >= 12 && startHour < 20) return 'Afternoon';
   return 'Night';
+}
+
+export const CATEGORIES = ['safety', 'line-down', 'quality-hold', 'breakdown'];
+
+/** "safety: hse, near-miss; line-down: stoppage" → { hse: 'safety', 'near-miss': 'safety', stoppage: 'line-down' }. Throws on a bad entry. */
+export function parseCategoryLabels(text = '') {
+  const map = {};
+  for (const part of String(text).split(';').map((p) => p.trim()).filter(Boolean)) {
+    const [cat, list = ''] = part.split(':');
+    const category = cat.trim().toLowerCase();
+    if (!CATEGORIES.includes(category)) {
+      throw new Error(`"${cat.trim()}" is not a category. Use ${CATEGORIES.join(', ')}, e.g. "safety: hse, near-miss".`);
+    }
+    for (const label of list.split(',').map((l) => l.trim().toLowerCase()).filter(Boolean)) map[label] = category;
+  }
+  return map;
 }
 
 export function currentSettings() {

@@ -163,3 +163,26 @@ test("Vicis's own automatic comments are not people's notes, fixes or activity",
   assert.equal(i.lastComment, 'Ahmad: replaced TC-3');
   assert.equal(i.activityTimes.includes(at(3)), false);
 });
+
+test("a plant's own labels count as the built-in categories", async () => {
+  const { CONFIG } = await import('../src/lib/config.js');
+  n = 0;
+  CONFIG.categoryLabels = 'safety: hse, near-miss; line-down: stoppage';
+  try {
+    assert.equal(normaliseIssue(raw({ labels: ['HSE'], opened: at(-1) })).category, 'safety');
+    assert.equal(normaliseIssue(raw({ labels: ['stoppage'], opened: at(-1) })).category, 'line-down');
+  } finally {
+    CONFIG.categoryLabels = '';
+  }
+});
+
+test('the fix shown is the last real comment, not a bare status message', () => {
+  n = 0;
+  const r = raw({ labels: ['breakdown'], opened: at(-10), comment: 'Ahmad: replaced TC-3' });
+  r.fields.comment.comments.push({
+    author: { displayName: 'Ahmad' },
+    created: at(3),
+    body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Done.' }] }] },
+  });
+  assert.equal(normaliseIssue(r).lastComment, 'Ahmad: replaced TC-3');
+});

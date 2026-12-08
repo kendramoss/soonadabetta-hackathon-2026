@@ -145,16 +145,9 @@ forge tunnel                     # live-reload against your dev site
 forge logs                       # scheduler and action logs
 ```
 
-## Roadmap for the hackathon
+## Using it with your own Jira labels
 
-- [x] Shift Board, automatic handover, sign-off
-- [x] Rovo agent with five actions (three read, two write), exposed through `rovo:mcp`
-- [x] Seed script with the demo storyline
-- [x] In-app **Set up demo data**, so judges can test in their own site
-- [x] `app.rovo` metadata (required for `rovo:mcp` deployments from 5 Jan 2027)
-- [ ] Production deploy and installation link, demo video, Devpost write-up
-
-Teamwork Graph was dropped: a Codegeist submission can win only one bonus prize, and Vicis Works already enters Best Agents and Atlassian MCP.
+Vicis Works reads four categories from labels or issue types: `safety`, `line-down`, `quality-hold` and `breakdown`. A plant that already uses other labels maps them in **Plant settings > Your own labels**, for example `safety: hse, near-miss; line-down: stoppage`. Machines are labels starting with `machine-` (for example `machine-moulder-07`), and production lines are Jira components.
 
 ## Judging access
 

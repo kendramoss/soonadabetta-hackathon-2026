@@ -1,6 +1,6 @@
 // Pure handover logic: turns Jira issues into a deterministic shift brief.
 // No AI here on purpose, so the Shift Board never depends on a model being available.
-import { CONFIG } from './config.js';
+import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
 
 const CATEGORY_WEIGHT = {
@@ -38,6 +38,15 @@ export const AUTO_PREFIX = 'Vicis Works (automatic):';
 function categorise(labels, typeName) {
   const set = new Set(labels.map((l) => l.toLowerCase()));
   const type = (typeName ?? '').toLowerCase();
+  // The plant's own labels (Plant settings) count as the built-in ones; the most serious wins.
+  let own = {};
+  try {
+    own = parseCategoryLabels(CONFIG.categoryLabels);
+  } catch {
+    own = {};
+  }
+  for (const l of [...set]) if (own[l]) set.add(own[l]);
+  if (own[type]) set.add(own[type]);
   if (set.has('safety') || type === 'safety') return 'safety';
   if (set.has('line-down')) return 'line-down';
   if (set.has('quality-hold') || type === 'quality hold') return 'quality-hold';
@@ -58,7 +67,12 @@ export function normaliseIssue(raw, siteUrl = '') {
   const allComments = f.comment?.comments ?? [];
   // Vicis's own automatic comments (repeat-failure warnings) are not people's notes or fixes.
   const comments = allComments.filter((c) => !adfToText(c.body).startsWith(AUTO_PREFIX));
-  const last = comments[comments.length - 1];
+  // "How it was fixed" is the last real comment: not a bare status message ("Done", "Closed") or Jira Automation.
+  const STATUS_ONLY = /^(done|closed|resolved|fixed|ok|completed?|moved to .*|status changed.*|transitioned.*)[.!]?$/i;
+  const real = comments.filter(
+    (c) => !STATUS_ONLY.test(adfToText(c.body).trim()) && !/^automation for jira$/i.test(c.author?.displayName ?? ''),
+  );
+  const last = real[real.length - 1];
   // Activity: the story's event time (seed data) or Jira's updated time, plus any real comment
   // (comments after the seed story's own ones).
   const realComments = comments.slice(prop.seedComments ?? 0);

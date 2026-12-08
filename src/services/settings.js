@@ -1,6 +1,6 @@
 // Per-site plant settings (time zone, project, Confluence space, lines), kept in Forge storage.
 import { kvs } from '@forge/kvs';
-import { SHIFT_PATTERNS, applySettings, currentSettings } from '../lib/config.js';
+import { SHIFT_PATTERNS, applySettings, currentSettings, parseCategoryLabels } from '../lib/config.js';
 import { isValidTimeZone } from '../lib/shifts.js';
 
 const KEY = 'settings';
@@ -48,6 +48,11 @@ export async function saveSettings(input = {}) {
     const h = Number(input.firstShiftStart);
     if (!Number.isInteger(h) || h < 0 || h > 23) throw new Error('The first shift must start on the hour, 00:00 to 23:00.');
     next.firstShiftStart = h;
+  }
+  if (input.categoryLabels !== undefined) {
+    const text = String(input.categoryLabels).trim().slice(0, 500);
+    parseCategoryLabels(text); // throws a readable error on a bad entry
+    next.categoryLabels = text;
   }
   await kvs.set(KEY, next);
   applySettings(next);
