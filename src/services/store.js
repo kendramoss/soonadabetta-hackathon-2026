@@ -14,8 +14,26 @@ export async function saveBrief(brief) {
 export async function getBrief(shiftKey) {
   const brief = await kvs.get(briefKey(shiftKey));
   if (!brief) return null;
-  const acknowledgement = (await kvs.get(ackKey(shiftKey))) ?? null;
-  return { ...brief, acknowledgement };
+  const [acknowledgement, notes] = await Promise.all([kvs.get(ackKey(shiftKey)), getNotes(shiftKey)]);
+  return { ...brief, acknowledgement: acknowledgement ?? null, notes };
+}
+
+// Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
+const notesKey = (shiftKey) => `notes:${shiftKey}`;
+const MAX_NOTES = 20;
+
+export async function getNotes(shiftKey) {
+  return (await kvs.get(notesKey(shiftKey))) ?? [];
+}
+
+export async function addNote(shiftKey, note) {
+  const notes = [...(await getNotes(shiftKey)), note].slice(-MAX_NOTES);
+  await kvs.set(notesKey(shiftKey), notes);
+  return notes;
+}
+
+export async function clearAcknowledgement(shiftKey) {
+  await kvs.delete(ackKey(shiftKey));
 }
 
 export async function getLatestBrief() {

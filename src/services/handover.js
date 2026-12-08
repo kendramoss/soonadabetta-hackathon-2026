@@ -10,11 +10,53 @@ function handoverJql() {
   return `project = "${CONFIG.projectKey}" AND (updated >= -${CONFIG.lookbackHours}h OR statusCategory != Done) ORDER BY updated DESC`;
 }
 
+const HISTORY_DAYS = 120;
+
+/**
+ * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
+ * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
+ */
+async function attachMachineHistory(brief, siteUrl, now) {
+  const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
+  if (!machines.length) return brief;
+  const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
+  let past;
+  try {
+    const raw = await searchIssues(
+      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
+      { max: 100 },
+    );
+    past = raw.map((r) => normaliseIssue(r, siteUrl));
+  } catch (err) {
+    console.warn('Machine history lookup failed', err);
+    return brief;
+  }
+  const cutoff = now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const memory = (issue) => {
+    if (!issue.machine) return null;
+    const before = past
+      // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
+      .filter((p) => p.machine === issue.machine && p.category === issue.category && p.key !== issue.key)
+      .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
+      .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
+      .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
+    if (!before.length) return null;
+    const last = before[0];
+    return {
+      count: before.length,
+      days: HISTORY_DAYS,
+      last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null },
+    };
+  };
+  const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
+  return { ...brief, open: withMemory(brief.open), mustKnow: withMemory(brief.mustKnow), carryOvers: withMemory(brief.carryOvers) };
+}
+
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
 export async function previewHandover(shift, { now = new Date() } = {}) {
   const [raw, siteUrl] = await Promise.all([searchIssues(handoverJql()), getSiteUrl()]);
   const issues = raw.map((r) => normaliseIssue(r, siteUrl));
-  return buildBrief({ issues, shift, now, siteUrl });
+  return attachMachineHistory(buildBrief({ issues, shift, now, siteUrl }), siteUrl, now);
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */

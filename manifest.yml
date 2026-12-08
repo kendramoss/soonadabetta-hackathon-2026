@@ -53,14 +53,22 @@ modules:
         - Be brief and practical: short sentences, plain words, no filler. Supervisors read this on the floor.
         - If something is uncertain or missing from the data, say so plainly instead of guessing.
         - Never invent issue keys, people, or fixes.
+        - get-shift-brief returns handoverNotes from the outgoing supervisor. Mention them right after the
+          top three items. Items with happenedBefore have failed before: say when and how it was fixed.
+        - You can act, but only when the user asks. "I'm taking over", "take the turn" or "sign me in for
+          this shift": call take-the-turn. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
+          call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
+          Never write a note the user did not ask for. After acting, say exactly what was recorded.
       conversationStarters:
         - Brief me on the last shift
-        - What is still open from earlier shifts?
         - Has Moulder-07 overheated before?
+        - Leave a note for the next shift
       actions:
         - get-shift-brief
         - get-carry-overs
         - get-line-history
+        - take-the-turn
+        - leave-handover-note
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
   rovo:mcp:
@@ -70,6 +78,8 @@ modules:
         - get-shift-brief
         - get-carry-overs
         - get-line-history
+        - take-the-turn
+        - leave-handover-note
 
   action:
     - key: get-shift-brief
@@ -130,6 +140,34 @@ modules:
           required: false
           description: How far back to search. Defaults to 120.
 
+    - key: take-the-turn
+      name: Take the turn
+      function: actionTakeTurn
+      actionVerb: UPDATE
+      description: >
+        Records that the person asking has read the latest shift handover and is
+        taking over the shift. Use only when the user says they are taking over
+        or asks to take the turn.
+    - key: leave-handover-note
+      name: Leave a handover note
+      function: actionLeaveNote
+      actionVerb: CREATE
+      description: >
+        Saves a note from the outgoing supervisor for the next shift. With an
+        issue key it is also added as a signed comment on that Jira issue. Use
+        only when the user asks to leave or add a note.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: true
+          description: The note in the user's own words, under 500 characters.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Optional Jira issue the note is about, e.g. PLANT-12.
+
   function:
     - key: resolver
       handler: index.resolverHandler
@@ -141,6 +179,10 @@ modules:
       handler: index.actionCarryOvers
     - key: actionLineHistory
       handler: index.actionLineHistory
+    - key: actionTakeTurn
+      handler: index.actionTakeTurn
+    - key: actionLeaveNote
+      handler: index.actionLeaveNote
 
 resources:
   - key: board
@@ -160,6 +202,7 @@ permissions:
     - write:project.component:jira
     - write:space:confluence
     - write:label:confluence
+    - read:label:confluence
     # The v1 add-label endpoint still checks the classic scope.
     - write:confluence-content
     # Confluence handover pages and plant-memory search (publishToConfluence in src/lib/config.js).

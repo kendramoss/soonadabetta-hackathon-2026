@@ -4,12 +4,50 @@ import { CONFIG } from './config.js';
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-const offsetMs = (cfg) => cfg.utcOffsetMinutes * 60 * 1000;
+/**
+ * Plant UTC offset (ms) at instant ms. With cfg.timeZone (IANA, e.g. "America/Chicago") it
+ * follows daylight saving; without it, the fixed cfg.utcOffsetMinutes is used.
+ */
+export function offsetAt(ms, cfg = CONFIG) {
+  if (!cfg.timeZone) return cfg.utcOffsetMinutes * 60 * 1000;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: cfg.timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).formatToParts(new Date(ms));
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'));
+  return asUtc - Math.floor(ms / 60000) * 60000;
+}
+
+/** True if 	z is a time zone this runtime knows. */
+export function isValidTimeZone(tz) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return typeof tz === 'string' && tz.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Short zone name for labels, e.g. "GMT+8" or "CST". */
+export function zoneLabel(cfg = CONFIG, at = new Date()) {
+  if (!cfg.timeZone) return cfg.timezoneLabel ?? 'plant time';
+  const part = new Intl.DateTimeFormat('en-US', { timeZone: cfg.timeZone, timeZoneName: 'short' })
+    .formatToParts(at)
+    .find((p) => p.type === 'timeZoneName');
+  return part?.value ?? cfg.timeZone;
+}
 
 /** UTC timestamp of local midnight for the local day containing `ms`. */
 function localMidnightUtc(ms, cfg) {
-  const local = ms + offsetMs(cfg);
-  return Math.floor(local / DAY) * DAY - offsetMs(cfg);
+  const local = ms + offsetAt(ms, cfg);
+  const midnightLocal = Math.floor(local / DAY) * DAY;
+  return midnightLocal - offsetAt(midnightLocal - offsetAt(ms, cfg), cfg);
 }
 
 function pad(n) {
@@ -18,7 +56,7 @@ function pad(n) {
 
 /** Local calendar date (YYYY-MM-DD) for a UTC timestamp. */
 export function localDateString(ms, cfg = CONFIG) {
-  const d = new Date(ms + offsetMs(cfg));
+  const d = new Date(ms + offsetAt(ms, cfg));
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
@@ -67,7 +105,8 @@ export function getShiftByKey(key, cfg = CONFIG) {
   const [, y, m, d, id] = match;
   const shift = cfg.shifts.find((s) => s.id === id);
   if (!shift) return null;
-  const dayStartUtc = Date.UTC(+y, +m - 1, +d) - offsetMs(cfg);
+  const noonUtc = Date.UTC(+y, +m - 1, +d, 12);
+  const dayStartUtc = Date.UTC(+y, +m - 1, +d) - offsetAt(noonUtc, cfg);
   return instance(shift, dayStartUtc, cfg);
 }
 
@@ -84,7 +123,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /** "Mon 7 Dec, 23:00" in plant-local time. */
 export function formatLocal(date, cfg = CONFIG) {
-  const d = new Date(new Date(date).getTime() + offsetMs(cfg));
+  const t = new Date(date).getTime();
+  const d = new Date(t + offsetAt(t, cfg));
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 

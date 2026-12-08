@@ -20,8 +20,9 @@ import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
 const api = apiModule.default ?? apiModule;
 
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
-const PROJECT = CONFIG.projectKey;
-const SPACE = CONFIG.confluenceSpaceKey;
+// Read at call time: Plant settings can change the keys per site.
+const P = () => CONFIG.projectKey;
+const S = () => CONFIG.confluenceSpaceKey;
 
 /** Read a response; throw a readable error that names the step on failure. */
 async function body(res, what) {
@@ -37,10 +38,22 @@ const wiki = (path, opts = {}) => api.asApp().requestConfluence(path, { headers:
 
 /** Does the demo project exist, and how many seeded issues does it hold? Read as the app. */
 export async function demoStatus() {
-  const res = await api.asApp().requestJira(route`/rest/api/3/project/${PROJECT}`, { headers: JSON_HEADERS });
-  if (res.status === 404) return { projectExists: false, projectKey: PROJECT };
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${P()}`, { headers: JSON_HEADERS });
+  if (res.status === 404) return { projectExists: false, projectKey: P() };
   await body(res, 'Reading the project');
-  return { projectExists: true, projectKey: PROJECT };
+  // How many demo issues exist, so the board can offer "Reset demo story" only where there is one.
+  let seedCount = 0;
+  try {
+    const count = await api.asApp().requestJira(route`/rest/api/3/search/approximate-count`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ jql: `project = "${P()}" AND labels = "${SEED_LABEL}"` }),
+    });
+    if (count.ok) seedCount = (await count.json()).count ?? 0;
+  } catch (err) {
+    console.warn('Counting demo issues failed', err);
+  }
+  return { projectExists: true, projectKey: P(), seedCount };
 }
 
 // Company-managed templates, so production lines can be Jira components.
@@ -50,7 +63,7 @@ const PROJECT_TEMPLATES = [
 ];
 
 async function ensureProject(accountId) {
-  const existing = await jira(route`/rest/api/3/project/${PROJECT}`);
+  const existing = await jira(route`/rest/api/3/project/${P()}`);
   if (existing.ok) return false;
   if (existing.status !== 404) await body(existing, 'Reading the project');
   let lastError;
@@ -58,7 +71,7 @@ async function ensureProject(accountId) {
     const res = await jira(route`/rest/api/3/project`, {
       method: 'POST',
       body: JSON.stringify({
-        key: PROJECT,
+        key: P(),
         name: DEMO_PROJECT_NAME,
         leadAccountId: accountId,
         assigneeType: 'UNASSIGNED',
@@ -66,7 +79,7 @@ async function ensureProject(accountId) {
       }),
     });
     if (res.ok) return true;
-    lastError = `Creating the ${PROJECT} project failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
+    lastError = `Creating the ${P()} project failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
     console.warn(lastError);
   }
   throw new Error(lastError);
@@ -74,14 +87,14 @@ async function ensureProject(accountId) {
 
 async function ensureComponents(names) {
   const existing = new Set(
-    ((await body(await jira(route`/rest/api/3/project/${PROJECT}/components`), 'Reading components')) ?? []).map(
+    ((await body(await jira(route`/rest/api/3/project/${P()}/components`), 'Reading components')) ?? []).map(
       (c) => c.name,
     ),
   );
   for (const name of names) {
     if (existing.has(name)) continue;
     await body(
-      await jira(route`/rest/api/3/component`, { method: 'POST', body: JSON.stringify({ name, project: PROJECT }) }),
+      await jira(route`/rest/api/3/component`, { method: 'POST', body: JSON.stringify({ name, project: P() }) }),
       `Creating component ${name}`,
     );
   }
@@ -92,7 +105,7 @@ async function removeSeededIssues() {
   const found = await body(
     await jira(route`/rest/api/3/search/jql`, {
       method: 'POST',
-      body: JSON.stringify({ jql: `project = "${PROJECT}" AND labels = "${SEED_LABEL}"`, fields: ['summary'], maxResults: 100 }),
+      body: JSON.stringify({ jql: `project = "${P()}" AND labels = "${SEED_LABEL}"`, fields: ['summary'], maxResults: 100 }),
     }),
     'Finding old demo issues',
   );
@@ -116,7 +129,7 @@ async function createIssue(item) {
   const send = (withPriority) =>
     jira(route`/rest/api/3/issue`, {
       method: 'POST',
-      body: JSON.stringify({ fields: issueFields(item, { projectKey: PROJECT, withPriority }) }),
+      body: JSON.stringify({ fields: issueFields(item, { projectKey: P(), withPriority }) }),
     });
   let res = await send(true);
   // Some project screens don't include priority; retry without it.
@@ -160,17 +173,17 @@ export async function setupIssue(shiftKey, index) {
 }
 
 async function ensureSpace() {
-  const found = await body(await wiki(route`/wiki/api/v2/spaces?keys=${SPACE}`), 'Reading the Confluence space');
+  const found = await body(await wiki(route`/wiki/api/v2/spaces?keys=${S()}`), 'Reading the Confluence space');
   if (found?.results?.[0]) return found.results[0];
   const res = await wiki(route`/wiki/api/v2/spaces`, {
     method: 'POST',
-    body: JSON.stringify({ key: SPACE, name: DEMO_SPACE_NAME, description: { value: 'Shift handovers and plant memory for Vicis Works.', representation: 'plain' } }),
+    body: JSON.stringify({ key: S(), name: DEMO_SPACE_NAME, description: { value: 'Shift handovers and plant memory for Vicis Works.', representation: 'plain' } }),
   });
   if (res.ok) return body(res, 'Creating the Confluence space');
   // Older sites: the v1 endpoint.
   console.warn(`v2 space create failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   return body(
-    await wiki(route`/wiki/rest/api/space`, { method: 'POST', body: JSON.stringify({ key: SPACE, name: DEMO_SPACE_NAME }) }),
+    await wiki(route`/wiki/rest/api/space`, { method: 'POST', body: JSON.stringify({ key: S(), name: DEMO_SPACE_NAME }) }),
     'Creating the Confluence space',
   );
 }

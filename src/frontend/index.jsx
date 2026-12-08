@@ -3,6 +3,7 @@ import ForgeReconciler, {
   Box,
   Button,
   Heading,
+  Label,
   Inline,
   Link,
   LinkButton,
@@ -13,6 +14,8 @@ import ForgeReconciler, {
   Stack,
   Strong,
   Text,
+  TextArea,
+  Textfield,
   xcss,
 } from '@forge/react';
 import { invoke, rovo } from '@forge/bridge';
@@ -59,9 +62,10 @@ const lineCard = xcss({
   maxWidth: '320px',
 });
 
-const formatTime = (iso) =>
+// Times are shown in the plant's time zone (Plant settings), not the viewer's.
+const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
   new Date(iso).toLocaleString('en-GB', {
-    timeZone: 'Asia/Kuala_Lumpur',
+    timeZone,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -104,6 +108,7 @@ function IssueRow({ issue, rank, showAge = true }) {
           {issue.key}
         </Link>
         <Text>{issue.summary}</Text>
+        {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
       </Inline>
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
@@ -113,7 +118,38 @@ function IssueRow({ issue, rank, showAge = true }) {
           <Strong>Latest note:</Strong> {issue.lastComment}
         </Text>
       ) : null}
+      {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
+  );
+}
+
+const memoryBox = xcss({
+  padding: 'space.100',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.accent.blue.subtlest',
+});
+
+/** Plant memory: this machine has failed before, and this is how it was fixed. */
+function SeenBefore({ memory, machine }) {
+  const { last, count, days } = memory;
+  return (
+    <Box xcss={memoryBox}>
+      <Stack space="space.050">
+        <Text size="small">
+          <Strong>Happened before:</Strong> {machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
+          time:{' '}
+          <Link href={last.url} openNewTab>
+            {last.key}
+          </Link>{' '}
+          {last.summary}.
+        </Text>
+        {last.fix ? (
+          <Text size="small">
+            <Strong>How it was fixed:</Strong> {last.fix}
+          </Text>
+        ) : null}
+      </Stack>
+    </Box>
   );
 }
 
@@ -125,9 +161,16 @@ function Lines({ lines }) {
           <Stack space="space.050">
             <Inline space="space.100" alignBlock="center" spread="space-between">
               <Strong>{l.line}</Strong>
-              <Lozenge appearance={LINE_APPEARANCE[l.status]} isBold>
-                {LINE_WORD[l.status]}
-              </Lozenge>
+              <Inline space="space.050">
+                {l.safety ? (
+                  <Lozenge appearance="removed" isBold>
+                    Safety
+                  </Lozenge>
+                ) : null}
+                <Lozenge appearance={LINE_APPEARANCE[l.status]} isBold>
+                  {LINE_WORD[l.status]}
+                </Lozenge>
+              </Inline>
             </Inline>
             <Text size="small">{l.headline}</Text>
           </Stack>
@@ -151,13 +194,121 @@ function Section({ title, count, children }) {
   );
 }
 
-function Acknowledge({ brief, onAck, busy }) {
+/** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
+function HandoverNotes({ notes, timeZone }) {
+  if (!notes?.length) return null;
+  return (
+    <Section title="From the outgoing supervisor" count={notes.length}>
+      {notes.map((n) => (
+        <Stack key={n.at} space="space.025">
+          <Text>{n.text}</Text>
+          <Text size="small" color="color.text.subtle">
+            {[n.by, formatTime(n.at, timeZone), n.issueKey && `also on ${n.issueKey}`].filter(Boolean).join(' · ')}
+          </Text>
+        </Stack>
+      ))}
+    </Section>
+  );
+}
+
+/** The outgoing side of the handover: notes for the shift that comes next. */
+function LeaveNote({ clock, myNotes, onSave, busy }) {
+  // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
+  // After a save, a new key remounts them empty.
+  const [text, setText] = useState('');
+  const [issueKey, setIssueKey] = useState('');
+  const [formKey, setFormKey] = useState(0);
+  const save = async () => {
+    const ok = await onSave({ text, issueKey: issueKey.trim() || undefined });
+    if (ok) {
+      setText('');
+      setIssueKey('');
+      setFormKey((k) => k + 1);
+    }
+  };
+  return (
+    <Section title="Leaving at the end of this shift?" count={myNotes?.length || null}>
+      <Text size="small" color="color.text.subtle">
+        Notes go to the next shift with their handover ({clock.next.label}). Add an issue key to also post the note on
+        that issue.
+      </Text>
+      {(myNotes ?? []).map((n) => (
+        <Text key={n.at} size="small">
+          <Strong>{n.by}:</Strong> {n.text}
+          {n.issueKey ? ` (on ${n.issueKey})` : ''}
+        </Text>
+      ))}
+      <Stack space="space.100">
+        <Label labelFor="vicis-note">Note for the next shift</Label>
+        <TextArea
+          key={`note-${formKey}`}
+          id="vicis-note"
+          maxLength={500}
+          placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
+          onChange={(e) => setText(e.target.value)}
+        />
+        <Label labelFor="vicis-note-issue">Issue key (optional)</Label>
+        <Inline space="space.100" alignBlock="center">
+          <Textfield key={`issue-${formKey}`} id="vicis-note-issue" placeholder="PLANT-12" onChange={(e) => setIssueKey(e.target.value)} />
+          <LoadingButton onClick={save} isLoading={busy === 'leaveNote'} isDisabled={!!busy || !text.trim()}>
+            Leave note
+          </LoadingButton>
+        </Inline>
+      </Stack>
+    </Section>
+  );
+}
+
+/** Jira admins: the plant's time zone, project and lines, and resetting the demo story. */
+function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, progress }) {
+  const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
+  const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
+  const [lines, setLines] = useState((settings.lines ?? []).join(', '));
+  return (
+    <Section title="Plant settings">
+      <Text size="small" color="color.text.subtle">
+        Only Jira admins see this. Shift times (07:00, 15:00, 23:00) follow the plant's time zone, now {clock.zone}.
+      </Text>
+      <Stack space="space.100">
+        <Label labelFor="vicis-tz">Time zone</Label>
+        <Textfield id="vicis-tz" defaultValue={settings.timeZone ?? ''} placeholder="America/Chicago" onChange={(e) => setTimeZone(e.target.value)} />
+        <Label labelFor="vicis-project">Jira project key</Label>
+        <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated)</Label>
+        <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <LoadingButton
+            onClick={() => onSave({ timeZone, projectKey, lines })}
+            isLoading={busy === 'saveSettings'}
+            isDisabled={!!busy}
+          >
+            Save settings
+          </LoadingButton>
+          {seedCount ? (
+            <LoadingButton appearance="subtle" onClick={onReset} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+              Reset demo story
+            </LoadingButton>
+          ) : null}
+          {progress ? <Text>{progress}</Text> : null}
+        </Inline>
+        {seedCount ? (
+          <Text size="small" color="color.text.subtle">
+            Reset demo story deletes the {seedCount} demo issues and creates them again around the shift that just
+            ended. Other issues are not touched.
+          </Text>
+        ) : null}
+      </Stack>
+    </Section>
+  );
+}
+
+function Acknowledge({ brief, onAck, busy, timeZone }) {
   const ack = brief.acknowledgement;
   if (ack) {
     return (
       <SectionMessage appearance="success" title="Turn taken">
         <Text>
-          {ack.displayName} took over at {formatTime(ack.at)}.
+          {ack.displayName} took over at {formatTime(ack.at, timeZone)}.
         </Text>
       </SectionMessage>
     );
@@ -180,6 +331,7 @@ function Acknowledge({ brief, onAck, busy }) {
 function setupProblem(err) {
   console.error('Vicis Works: demo setup failed', err);
   const msg = String(err?.message ?? err ?? '');
+  if (/Only a Jira admin/i.test(msg)) return msg.replace(/^.*?(Only a Jira admin)/, '$1');
   if (/\b(401|403)\b|permission|administer/i.test(msg)) {
     return "Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click Set up demo data again.";
   }
@@ -187,7 +339,7 @@ function setupProblem(err) {
 }
 
 /** Offered on a fresh site (a judge's): creates the demo plant from inside the app (#41). */
-function DemoSetup({ projectKey, projectExists, onStart, progress, busy }) {
+function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy }) {
   return (
     <SectionMessage appearance="information" title="Set up demo data">
       <Stack space="space.100">
@@ -195,13 +347,20 @@ function DemoSetup({ projectKey, projectExists, onStart, progress, busy }) {
           {projectExists
             ? `The ${projectKey} project has no issues yet.`
             : `This site has no ${projectKey} project yet.`}{' '}
-          Vicis Works can create a demo plant for you: the {projectKey} Jira project with one night shift's issues, and a
-          Confluence space with two known-fix pages. It takes about a minute.
+          Vicis Works can create a demo plastics-moulding plant: the {projectKey} Jira project with 12 issues telling the
+          story of the shift that just ended in your time zone, and a Confluence space with two known-fix pages. It takes
+          about a minute.
         </Text>
         <Inline space="space.100" alignBlock="center">
-          <LoadingButton appearance="primary" onClick={onStart} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
-            Set up demo data
-          </LoadingButton>
+          {isAdmin ? (
+            <LoadingButton appearance="primary" onClick={onStart} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+              Set up demo data
+            </LoadingButton>
+          ) : (
+            <Text>
+              <Strong>Ask a Jira admin to open this page and set it up.</Strong>
+            </Text>
+          )}
           {progress ? <Text>{progress}</Text> : null}
         </Inline>
       </Stack>
@@ -221,7 +380,10 @@ function App() {
     setError(null);
     try {
       setProgress('Creating the project…');
-      const first = await invoke('demoSetup', { step: 'project' });
+      // The plant adopts the browser's time zone on first setup, so the story lands on the
+      // viewer's own last shift.
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const first = await invoke('demoSetup', { step: 'project', timeZone });
       for (let i = 0; i < first.total; i += 1) {
         setProgress(`Creating demo issues (${i + 1} of ${first.total})…`);
         await invoke('demoSetup', { step: 'issue', shiftKey: first.shiftKey, index: i });
@@ -229,7 +391,8 @@ function App() {
       setProgress('Adding the Confluence pages…');
       const pages = await invoke('demoSetup', { step: 'confluence' });
       setProgress('Building the handover…');
-      setData(await invoke('demoSetup', { step: 'finish' }));
+      await invoke('demoSetup', { step: 'finish' });
+      setData(await invoke('getBoard'));
       if (pages?.error) {
         setError({
           title: 'Demo ready, without the Confluence pages',
@@ -265,8 +428,11 @@ function App() {
     if (!result) return;
     if (name === 'acknowledge') {
       setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: result } } : d));
-    } else {
+    } else if (name === 'getBoard') {
       setData(result);
+    } else {
+      // regenerate / saveSettings / leaveNote return only what changed.
+      setData((d) => ({ ...d, ...result }));
     }
   };
 
@@ -319,6 +485,20 @@ function App() {
     </SectionMessage>
   ) : null;
 
+  if (data.noAccess) {
+    return (
+      <SectionMessage appearance="warning" title="No access to the plant project">
+        <Text>
+          The handover comes from the {data.projectKey} Jira project, and you don't have access to it. Ask a Jira admin to
+          add you to the project.
+        </Text>
+      </SectionMessage>
+    );
+  }
+
+  const isAdmin = !!data.access?.admin;
+  const tz = data.clock?.timeZone;
+
   // No project, or a project with nothing in it: show only the setup, not an empty board
   // that would claim every line is running and it was "a quiet shift".
   const brief = data.brief;
@@ -339,6 +519,7 @@ function App() {
         <DemoSetup
           projectKey={setup?.projectKey ?? 'PLANT'}
           projectExists={setup?.projectExists ?? !data.needsSetup}
+          isAdmin={isAdmin}
           onStart={setupDemo}
           progress={progress}
           busy={busy}
@@ -352,6 +533,16 @@ function App() {
   const acknowledge = () =>
     run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
   const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
+  const saveNote = async (note) => {
+    const result = await run('leaveNote', note, 'saving the note');
+    if (result) setData((d) => ({ ...d, myNotes: result.myNotes }));
+    return !!result;
+  };
+  const saveSettings = async (settings) => {
+    const result = await run('saveSettings', settings, 'saving Plant settings');
+    // New time zone or project: rebuild the board from scratch.
+    if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+  };
 
   const askVicis = async () => {
     try {
@@ -374,7 +565,7 @@ function App() {
           <Strong>{brief.shift.label}</Strong>
         </Text>
         <Text size="small" color="color.text.subtle">
-          Now on: {clock.current.label} · built {formatTime(brief.generatedAt)} · plant time (MYT, UTC+8)
+          Now on: {clock.current.label} · updated {formatTime(brief.generatedAt, tz)} · plant time ({clock.zone})
         </Text>
         <Inline space="space.100" shouldWrap>
           {counts.safety ? (
@@ -382,10 +573,10 @@ function App() {
               {plural(counts.safety, 'safety issue')}
             </Lozenge>
           ) : null}
-          <Lozenge>{`${counts.open} open`}</Lozenge>
-          <Lozenge appearance="new">{`${counts.new} new`}</Lozenge>
-          <Lozenge appearance="success">{`${counts.resolved} resolved`}</Lozenge>
-          <Lozenge appearance="moved">{`${counts.carriedOver} carried over`}</Lozenge>
+          <Lozenge>{`${counts.open} still open`}</Lozenge>
+          <Lozenge appearance="moved">{`${counts.carriedOver} from earlier shifts`}</Lozenge>
+          <Lozenge appearance="new">{`${counts.new} raised this shift`}</Lozenge>
+          <Lozenge appearance="success">{`${counts.resolved} fixed this shift`}</Lozenge>
         </Inline>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
@@ -407,7 +598,9 @@ function App() {
 
       {problem}
 
-      <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />
+      <HandoverNotes notes={brief.notes} timeZone={tz} />
+
+      <Acknowledge brief={brief} onAck={acknowledge} busy={busy} timeZone={tz} />
 
       <Stack space="space.100">
         <Heading size="medium">Lines</Heading>
@@ -463,6 +656,20 @@ function App() {
           <Text>Nothing resolved this shift.</Text>
         )}
       </Section>
+
+      <LeaveNote clock={clock} myNotes={data.myNotes} onSave={saveNote} busy={busy} />
+
+      {isAdmin && data.settings ? (
+        <PlantSettings
+          settings={data.settings}
+          clock={clock}
+          seedCount={data.setup?.seedCount ?? 0}
+          onSave={saveSettings}
+          onReset={setupDemo}
+          busy={busy}
+          progress={progress}
+        />
+      ) : null}
     </Stack>
   );
 }

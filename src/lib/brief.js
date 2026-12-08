@@ -105,17 +105,23 @@ function reasonFor(issue, start, end) {
   return parts.join(' · ');
 }
 
-function lineStatuses(openIssues, cfg) {
-  const names = [...new Set([...cfg.lines, ...openIssues.map((i) => i.line)])].filter(
-    (n) => n !== 'Unassigned' || openIssues.some((i) => i.line === 'Unassigned'),
+// Line state is about production, not hazards: only a line-down issue stops a line.
+// A safety issue, breakdown or quality hold puts it on watch; safety is also flagged on its own.
+const WATCH = new Set(['safety', 'breakdown', 'quality-hold']);
+
+/** @param rankedOpen open issues, highest score first, so each line's headline is its top issue. */
+function lineStatuses(rankedOpen, cfg) {
+  const names = [...new Set([...cfg.lines, ...rankedOpen.map((i) => i.line)])].filter(
+    (n) => n !== 'Unassigned' || rankedOpen.some((i) => i.line === 'Unassigned'),
   );
   return names.map((line) => {
-    const issues = openIssues.filter((i) => i.line === line);
-    const red = issues.filter((i) => i.category === 'safety' || i.category === 'line-down');
-    const amber = issues.filter((i) => i.category === 'breakdown' || i.category === 'quality-hold');
-    const status = red.length ? 'red' : amber.length ? 'amber' : 'green';
-    const headline = (red[0] ?? amber[0])?.summary ?? 'Running normally';
-    return { line, status, headline, openCount: issues.length };
+    const issues = rankedOpen.filter((i) => i.line === line);
+    const down = issues.filter((i) => i.category === 'line-down');
+    const watch = issues.filter((i) => WATCH.has(i.category));
+    const status = down.length ? 'red' : watch.length ? 'amber' : 'green';
+    const headline = (down[0] ?? watch[0])?.summary ?? 'Running normally';
+    const safety = issues.filter((i) => i.category === 'safety').length;
+    return { line, status, headline, openCount: issues.length, safety };
   });
 }
 
@@ -163,7 +169,7 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       start: shift.start.toISOString(),
       end: shift.end.toISOString(),
     },
-    lines: lineStatuses(openAtHandover, cfg),
+    lines: lineStatuses(ranked, cfg),
     // Everything still open at handover, ranked. mustKnow and carryOvers are views of this.
     open: ranked,
     mustKnow,
@@ -193,6 +199,7 @@ export function summariseForAgent(brief) {
     shiftsOpen: i.shiftsOpen,
     latestNote: i.lastComment,
     url: i.url,
+    ...(i.seenBefore ? { happenedBefore: i.seenBefore } : {}),
   });
   return {
     shift: brief.shift.label,
@@ -206,6 +213,8 @@ export function summariseForAgent(brief) {
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
     acknowledgement: brief.acknowledgement ?? null,
+    // Written by the outgoing supervisor for this handover (board or Vicis).
+    handoverNotes: (brief.notes ?? []).map((n) => ({ by: n.by, at: n.at, text: n.text, issueKey: n.issueKey })),
   };
 }
 

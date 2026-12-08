@@ -70,10 +70,11 @@ test('must-know ranks safety first, then line down, then quality hold', () => {
   );
 });
 
-test('line statuses', () => {
+test('line statuses: only line-down stops a line; a safety issue puts it on watch and is flagged', () => {
   const brief = buildBrief({ issues: scenario(), shift });
   const byLine = Object.fromEntries(brief.lines.map((l) => [l.line, l.status]));
-  assert.deepEqual(byLine, { 'Line 1': 'red', 'Line 2': 'green', 'Line 3': 'red' });
+  assert.deepEqual(byLine, { 'Line 1': 'amber', 'Line 2': 'green', 'Line 3': 'red' });
+  assert.equal(brief.lines.find((l) => l.line === 'Line 1').safety, 1);
 });
 
 test('carry-overs, new, resolved, and issues outside the shift', () => {

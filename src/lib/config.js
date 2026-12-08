@@ -1,8 +1,11 @@
-// Plant configuration. Kept in code for the hackathon; a settings page can come later.
+// Plant configuration: these are the defaults. Each site can override the time zone, project,
+// Confluence space and lines from the board's Plant settings (stored in Forge storage).
 export const CONFIG = {
   projectKey: 'PLANT',
 
-  // Asia/Kuala_Lumpur is UTC+8 with no daylight saving, so a fixed offset is exact.
+  // IANA time zone of the plant; shift times follow it, daylight saving included.
+  timeZone: 'Asia/Kuala_Lumpur',
+  // Fallback when no timeZone is set.
   utcOffsetMinutes: 8 * 60,
   timezoneLabel: 'MYT',
 
@@ -27,3 +30,22 @@ export const CONFIG = {
   publishToConfluence: true,
   confluenceSpaceKey: 'PLANT',
 };
+
+// What a site may override from Plant settings, and the defaults to fall back to.
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines'];
+const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
+
+/**
+ * Apply a site's saved settings to CONFIG for this invocation. Always starts from the defaults,
+ * so one site's settings never leak into another invocation.
+ */
+export function applySettings(saved = {}) {
+  for (const k of SETTING_KEYS) CONFIG[k] = saved?.[k] ?? DEFAULTS[k];
+  return currentSettings();
+}
+
+export function currentSettings() {
+  return Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]]));
+}
+
+export { DEFAULTS as DEFAULT_SETTINGS };

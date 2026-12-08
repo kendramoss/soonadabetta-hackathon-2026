@@ -1,0 +1,46 @@
+// Per-site plant settings (time zone, project, Confluence space, lines), kept in Forge storage.
+import { kvs } from '@forge/kvs';
+import { applySettings, currentSettings } from '../lib/config.js';
+import { isValidTimeZone } from '../lib/shifts.js';
+
+const KEY = 'settings';
+
+/** Load this site's settings into CONFIG. Call at the start of every entry point. */
+export async function loadSettings() {
+  return applySettings((await kvs.get(KEY)) ?? {});
+}
+
+export async function hasSavedSettings() {
+  return !!(await kvs.get(KEY));
+}
+
+/** Check and save settings; returns the settings now in force. Throws a readable error. */
+export async function saveSettings(input = {}) {
+  const saved = (await kvs.get(KEY)) ?? {};
+  const next = { ...saved };
+  if (input.timeZone !== undefined) {
+    const tz = String(input.timeZone).trim();
+    if (!isValidTimeZone(tz)) throw new Error(`"${tz}" is not a time zone. Use a name like America/Chicago or Europe/Berlin.`);
+    next.timeZone = tz;
+  }
+  if (input.projectKey !== undefined) {
+    const key = String(input.projectKey).trim().toUpperCase();
+    if (!/^[A-Z][A-Z0-9_]{1,9}$/.test(key)) throw new Error(`"${key}" is not a Jira project key (2–10 letters or digits, starting with a letter).`);
+    next.projectKey = key;
+  }
+  if (input.confluenceSpaceKey !== undefined) {
+    const key = String(input.confluenceSpaceKey).trim().toUpperCase();
+    if (!/^[A-Z0-9]{1,255}$/.test(key)) throw new Error(`"${key}" is not a Confluence space key (letters and digits only).`);
+    next.confluenceSpaceKey = key;
+  }
+  if (input.lines !== undefined) {
+    const lines = (Array.isArray(input.lines) ? input.lines : String(input.lines).split(','))
+      .map((l) => String(l).trim())
+      .filter(Boolean);
+    if (!lines.length) throw new Error('List at least one production line, e.g. Line 1, Line 2.');
+    next.lines = [...new Set(lines)].slice(0, 20);
+  }
+  await kvs.set(KEY, next);
+  applySettings(next);
+  return currentSettings();
+}
