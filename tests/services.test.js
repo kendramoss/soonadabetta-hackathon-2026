@@ -203,3 +203,11 @@ test('write actions are refused when Jira cannot confirm access', async () => {
   const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
   assert.equal(brief.error?.includes('nothing was changed') ?? false, false); // reading still works
 });
+
+test('the Confluence installation never runs the scheduler (only the Jira one does)', async () => {
+  const { schedulerHandler } = await import('../src/index.js');
+  const before = calls.length;
+  const res = await schedulerHandler({}, { installContext: 'ari:cloud:confluence::site/abc' });
+  assert.match(res.body, /confluence installation/);
+  assert.equal(calls.length, before);
+});

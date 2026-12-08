@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { flagRepeats, freshBrief, generateHandover, previewHandover } from '../services/handover.js';
+import { freshBrief, generateHandover, previewHandover } from '../services/handover.js';
 import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
@@ -91,7 +91,6 @@ define('demoSetup', async ({ payload, context }) => {
       issueKey: (built.open ?? []).find((i) => i.summary.startsWith(match))?.key ?? null,
     }));
     await setNotes(shift.key, notes);
-    await flagRepeats(built); // the same automatic repeat-failure comment the scheduler posts
     return { brief: await getBrief(shift.key), clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);

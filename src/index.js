@@ -10,7 +10,12 @@ import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
 
 export { resolverHandler };
 
-export async function schedulerHandler() {
+export async function schedulerHandler(_event, context) {
+  // Installed in both Jira and Confluence, the app has two installations, each with its own trigger
+  // and storage. Only the Jira one (where the plant settings live) builds handovers.
+  if (String(context?.installContext ?? '').includes(':confluence:')) {
+    return { statusCode: 200, statusText: 'OK', body: JSON.stringify({ skipped: 'confluence installation' }) };
+  }
   await loadSettings();
   const result = await runScheduledHandover();
   console.log('Vicis scheduler:', JSON.stringify(result));

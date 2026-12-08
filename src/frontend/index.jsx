@@ -125,7 +125,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
         </Link>
         <Text>{issue.summary}</Text>
         {issue.seenBefore ? (
-          <Lozenge appearance="removed">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
+          <Lozenge appearance="new">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
         ) : null}
         {issue.quiet ? <Lozenge appearance="moved">{quietText}</Lozenge> : null}
         {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
@@ -232,7 +232,7 @@ function HandoverNotes({ notes, timeZone }) {
 }
 
 /** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ notesFor, myNotes, onSave, busy, soFar }) {
+function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -268,9 +268,18 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar }) {
           placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
-        <Label labelFor="vicis-note-issue">Issue key (optional)</Label>
+        <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
         <Inline space="space.100" alignBlock="center">
-          <Textfield key={`issue-${formKey}`} id="vicis-note-issue" placeholder="PLANT-12" onChange={(e) => setIssueKey(e.target.value)} />
+          <Box xcss={{ minWidth: '320px' }}>
+            <Select
+              key={`issue-${formKey}`}
+              inputId="vicis-note-issue"
+              isClearable
+              placeholder="Pick an open item"
+              options={issues.map((i) => ({ label: `${i.key} ${i.summary}`.slice(0, 80), value: i.key }))}
+              onChange={(o) => setIssueKey(o?.value ?? '')}
+            />
+          </Box>
           <LoadingButton onClick={save} isLoading={busy === 'leaveNote'} isDisabled={!!busy || !text.trim()}>
             Leave note
           </LoadingButton>
@@ -681,7 +690,7 @@ function App() {
       <Stack space="space.100">
         <Heading size="large">Shift handover</Heading>
         <Text>
-          <Strong>{brief.shift.label}</Strong>
+          Handed over from the <Strong>{brief.shift.label}</Strong>
         </Text>
         <Text size="small" color="color.text.subtle">
           Now on: {clock.current.label} · updated {formatTime(brief.generatedAt, tz)} · plant time ({clock.zone})
@@ -806,6 +815,7 @@ function App() {
         onSave={saveNote}
         busy={busy}
         soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
+        issues={brief.open ?? []}
       />
 
       {isAdmin && data.settings ? (
