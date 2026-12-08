@@ -130,3 +130,15 @@ test('gap check: carried-over items nobody touched during the shift are flagged'
   assert.equal(summariseForAgent(brief).gaps.length, 1);
   assert.equal(summariseForAgent(brief).mustKnow.find((i) => i.key === 'PLANT-1').noUpdateThisShift, true);
 });
+
+test('a real comment during the shift clears the gap; the seed story\'s own comments do not count', () => {
+  n = 0;
+  const seeded = raw({ labels: ['breakdown'], opened: at(-10), comment: 'Story comment' });
+  seeded.properties.vicis.seedComments = 1;
+  seeded.fields.comment.comments[0].created = at(3); // made by the seed, inside the shift
+  const touched = raw({ labels: ['breakdown'], opened: at(-10), comment: 'Story comment' });
+  touched.properties.vicis.seedComments = 0; // this comment is real activity
+  touched.fields.comment.comments[0].created = at(3);
+  const brief = buildBrief({ issues: [seeded, touched].map((r) => normaliseIssue(r)), shift, now: new Date(at(8)) });
+  assert.deepEqual(brief.gaps.map((g) => g.key), ['PLANT-1']);
+});

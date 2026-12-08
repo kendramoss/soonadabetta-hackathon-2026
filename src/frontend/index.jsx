@@ -297,10 +297,17 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
   const options = zoneOptions(settings.timeZone);
   const [lines, setLines] = useState((settings.lines ?? []).join(', '));
+  const [pattern, setPattern] = useState(settings.shiftPattern ?? '3x8');
+  const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
+  const patternOptions = [
+    { label: 'Three 8-hour shifts', value: '3x8' },
+    { label: 'Two 12-hour shifts', value: '2x12' },
+  ];
+  const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
   return (
     <Section title="Plant settings">
       <Text size="small" color="color.text.subtle">
-        Only Jira admins see this. Shift times (07:00, 15:00, 23:00) follow the plant's time zone, now {clock.zone}.
+        Only Jira admins see this. Shifts follow the plant's time zone, now {clock.zone}.
       </Text>
       <Stack space="space.100">
         <Label labelFor="vicis-tz">Time zone</Label>
@@ -310,6 +317,20 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
           defaultValue={options.find((o) => o.value === settings.timeZone)}
           onChange={(opt) => setTimeZone(opt?.value ?? '')}
         />
+        <Label labelFor="vicis-pattern">Shift pattern</Label>
+        <Select
+          inputId="vicis-pattern"
+          options={patternOptions}
+          defaultValue={patternOptions.find((o) => o.value === pattern)}
+          onChange={(opt) => setPattern(opt?.value ?? '3x8')}
+        />
+        <Label labelFor="vicis-first">First shift of the day starts at</Label>
+        <Select
+          inputId="vicis-first"
+          options={hourOptions}
+          defaultValue={hourOptions.find((o) => o.value === firstStart)}
+          onChange={(opt) => setFirstStart(opt?.value ?? 7)}
+        />
         <Label labelFor="vicis-project">Jira project key</Label>
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
         <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
@@ -318,7 +339,9 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
-            onClick={() => onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines })}
+            onClick={() =>
+              onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines, shiftPattern: pattern, firstShiftStart: firstStart })
+            }
             isLoading={busy === 'saveSettings'}
             isDisabled={!!busy}
           >
@@ -394,7 +417,7 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
       <Stack space="space.100">
         <Text>
           {projectExists
-            ? `The ${projectKey} project has no issues yet.`
+            ? `The ${projectKey} project has no open or recent issues.`
             : `This site has no ${projectKey} project yet.`}{' '}
           Vicis Works can create a demo plastics-moulding plant: the {projectKey} Jira project with 12 issues telling the
           story of the shift that just ended in your time zone, and a Confluence space with two known-fix pages. It takes
@@ -421,7 +444,7 @@ function App() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
-  const [rovoReady, setRovoReady] = useState(false);
+  const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
 
   const setupDemo = async () => {
@@ -440,7 +463,7 @@ function App() {
       setProgress('Adding the Confluence pages…');
       const pages = await invoke('demoSetup', { step: 'confluence' });
       setProgress('Building the handover…');
-      await invoke('demoSetup', { step: 'finish' });
+      await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey });
       setData(await invoke('getBoard'));
       if (pages?.error) {
         setError({
@@ -612,6 +635,8 @@ function App() {
   const { counts } = brief;
   const shown = new Set([...brief.mustKnow, ...brief.carryOvers].map((i) => i.key));
   const alsoOpen = (brief.open ?? []).filter((i) => !shown.has(i.key));
+  const topKeys = new Set(brief.mustKnow.map((i) => i.key));
+  const carried = brief.carryOvers.filter((i) => !topKeys.has(i.key));
 
   return (
     <Stack space="space.300">
@@ -630,7 +655,7 @@ function App() {
             </Lozenge>
           ) : null}
           <Lozenge>{`${counts.open} still open`}</Lozenge>
-          <Lozenge appearance="success">{`${counts.resolved} fixed on the ${brief.shift.name.toLowerCase()} shift`}</Lozenge>
+          <Lozenge appearance="success">{`${counts.resolved} closed on the ${brief.shift.name.toLowerCase()} shift`}</Lozenge>
           {brief.gaps?.length ? <Lozenge appearance="moved">{`${brief.gaps.length} with no update`}</Lozenge> : null}
           {brief.acknowledgement ? (
             <Lozenge appearance="success">{`Turn taken by ${brief.acknowledgement.displayName}`}</Lozenge>
@@ -658,6 +683,18 @@ function App() {
 
       {problem}
 
+      {rovoReady === false || !brief.confluenceUrl ? (
+        <Text size="small" color="color.text.subtle">
+          {[
+            rovoReady === false && 'Ask Vicis needs Rovo, which is not turned on for this site.',
+            !brief.confluenceUrl &&
+              'No Confluence page for this handover yet: pages are written when a shift ends or on Rebuild handover. If none ever appear, install Vicis Works in Confluence too.',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        </Text>
+      ) : null}
+
       <HandoverNotes notes={brief.notes} timeZone={tz} />
 
       <Stack space="space.100">
@@ -682,9 +719,10 @@ function App() {
         </Section>
       ) : null}
 
-      <Section title="Carried over" count={brief.carryOvers.length}>
-        {brief.carryOvers.length ? (
-          brief.carryOvers.map((i) => (
+      {/* Carried over, without what Must know already shows (its rows say how long they've been open). */}
+      <Section title="Carried over" count={carried.length}>
+        {carried.length ? (
+          carried.map((i) => (
             <Stack key={i.key} space="space.050">
               <Inline>
                 <Lozenge appearance={i.shiftsOpen >= 3 ? 'removed' : 'moved'}>
@@ -695,11 +733,11 @@ function App() {
             </Stack>
           ))
         ) : (
-          <Text>Nothing carried over.</Text>
+          <Text>{brief.carryOvers.length ? 'Nothing else carried over.' : 'Nothing carried over.'}</Text>
         )}
       </Section>
 
-      <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={brief.resolvedThisShift.length}>
+      <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={brief.resolvedThisShift.length}>
         {brief.resolvedThisShift.length ? (
           brief.resolvedThisShift.map((i) => (
             <Stack key={i.key} space="space.050">
@@ -712,13 +750,13 @@ function App() {
               </Inline>
               {i.lastComment ? (
                 <Text size="small">
-                  <Strong>How it was fixed:</Strong> {i.lastComment}
+                  <Strong>Outcome:</Strong> {i.lastComment}
                 </Text>
               ) : null}
             </Stack>
           ))
         ) : (
-          <Text>Nothing was fixed on that shift.</Text>
+          <Text>Nothing was closed on that shift.</Text>
         )}
       </Section>
 

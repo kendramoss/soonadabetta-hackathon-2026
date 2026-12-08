@@ -4,7 +4,7 @@ import ResolverModule from '@forge/resolver';
 // whole module object instead of the class, so take .default when it is there.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
-import { getNextShift, getPreviousShift, getShiftAt, shiftLabel, zoneLabel } from '../lib/shifts.js';
+import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
 import { freshBrief, generateHandover } from '../services/handover.js';
 import { clearAcknowledgement, getBrief, getNotes, setNotes } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
@@ -79,7 +79,9 @@ define('demoSetup', async ({ payload, context }) => {
   if (step === 'confluence') return setupConfluence();
   if (step === 'finish') {
     const now = new Date();
-    const shift = getPreviousShift(now);
+    // The shift the issues were built around: a click just before a shift change must not put the
+    // notes and handover on a different shift from the story.
+    const shift = shiftKey ? getShiftByKey(shiftKey) : getPreviousShift(now);
     await clearAcknowledgement(shift.key); // a reset story starts with nobody having taken the turn
     const built = await generateHandover(shift, { now });
     // The night supervisor's notes for the next shift, on the issues they are about.

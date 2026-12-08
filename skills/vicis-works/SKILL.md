@@ -17,7 +17,7 @@ Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` 
 | `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…" | `note` (the user's words, under 500 characters), `issueKey` (optional) |
 | `take-the-turn` (writes) | "I'm taking over", "Take the turn" | none: it records the person asking |
 
-Shift keys are `YYYY-MM-DD-A|B|C`: A is morning (07–15), B afternoon (15–23), C night (23–07, dated by the day it starts). Times are in the plant's own time zone.
+Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shift of the day (by default A is morning 07–15, B afternoon 15–23, C night 23–07; plants on two 12-hour shifts have only A and B). A shift is dated by the day it starts. Times are in the plant's own time zone; `get-shift-brief` returns each shift's label with its times.
 
 ## How to answer
 

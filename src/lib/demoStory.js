@@ -155,15 +155,15 @@ export function demoStory(shift) {
       done: true,
     },
     {
-      summary: 'Conveyor-2 belt jam at transfer point',
+      summary: 'Conveyor-2 belt edge frayed',
       line: 'Line 1',
       labels: ['breakdown', 'machine-conveyor-2'],
       priority: 'Medium',
       openedAt: at(-20 * D),
       occurredAt: at(-20 * D + 2 * H),
       resolvedAt: at(-20 * D + 2 * H),
-      description: 'Product jamming at the transfer plate.',
-      comments: [`${AHMAD}: Transfer plate was misaligned. Realigned and tightened the bolts.`],
+      description: 'Belt edge fraying on the drive side.',
+      comments: [`${AHMAD}: Belt was tracking off-centre and rubbing the side guide. Re-tracked it and moved the guide out 5 mm. Replace the belt if the edge frays again.`],
       done: true,
     },
   ];
@@ -208,6 +208,8 @@ export const eventProperty = (item) => ({
   openedAt: item.openedAt,
   occurredAt: item.occurredAt,
   ...(item.resolvedAt ? { resolvedAt: item.resolvedAt } : {}),
+  // The story's own comments; any comment after these is real activity (e.g. a judge's note).
+  seedComments: item.comments?.length ?? 0,
 });
 
 /**

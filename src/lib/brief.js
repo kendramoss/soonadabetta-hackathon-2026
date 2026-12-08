@@ -54,6 +54,10 @@ export function normaliseIssue(raw, siteUrl = '') {
   const machineLabel = labels.find((l) => l.toLowerCase().startsWith('machine-'));
   const comments = f.comment?.comments ?? [];
   const last = comments[comments.length - 1];
+  // Activity: the story's event time (seed data) or Jira's updated time, plus any real comment
+  // (comments after the seed story's own ones).
+  const realComments = comments.slice(prop.seedComments ?? 0);
+  const activityTimes = [prop.occurredAt ?? f.updated, ...realComments.map((c) => c.created)].filter(Boolean);
   const done = f.status?.statusCategory?.key === 'done';
   return {
     key: raw.key,
@@ -67,14 +71,18 @@ export function normaliseIssue(raw, siteUrl = '') {
     priority: f.priority?.name ?? null,
     assignee: f.assignee?.displayName ?? null,
     openedAt: prop.openedAt ?? f.created ?? null,
-    lastActivityAt: prop.occurredAt ?? f.updated ?? null,
+    lastActivityAt: activityTimes.reduce((a, t) => (!a || new Date(t) > new Date(a) ? t : a), null),
+    activityTimes,
     resolvedAt: done ? prop.resolvedAt ?? f.resolutiondate ?? f.updated ?? null : null,
-    lastComment: last ? adfToText(last.body).trim() : null,
+    // Capped so a busy plant's brief stays well inside Forge storage limits.
+    lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
   };
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const activeIn = (issue, start, end) => (issue.activityTimes ?? [issue.lastActivityAt]).some((t) => within(t, start, end));
 const within = (iso, start, end) => {
   const t = ms(iso);
   return t >= start && t < end;
@@ -91,7 +99,7 @@ function shiftsOpen(issue, shiftEnd) {
 function score(issue, start, end) {
   let s = (CATEGORY_WEIGHT[issue.category] ?? 0) * 10;
   s += PRIORITY_BONUS[(issue.priority ?? '').toLowerCase()] ?? 0;
-  if (within(issue.lastActivityAt, start, end) || within(issue.openedAt, start, end)) s += 10;
+  if (activeIn(issue, start, end) || within(issue.openedAt, start, end)) s += 10;
   s += Math.min(25, (shiftsOpen(issue, end) - 1) * 5);
   return s;
 }
@@ -147,7 +155,7 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
         shiftsOpen: shiftsOpen(i, end),
         isNew: !(ms(i.openedAt) < start),
         // Gap check: carried in from an earlier shift and nobody touched it during this one.
-        quiet: !i.done && ms(i.openedAt) < start && !(ms(i.lastActivityAt) >= start),
+        quiet: !i.done && ms(i.openedAt) < start && !activeIn(i, start, end),
       }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 

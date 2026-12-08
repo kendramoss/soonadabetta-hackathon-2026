@@ -34,3 +34,20 @@ test('time zone names are checked and labelled', () => {
   assert.ok(!isValidTimeZone(''));
   assert.match(zoneLabel(cfgIn('Asia/Kuala_Lumpur')), /GMT\+8/);
 });
+
+test('shift patterns: two 12-hour shifts from 06:00, and three 8-hour shifts from 22:00', async () => {
+  const { buildShifts } = await import('../src/lib/config.js');
+  assert.deepEqual(
+    buildShifts('2x12', 6).map((s) => [s.id, s.name, s.startHour, s.endHour]),
+    [['A', 'Day', 6, 18], ['B', 'Night', 18, 6]],
+  );
+  assert.deepEqual(
+    buildShifts('3x8', 22).map((s) => [s.name, s.startHour, s.endHour]),
+    [['Night', 22, 6], ['Morning', 6, 14], ['Afternoon', 14, 22]],
+  );
+  const { getShiftAt } = await import('../src/lib/shifts.js');
+  const cfg = { timeZone: 'Asia/Kuala_Lumpur', shifts: buildShifts('2x12', 6) };
+  const s = getShiftAt(new Date('2026-12-08T13:00:00Z'), cfg); // 21:00 MYT
+  assert.equal(s.name, 'Night');
+  assert.equal(s.key, '2026-12-08-B');
+});

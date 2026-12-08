@@ -9,7 +9,11 @@ export const CONFIG = {
   utcOffsetMinutes: 8 * 60,
   timezoneLabel: 'MYT',
 
-  // Three 8-hour shifts. A shift whose endHour <= startHour runs past midnight.
+  // Shift pattern, set in Plant settings: three 8-hour shifts or two 12-hour shifts, starting at
+  // firstShiftStart (plant time). `shifts` is built from these; a shift whose endHour <= startHour
+  // runs past midnight.
+  shiftPattern: '3x8',
+  firstShiftStart: 7,
   shifts: [
     { id: 'A', name: 'Morning', startHour: 7, endHour: 15 },
     { id: 'B', name: 'Afternoon', startHour: 15, endHour: 23 },
@@ -32,7 +36,7 @@ export const CONFIG = {
 };
 
 // What a site may override from Plant settings, and the defaults to fall back to.
-export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines'];
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
 
 /**
@@ -41,7 +45,28 @@ const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CO
  */
 export function applySettings(saved = {}) {
   for (const k of SETTING_KEYS) CONFIG[k] = saved?.[k] ?? DEFAULTS[k];
+  CONFIG.shifts = buildShifts(CONFIG.shiftPattern, CONFIG.firstShiftStart);
   return currentSettings();
+}
+
+export const SHIFT_PATTERNS = { '3x8': 'Three 8-hour shifts', '2x12': 'Two 12-hour shifts' };
+
+/** The shifts of a pattern, starting at `start` (0–23, plant time). Ids A, B, C in day order. */
+export function buildShifts(pattern = '3x8', start = 7) {
+  const length = pattern === '2x12' ? 12 : 8;
+  const count = 24 / length;
+  return Array.from({ length: count }, (_, i) => {
+    const startHour = (start + i * length) % 24;
+    const endHour = (startHour + length) % 24;
+    return { id: 'ABC'[i], name: shiftName(startHour, length), startHour, endHour };
+  });
+}
+
+function shiftName(startHour, length) {
+  if (length === 12) return startHour >= 4 && startHour < 16 ? 'Day' : 'Night';
+  if (startHour >= 4 && startHour < 12) return 'Morning';
+  if (startHour >= 12 && startHour < 20) return 'Afternoon';
+  return 'Night';
 }
 
 export function currentSettings() {

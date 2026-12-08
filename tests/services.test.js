@@ -92,7 +92,7 @@ test('leaveNote: signed comment on the issue, and stored for the next shift', as
   assert.equal(comment.body.body.content[0].content[0].text, 'Siti Rahman (handover note): Chase stores for the PP top-up.');
   assert.equal(result.note.issueKey, 'PLANT-4');
   assert.deepEqual(
-    store.get(`notes:${getShiftAt(NOW).key}`).map((n) => n.text),
+    store.get(`notes:PLANT:${getShiftAt(NOW).key}`).map((n) => n.text),
     ['Chase stores for the PP top-up.'],
   );
 });
@@ -107,7 +107,7 @@ test('leaveNote refuses empty notes, bad keys and other projects', async () => {
 
 test('takeTurn: the first person keeps the turn', async () => {
   const shift = getPreviousShift(NOW);
-  store.set(`brief:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
   const first = await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
   assert.equal(first.displayName, 'Siti Rahman');
   assert.equal(first.alreadyTaken, false);
@@ -146,7 +146,7 @@ test('notes in the first minutes of a shift go with the handover just given', as
 
 test('giveBackTurn: only the person who took the turn can undo it', async () => {
   const shift = getPreviousShift(NOW);
-  store.set(`brief:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
   await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
   await assert.rejects(giveBackTurn('acc-2', { shiftKey: shift.key }), /Only Siti Rahman/);
   assert.equal((await giveBackTurn('acc-1', { shiftKey: shift.key })).undone, true);

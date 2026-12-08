@@ -40,6 +40,7 @@ export async function searchIssues(jql, { max = 300 } = {}) {
     issues.push(...(data.issues ?? []));
     nextPageToken = data.nextPageToken;
   } while (nextPageToken && issues.length < max);
+  if (nextPageToken) console.warn(`Jira search stopped at ${issues.length} issues (limit ${max}): ${jql}`);
   return issues;
 }
 

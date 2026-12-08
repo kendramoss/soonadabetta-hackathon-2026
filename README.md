@@ -44,7 +44,7 @@ The Shift Board ranking is **deterministic**: safety first, then lines that are 
 | Machine | Label `machine-<name>`, e.g. `machine-moulder-07` |
 | Shift notes | Issue comments |
 
-Jira admins set the plant's **time zone**, Jira project, Confluence space and lines under **Plant settings** at the bottom of the board (defaults in [`src/lib/config.js`](src/lib/config.js)). Shifts are three 8-hour shifts in plant time (07–15, 15–23, 23–07), daylight saving included.
+Jira admins set the plant's **time zone**, Jira project, Confluence space and lines under **Plant settings** at the bottom of the board (defaults in [`src/lib/config.js`](src/lib/config.js)). Shifts are three 8-hour shifts (default 07–15, 15–23, 23–07) or two 12-hour shifts, starting at any hour, in plant time with daylight saving included.
 
 ## Project layout
 

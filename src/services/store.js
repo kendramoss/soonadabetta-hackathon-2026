@@ -1,14 +1,17 @@
 import { kvs } from '@forge/kvs';
+import { CONFIG } from '../lib/config.js';
 
-const briefKey = (shiftKey) => `brief:${shiftKey}`;
-const ackKey = (shiftKey) => `ack:${shiftKey}`;
-const LATEST = 'brief:latest';
+// Keys carry the project, so changing the plant's project in settings never serves the old one's
+// handovers, notes or turn records.
+const briefKey = (shiftKey) => `brief:${CONFIG.projectKey}:${shiftKey}`;
+const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
+const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 export async function saveBrief(brief) {
   await kvs.set(briefKey(brief.shift.key), brief);
-  const latest = await kvs.get(LATEST);
+  const latest = await kvs.get(latestKey());
   // Only move "latest" forward, so regenerating an old shift doesn't hide the newest one.
-  if (!latest || latest < brief.shift.key) await kvs.set(LATEST, brief.shift.key);
+  if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
 }
 
 export async function getBrief(shiftKey) {
@@ -19,7 +22,7 @@ export async function getBrief(shiftKey) {
 }
 
 // Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
-const notesKey = (shiftKey) => `notes:${shiftKey}`;
+const notesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
 const MAX_NOTES = 20;
 
 export async function getNotes(shiftKey) {
@@ -42,7 +45,7 @@ export async function clearAcknowledgement(shiftKey) {
 }
 
 export async function getLatestBrief() {
-  const key = await kvs.get(LATEST);
+  const key = await kvs.get(latestKey());
   return key ? getBrief(key) : null;
 }
 
