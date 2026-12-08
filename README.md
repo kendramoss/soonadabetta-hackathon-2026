@@ -46,12 +46,12 @@ Shifts, lines, time zone and the project key are set in [`src/lib/config.js`](sr
 ```
 manifest.yml               Forge modules: global page, scheduled trigger, Rovo agent, actions, rovo:mcp
 src/index.js               Forge entry points
-src/lib/                   Pure logic (shifts, brief ranking) — unit tested, no Forge imports
-src/services/              Jira search, KVS storage, Confluence publishing, handover orchestration
-src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge)
+src/lib/                   Pure logic (shifts, brief ranking, the demo story) — unit tested, no Forge imports
+src/services/              Jira search, KVS storage, Confluence publishing, handover orchestration, demo setup
+src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge, demoSetup)
 src/actions/               Rovo actions / MCP tools (shift brief, carry-overs, line history)
 src/frontend/index.jsx     Shift Board UI (UI Kit)
-scripts/seed.mjs           Demo data: a night shift with an overheating moulder, a safety leak and more
+scripts/seed.mjs           Demo data from the command line (same story as Set up demo data)
 tests/                     node:test unit tests
 ```
 
@@ -64,16 +64,16 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**, and Jira admin 
 3. Click **Set up demo data**. If Atlassian asks to **Allow access**, allow it, then click the button again. In about a minute the app creates:
    - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: one night shift's story plus the plant's history
    - a Confluence space `PLANT` with two labelled known-fix pages
-4. The board then shows the night shift's handover. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
+4. The board then shows the handover for the shift that just ended: the demo story is always placed on that shift. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
    - *Brief me on the last shift*
    - *Has Moulder-07 overheated before?*
    - *What's been open longest?*
 
-Clicking **Set up demo data** again deletes the demo issues it made earlier and recreates the story around the shift that just ended.
+The button appears only while the `PLANT` project is missing or empty.
 
 ## Setup
 
-You need Node.js 22+, an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**. The app works on the Jira project with the key `PLANT`; **Set up demo data** on the board creates it if it's missing.
+You need Node.js 24.22+ (for Forge CLI 16) and an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**. The app works on the Jira project with the key `PLANT`; **Set up demo data** on the board creates it if it's missing.
 
 ```bash
 npm install -g @forge/cli
@@ -82,11 +82,14 @@ npm install
 forge register                   # writes your app ID into manifest.yml
 forge deploy
 forge install --site <your-site>.atlassian.net --product jira
+forge install --site <your-site>.atlassian.net --product confluence   # for handover pages and plant memory
 ```
 
 Open **Apps → Vicis Works · Shift Board** in Jira. To talk to the agent, open Rovo chat and pick **Vicis**.
 
 ### Demo data
+
+The easiest way is **Set up demo data** on the board (see *Try it* above). From the command line, with the `PLANT` project already in place:
 
 ```bash
 cp .env.example .env             # fill in site URL, email and API token
@@ -102,15 +105,15 @@ If you set `CONFLUENCE_SPACE_KEY`, the seed also creates two "plant memory" page
 
 Handover pages and plant-memory search are on by default (`publishToConfluence` and `confluenceSpaceKey` in `src/lib/config.js`; the Confluence scopes are in `manifest.yml`).
 
-1. Create a Confluence space with the key in `confluenceSpaceKey` (default `PLANT`).
-2. Run `forge deploy` and accept the new scopes with `forge install --upgrade`.
+1. Have a Confluence space with the key in `confluenceSpaceKey` (default `PLANT`). **Set up demo data** creates it.
+2. Install the app in Confluence too (`forge install --product confluence`), and accept new scopes after a deploy with `forge install --upgrade`.
 
 Each handover becomes a page titled `Handover: <shift>`. Rebuilding a shift updates its page rather than creating a duplicate. If the space is missing, the board just shows no Confluence link.
 
 ## Development
 
 ```bash
-npm test                         # unit tests: shift maths, brief ranking, Confluence, dates
+npm test                         # unit tests: shift maths, brief ranking, Confluence, dates, demo story
 forge lint                       # manifest and code checks
 forge tunnel                     # live-reload against your dev site
 forge logs                       # scheduler and action logs

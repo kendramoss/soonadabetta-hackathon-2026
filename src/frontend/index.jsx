@@ -399,7 +399,7 @@ function App() {
         />
       ) : null}
 
-      <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />
+      {isEmpty ? null : <Acknowledge brief={brief} onAck={acknowledge} busy={busy} />}
 
       <Stack space="space.100">
         <Heading size="medium">Lines</Heading>
