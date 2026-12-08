@@ -6,15 +6,19 @@
 
 Vicis Works is an Atlassian Forge app for **Codegeist 2026**, built for the *Apps for Specialized Industries* category by Team Soona.
 
-At 7 AM the night supervisor is tired and in a hurry. The machine that nearly failed at 3 AM gets mentioned on a scribbled note, or not at all. Vicis Works turns each shift's Jira activity into a handover the next shift can't miss:
+At 7 AM the night supervisor is tired and in a hurry. The machine that nearly failed at 3 AM gets mentioned on a scribbled note, or not at all. Vicis Works turns each shift's Jira activity into a handover the next shift can't miss.
 
-- **Shift Board.** Red/amber/green status for every production line, the **3 things you must know**, everything **carried over** (and for how many shifts), and what got **resolved**.
-- **Take the turn.** The incoming supervisor signs that they've read the handover, so there's a record of who took over and when.
-- **Automatic handover.** An hourly scheduled job builds the brief as soon as a shift ends. It can also publish it to Confluence as a searchable history.
-- **Vicis, the Rovo agent.** Ask follow-ups such as *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and who fixed them, with links.
-- **MCP tools.** The same actions are exposed through `rovo:mcp`, so other AI agents can ask *"What happened on night shift?"* An open-source skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to use them.
-- **Set up demo data.** One click on a fresh site creates a demo plant (Jira project, 12 issues, Confluence pages), so anyone can try it in a minute.
+**Who it's for:** production and maintenance supervisors in plants that already track breakdowns, safety issues and quality holds in Jira (common where maintenance and engineering teams share Jira with IT, or where a CMMS is too heavy for a small plant). Vicis Works adds the shift layer Jira doesn't have.
 
+- **Shift Board.** Each production line as *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag), the **3 things you must know**, everything **carried over** and for how many shifts, and what was **fixed**.
+- **Plant memory on the board.** When a machine on the board has had the same problem before, the board shows when, and how it was fixed, without anyone asking.
+- **Both sides of the handover.** The outgoing supervisor leaves notes for the next shift (optionally posted on the issue). The incoming supervisor **takes the turn**, so there's a record of who took over and when.
+- **Automatic handover.** An hourly scheduled job builds the handover as soon as a shift ends and publishes it to Confluence as a searchable history.
+- **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn, and *"Tell the next shift…"* leaves a note.
+- **MCP tools.** The same five actions (three read, two write) are exposed through `rovo:mcp`. An open-source skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to use them.
+- **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages), so anyone can try it in a minute.
+
+**How it differs from shift-log tools** (electronic logbooks such as Shiftconnector or j5, and CMMS apps such as MaintainX): those are separate systems that people must fill in at the end of a shift. Vicis Works builds the handover from work already logged in Jira, ranks it with plain, testable rules rather than AI (so the board always works and always gives the same answer), and offers the same handover to people, to Rovo and to any MCP agent.
 ## How it works
 
 ```
@@ -40,7 +44,7 @@ The Shift Board ranking is **deterministic**: safety first, then lines that are 
 | Machine | Label `machine-<name>`, e.g. `machine-moulder-07` |
 | Shift notes | Issue comments |
 
-Shifts, lines, time zone and the project key are set in [`src/lib/config.js`](src/lib/config.js). The defaults are three 8-hour shifts in MYT (07–15, 15–23, 23–07).
+Jira admins set the plant's **time zone**, project key and lines under **Plant settings** at the bottom of the board (defaults in [`src/lib/config.js`](src/lib/config.js)). Shifts are three 8-hour shifts in plant time (07–15, 15–23, 23–07), daylight saving included.
 
 ## Project layout
 
@@ -48,12 +52,12 @@ Shifts, lines, time zone and the project key are set in [`src/lib/config.js`](sr
 manifest.yml               Forge modules: global page, scheduled trigger, Rovo agent, actions, rovo:mcp
 src/index.js               Forge entry points
 src/lib/                   Pure logic (shifts, brief ranking, the demo story) — unit tested, no Forge imports
-src/services/              Jira search, KVS storage, Confluence publishing, handover orchestration, demo setup
-src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge, demoSetup)
-src/actions/               Rovo actions / MCP tools (shift brief, carry-overs, line history)
+src/services/              Jira search, storage, Confluence, handover, notes and turn, permissions, settings, demo setup
+src/resolvers/             Shift Board backend (getBoard, regenerate, acknowledge, leaveNote, saveSettings, demoSetup)
+src/actions/               Rovo actions / MCP tools (shift brief, carry-overs, line history; notes and turn in src/index.js)
 src/frontend/index.jsx     Shift Board UI (UI Kit)
 scripts/seed.mjs           Demo data from the command line (same story as Set up demo data)
-tests/                     node:test unit tests
+tests/                     node:test: pure logic, plus services and actions with Forge mocked
 ```
 
 ## Try it (judges)
@@ -62,15 +66,22 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**.
 
 1. Install Vicis Works from the installation link on the Devpost page, in Jira and in Confluence.
 2. In Jira, open **Apps → Vicis Works · Shift Board**.
-3. Click **Set up demo data**. The app does the work itself, so there is no access screen to approve. In about a minute it creates:
-   - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: one night shift's story plus the plant's history
+3. Click **Set up demo data** (Jira admins only). The app does the work itself, so there is no access screen to approve. In about a minute it creates:
+   - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: the story of the shift that just ended in your time zone, plus the plant's history
    - a Confluence space `PLANT` with two labelled known-fix pages
 4. The board then shows the handover for the shift that just ended: the demo story is always placed on that shift. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
    - *Brief me on the last shift*
    - *Has Moulder-07 overheated before?*
    - *What's been open longest?*
+   - *I'm taking over* (Vicis takes the turn for you; Rovo asks you to confirm first)
+   - *Tell the next shift the PP top-up is due at 16:00*
+5. Scroll down: leave a note for the next shift, and under **Plant settings** change the time zone or **Reset demo story** to place the story on the shift that just ended again.
 
-The button appears only while the `PLANT` project is missing or empty.
+If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
+
+### Permissions
+
+Vicis Works reads and writes as the app, so it checks each person's own Jira permissions: only people who can browse the plant project see it on the board or through Vicis, and only Jira admins can set up or reset the demo and change Plant settings. Notes and comments it writes are signed with the person's name.
 
 ## Setup
 

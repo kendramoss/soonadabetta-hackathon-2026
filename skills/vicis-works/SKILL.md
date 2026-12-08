@@ -1,11 +1,11 @@
 ---
 name: vicis-works
-description: Brief a factory supervisor on the last shift, list what is still open, and look up whether a line or machine has failed before, using the Vicis Works MCP tools (get-shift-brief, get-carry-overs, get-line-history). Use for shift handover, "what happened on night shift", "what's still open", "has Moulder-07 overheated before" and "who fixed it" questions.
+description: Run a factory shift handover with the Vicis Works MCP tools. Brief a supervisor on the last shift, list what is still open, check whether a machine has failed before and how it was fixed, leave a note for the next shift, and record that the incoming supervisor has taken over. Tools are get-shift-brief, get-carry-overs, get-line-history, leave-handover-note and take-the-turn. Use for "what happened on night shift", "what's still open", "has Moulder-07 overheated before", "tell the next shift…" and "I'm taking over".
 ---
 
 # Vicis Works: shift handover skill
 
-Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes three MCP tools through `rovo:mcp`. This skill tells any agent how to use them well.
+Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes five MCP tools through `rovo:mcp`: three that read and two that write. This skill tells any agent how to use them well.
 
 ## Tools
 
@@ -14,8 +14,10 @@ Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` 
 | `get-shift-brief` | "What happened?", "Brief me", "Any safety issues?", vague questions | `shift`: `latest` (default, the shift that just ended), `current` (in progress), or a key like `2026-12-07-C` |
 | `get-carry-overs` | "What's still open?", "What's overdue?", "What's been open longest?" | `line` (optional): `Line 3`, `L3` or `3` |
 | `get-line-history` | "Has this happened before?", "Who fixed it?" | `line` and/or `machine` (`moulder-07`, `Moulder 7`, or a family such as `conveyor`), `days` (default 120) |
+| `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…" | `note` (the user's words, under 500 characters), `issueKey` (optional) |
+| `take-the-turn` (writes) | "I'm taking over", "Take the turn" | none: it records the person asking |
 
-Shift keys are `YYYY-MM-DD-A|B|C`: A is morning (07–15), B afternoon (15–23), C night (23–07, dated by the day it starts).
+Shift keys are `YYYY-MM-DD-A|B|C`: A is morning (07–15), B afternoon (15–23), C night (23–07, dated by the day it starts). Times are in the plant's own time zone.
 
 ## How to answer
 
@@ -23,10 +25,12 @@ Shift keys are `YYYY-MM-DD-A|B|C`: A is morning (07–15), B afternoon (15–23)
 2. **Cite issue keys** (`PLANT-12`) for every item, so the supervisor can open it.
 3. **Use the tools' dates.** `happened`, `openedAt` and `resolvedAt` are the real event times. Jira's created dates are not, so don't use or mention them.
 4. **Check deadlines against `now`.** `get-shift-brief` and `get-carry-overs` return the plant's local time. If a note says "check by 09:00" and `now` is later, say it is overdue.
-5. **Shift in progress:** if `inProgress` is true, first say what was raised this shift (`newThisShift`, or "nothing new yet"), then what is still open from earlier shifts.
-6. **Link the plant's memory.** When `get-line-history` returns `relatedPages`, link them by title: they hold known fixes and SOPs.
-7. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, say so and list the real ones. Never invent keys, people or fixes.
-8. **Be short.** Supervisors read this on the floor: one line per item, plain words.
+5. **Read out the outgoing supervisor's notes.** `get-shift-brief` returns `handoverNotes`; mention them right after the top three items.
+6. **Use the plant's memory.** An item with `happenedBefore` has failed the same way before: say when and how it was fixed. When `get-line-history` returns `relatedPages`, link them by title.
+7. **Shift in progress:** if `inProgress` is true, first say what was raised this shift (`newThisShift`, or "nothing new yet"), then what is still open from earlier shifts.
+8. **Write only when asked.** Call `leave-handover-note` or `take-the-turn` only when the user asks for it, with the user's own words. Afterwards say exactly what was recorded.
+9. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, or an `error`, say so plainly. Never invent keys, people or fixes.
+10. **Be short.** Supervisors read this on the floor: one line per item, plain words.
 
 ## Example
 
@@ -34,11 +38,15 @@ Shift keys are `YYYY-MM-DD-A|B|C`: A is morning (07–15), B afternoon (15–23)
 >
 > *Call `get-shift-brief` with `shift: "latest"`.*
 >
-> **Agent:** Night shift, 23:00–07:00. Line 1 is stopped, Line 3 is on watch.
+> **Agent:** Night shift, 23:00–07:00. Line 1 and Line 3 are on watch.
 > 1. **Safety:** hydraulic oil leak on the walkway beside Conveyor-2 (PLANT-…). Slip hazard; area coned off.
 > 2. **Quality hold:** short shots on batch 4471 (PLANT-…). 1,200 pieces quarantined; don't release until QA re-inspects.
-> 3. **Breakdown:** Moulder-07 overheating, barrel zone 3 alarm (PLANT-…). The TC-3 check was due by 09:00 and is now overdue.
+> 3. **Breakdown:** Moulder-07 overheating, barrel zone 3 alarm (PLANT-…). The TC-3 check was due by 09:00 and is now overdue. This happened before (PLANT-…): a failing TC-3 thermocouple and a blocked cooling filter.
 >
 > *(Issue keys come from the tool results; never write them from memory.)*
 >
-> Ask: "Has Moulder-07 overheated before?" or "What's been open longest?"
+> **User:** I'm taking over. Tell the next shift the PP top-up is due at 16:00, on the dryer issue.
+>
+> *Call `take-the-turn`, then `leave-handover-note` with that note and the dryer issue's key from the brief.*
+>
+> **Agent:** Done: you've taken the turn for the night shift's handover, and the note is saved for the next shift and posted on PLANT-….
