@@ -445,12 +445,14 @@ function HelpContent() {
 }
 
 /** Page title and help, at the top of the centred column on every screen of the board. */
-function PageHeader() {
+function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
   return (
     <Inline spread="space-between" alignBlock="center">
       <Heading size="large">Vicis Works · Shift Board</Heading>
-      <Popup
+      <Inline space="space.100" alignBlock="center">
+        {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
+        <Popup
         isOpen={open}
         onClose={() => setOpen(false)}
         placement="bottom-end"
@@ -462,6 +464,7 @@ function PageHeader() {
           </Button>
         )}
       />
+      </Inline>
     </Inline>
   );
 }
@@ -682,7 +685,7 @@ function LineBoard({ lines, items }) {
   );
 }
 
-function App() {
+function App({ onAskVicis }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
@@ -756,6 +759,23 @@ function App() {
   };
 
   const load = () => run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+
+  const shiftName = data?.brief?.shift?.name;
+  useEffect(() => {
+    if (!rovoReady || !shiftName) {
+      onAskVicis(null);
+      return;
+    }
+    const ask = async () => {
+      try {
+        await rovo.open({ ...VICIS, prompt: `Brief me on the ${shiftName.toLowerCase()} shift that just ended.` });
+      } catch (err) {
+        console.error('Vicis Works: opening Rovo failed', err);
+        setError({ message: "Couldn't open Rovo. Use Ask Rovo in the top bar and pick Vicis.", retry: null });
+      }
+    };
+    onAskVicis(() => ask);
+  }, [rovoReady, shiftName]);
 
   useEffect(() => {
     load();
@@ -871,14 +891,6 @@ function App() {
     if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
   };
 
-  const askVicis = async () => {
-    try {
-      await rovo.open({ ...VICIS, prompt: `Brief me on the ${brief.shift.name.toLowerCase()} shift that just ended.` });
-    } catch (err) {
-      console.error('Vicis Works: opening Rovo failed', err);
-      setError({ message: "Couldn't open Rovo. Use Ask Rovo in the top bar and pick Vicis.", retry: null });
-    }
-  };
 
   const { counts } = brief;
   const mustKnow = brief.mustKnow ?? [];
@@ -961,6 +973,32 @@ function App() {
               ))}
             </Section>
           ) : null}
+          <Stack space="space.100">
+            <Text size="small" color="color.text.subtle">
+              {`Updated ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). Now on: ${clock.current.label}.`}
+            </Text>
+            <Inline space="space.100" alignBlock="center" shouldWrap>
+              {brief.confluenceUrl ? (
+                <LinkButton href={brief.confluenceUrl} target="_blank">
+                  Open in Confluence
+                </LinkButton>
+              ) : null}
+              <LoadingButton appearance="subtle" onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+                Rebuild handover
+              </LoadingButton>
+            </Inline>
+            {rovoReady === false || !brief.confluenceUrl ? (
+              <Text size="small" color="color.text.subtle">
+                {[
+                  rovoReady === false && 'Ask Vicis needs Rovo, which is not turned on for this site.',
+                  !brief.confluenceUrl &&
+                    'No Confluence page for this handover yet: pages are written when a shift ends or on Rebuild handover. If none ever appear, install Vicis Works in Confluence too.',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              </Text>
+            ) : null}
+          </Stack>
         </Stack>
       ),
     },
@@ -1001,52 +1039,14 @@ function App() {
 
   return (
     <Stack space="space.300">
-      <Stack space="space.100">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
         <Text>
           Handed over from the <Strong>{brief.shift.label}</Strong>
         </Text>
-        <Text size="small" color="color.text.subtle">
-          Now on: {clock.current.label} · updated {formatTime(brief.generatedAt, tz)} · plant time ({clock.zone})
-        </Text>
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          {counts.safety ? <Lozenge appearance="removed">{plural(counts.safety, 'safety issue')}</Lozenge> : null}
-          <Text>
-            {[
-              `${counts.open} still open`,
-              `${counts.resolved} closed`,
-              brief.gaps?.length ? `${brief.gaps.length} with no update` : null,
-              taken ? `turn taken by ${brief.acknowledgement.displayName}` : 'turn not taken yet',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
-        </Inline>
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
-          {brief.confluenceUrl ? (
-            <LinkButton href={brief.confluenceUrl} target="_blank">
-              Open in Confluence
-            </LinkButton>
-          ) : null}
-          <LoadingButton appearance="subtle" onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-            Rebuild handover
-          </LoadingButton>
-        </Inline>
-      </Stack>
+        {counts.safety ? <Lozenge appearance="removed">{plural(counts.safety, 'safety issue')}</Lozenge> : null}
+      </Inline>
 
       {problem}
-
-      {rovoReady === false || !brief.confluenceUrl ? (
-        <Text size="small" color="color.text.subtle">
-          {[
-            rovoReady === false && 'Ask Vicis needs Rovo, which is not turned on for this site.',
-            !brief.confluenceUrl &&
-              'No Confluence page for this handover yet: pages are written when a shift ends or on Rebuild handover. If none ever appear, install Vicis Works in Confluence too.',
-          ]
-            .filter(Boolean)
-            .join(' ')}
-        </Text>
-      ) : null}
 
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
@@ -1066,14 +1066,22 @@ function App() {
   );
 }
 
+/** The page frame: the header on every screen, with Ask Vicis once there is a handover to ask about. */
+function Root() {
+  const [askVicis, setAskVicis] = useState(null);
+  return (
+    <Stack space="space.300">
+      <PageHeader onAskVicis={askVicis} />
+      <App onAskVicis={setAskVicis} />
+    </Stack>
+  );
+}
+
 ForgeReconciler.render(
   <React.StrictMode>
     <Inline alignInline="center">
       <Box xcss={page}>
-        <Stack space="space.300">
-          <PageHeader />
-          <App />
-        </Stack>
+        <Root />
       </Box>
     </Inline>
   </React.StrictMode>,
