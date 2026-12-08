@@ -1,0 +1,145 @@
+// Service and action tests with Forge mocked: storage in memory, Jira as a small fake.
+// Run with --experimental-test-module-mocks (see package.json).
+import { test, mock, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+// ── In-memory Forge storage ──
+const store = new Map();
+mock.module('@forge/kvs', {
+  namedExports: {
+    kvs: {
+      get: async (k) => (store.has(k) ? structuredClone(store.get(k)) : undefined),
+      set: async (k, v) => void store.set(k, structuredClone(v)),
+      delete: async (k) => void store.delete(k),
+    },
+  },
+});
+
+// ── Fake Jira: each test sets `jira` to answer requests ──
+let jira = () => ({ status: 404, body: {} });
+const calls = [];
+const respond = ({ status = 200, body = {} }) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+const requester = () => ({
+  requestJira: async (path, opts = {}) => {
+    const call = { path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null };
+    calls.push(call);
+    return respond(jira(call));
+  },
+  requestConfluence: async () => respond({ status: 404 }),
+});
+const api = { asApp: requester, asUser: requester };
+mock.module('@forge/api', {
+  defaultExport: api,
+  namedExports: { route: (strings, ...vals) => strings.reduce((s, str, i) => s + str + (i < vals.length ? encodeURIComponent(vals[i]) : ''), '') },
+});
+mock.module('@forge/resolver', {
+  defaultExport: class {
+    define() {}
+    getDefinitions() {
+      return {};
+    }
+  },
+});
+
+const { leaveNote, takeTurn } = await import('../src/services/turn.js');
+const { checkAccess } = await import('../src/services/permissions.js');
+const { saveSettings, loadSettings } = await import('../src/services/settings.js');
+const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
+const { CONFIG } = await import('../src/lib/config.js');
+const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
+
+const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
+
+/** A Jira that knows one user, the PLANT project, and who may see it. */
+const plantJira = ({ admin = true, browse = true, permissionsStatus = 200 } = {}) => (call) => {
+  if (call.path.startsWith('/rest/api/3/user?')) return { body: { displayName: 'Siti Rahman' } };
+  if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT' } };
+  if (call.path === '/rest/api/3/permissions/check') {
+    if (permissionsStatus !== 200) return { status: permissionsStatus, body: { error: 'nope' } };
+    return {
+      body: {
+        globalPermissions: admin ? ['ADMINISTER'] : [],
+        projectPermissions: [{ permission: 'BROWSE_PROJECTS', projects: browse ? [10001] : [] }],
+      },
+    };
+  }
+  if (/\/rest\/api\/3\/issue\/PLANT-\d+\/comment$/.test(call.path)) return { status: 201, body: { id: '1' } };
+  if (call.path === '/rest/api/3/search/jql') return { body: { issues: [] } };
+  if (call.path === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://plant.example' } };
+  return { status: 404, body: {} };
+};
+
+beforeEach(async () => {
+  store.clear();
+  calls.length = 0;
+  jira = plantJira();
+  await loadSettings();
+});
+
+test('leaveNote: signed comment on the issue, and stored for the next shift', async () => {
+  const result = await leaveNote('acc-1', { text: '  Chase stores for the PP top-up.  ', issueKey: 'plant-4', now: NOW });
+  const comment = calls.find((c) => c.method === 'POST' && c.path.endsWith('/comment'));
+  assert.equal(comment.path, '/rest/api/3/issue/PLANT-4/comment');
+  assert.equal(comment.body.body.content[0].content[0].text, 'Siti Rahman (handover note): Chase stores for the PP top-up.');
+  assert.equal(result.note.issueKey, 'PLANT-4');
+  assert.deepEqual(
+    store.get(`notes:${getShiftAt(NOW).key}`).map((n) => n.text),
+    ['Chase stores for the PP top-up.'],
+  );
+});
+
+test('leaveNote refuses empty notes, bad keys and other projects', async () => {
+  await assert.rejects(leaveNote('acc-1', { text: '   ', now: NOW }), /empty/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: '4', now: NOW }), /not an issue key/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: 'HR-9', now: NOW }), /only adds notes to PLANT/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(501), now: NOW }), /under 500/);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+});
+
+test('takeTurn: the first person keeps the turn', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  const first = await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
+  assert.equal(first.displayName, 'Siti Rahman');
+  assert.equal(first.alreadyTaken, false);
+  const second = await takeTurn('acc-2', { shiftKey: shift.key, now: NOW });
+  assert.equal(second.alreadyTaken, true);
+  assert.equal(second.accountId, 'acc-1');
+});
+
+test('checkAccess reads admin and browse from Jira, and fails open if Jira cannot answer', async () => {
+  assert.deepEqual(await checkAccess('acc-1'), { admin: true, browse: true, checked: true });
+  jira = plantJira({ admin: false, browse: false });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, checked: true });
+  jira = plantJira({ permissionsStatus: 500 });
+  assert.equal((await checkAccess('acc-1')).checked, false);
+  assert.deepEqual(await checkAccess(null), { admin: false, browse: false, checked: true });
+});
+
+test('Rovo actions refuse people who cannot browse the plant project', async () => {
+  jira = plantJira({ browse: false });
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-9' } });
+  assert.match(brief.error, /doesn't have access to the PLANT project/);
+  const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-9' } });
+  assert.match(note.error, /doesn't have access/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
+});
+
+test('settings: validated, saved per site, and applied to CONFIG', async () => {
+  await assert.rejects(saveSettings({ timeZone: 'Mars/Olympus' }), /not a time zone/);
+  await assert.rejects(saveSettings({ projectKey: 'x' }), /not a Jira project key/);
+  await assert.rejects(saveSettings({ lines: ' , ' }), /at least one/);
+  const saved = await saveSettings({ timeZone: 'Europe/Berlin', projectKey: 'mill', lines: 'Press 1, Press 2, Press 1' });
+  assert.equal(saved.projectKey, 'MILL');
+  assert.deepEqual(saved.lines, ['Press 1', 'Press 2']);
+  assert.equal(CONFIG.timeZone, 'Europe/Berlin');
+  store.clear();
+  await loadSettings(); // another site with nothing saved gets the defaults back
+  assert.equal(CONFIG.projectKey, 'PLANT');
+  assert.equal(CONFIG.timeZone, 'Asia/Kuala_Lumpur');
+});
