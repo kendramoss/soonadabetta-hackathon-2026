@@ -29,15 +29,14 @@ const CATEGORY_LABEL = {
   task: 'Task',
 };
 
-const CATEGORY_APPEARANCE = {
-  safety: 'removed',
-  'line-down': 'removed',
-  'quality-hold': 'moved',
-  breakdown: 'moved',
-  task: 'default',
-};
+// The only categories that get a coloured tag on the board.
+const URGENT = new Set(['safety', 'line-down']);
 
-const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'success' };
+// The board reads in one column: wider than this and the eye has to travel across the screen.
+const page = xcss({ maxWidth: '760px' });
+
+// A running line needs no colour; only stopped and watch lines should catch the eye.
+const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'default' };
 const LINE_WORD = { red: 'Stopped', amber: 'Watch', green: 'Running' };
 
 // Must match the rovo:agent module in manifest.yml.
@@ -60,7 +59,7 @@ const lineCard = xcss({
   borderColor: 'color.border',
   backgroundColor: 'elevation.surface.raised',
   minWidth: '200px',
-  maxWidth: '320px',
+  maxWidth: '240px',
 });
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
@@ -99,7 +98,6 @@ function friendly(action, err) {
   return "Something went wrong talking to Jira. Try again, and if it keeps happening, check the app's logs.";
 }
 
-const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 
 function ageText(issue) {
   if (issue.isNew ?? issue.shiftsOpen <= 1) return 'new this shift';
@@ -107,28 +105,26 @@ function ageText(issue) {
 }
 
 function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
+  // One coloured tag per row at most (safety and line-down only); everything else is plain grey text.
+  const urgent = URGENT.has(issue.category);
   const meta = [
+    !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'),
     issue.line,
     issue.machine,
     showAge && issue.shiftsOpen != null ? ageText(issue) : null,
     issue.assignee && `owner ${issue.assignee}`,
+    issue.quiet && quietText.toLowerCase(),
+    issue.done && 'fixed since handover',
   ];
   return (
     <Stack space="space.050">
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
-        <Lozenge appearance={CATEGORY_APPEARANCE[issue.category] ?? 'default'} isBold>
-          {CATEGORY_LABEL[issue.category] ?? 'Task'}
-        </Lozenge>
+        {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
         <Link href={issue.url} openNewTab>
           {issue.key}
         </Link>
         <Text>{issue.summary}</Text>
-        {issue.seenBefore ? (
-          <Lozenge appearance="new">{`Repeat: ${ordinal(issue.seenBefore.count + 1)} time in ${issue.seenBefore.days} days`}</Lozenge>
-        ) : null}
-        {issue.quiet ? <Lozenge appearance="moved">{quietText}</Lozenge> : null}
-        {issue.done ? <Lozenge appearance="success">Fixed since handover</Lozenge> : null}
       </Inline>
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
@@ -181,16 +177,10 @@ function Lines({ lines }) {
           <Stack space="space.050">
             <Inline space="space.100" alignBlock="center" spread="space-between">
               <Strong>{l.line}</Strong>
-              <Inline space="space.050">
-                {l.safety ? (
-                  <Lozenge appearance="removed" isBold>
-                    Safety
-                  </Lozenge>
-                ) : null}
-                <Lozenge appearance={LINE_APPEARANCE[l.status]} isBold>
-                  {LINE_WORD[l.status]}
-                </Lozenge>
-              </Inline>
+              {/* One tag per line: a safety issue outranks the running status. */}
+              <Lozenge appearance={l.safety ? 'removed' : LINE_APPEARANCE[l.status]}>
+                {l.safety ? 'Safety' : LINE_WORD[l.status]}
+              </Lozenge>
             </Inline>
             <Text size="small">{l.headline}</Text>
           </Stack>
@@ -351,6 +341,17 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
   const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
+  // Closed by default: the supervisor reading the handover never needs these fields.
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <Inline>
+        <Button appearance="subtle" onClick={() => setOpen(true)}>
+          Plant settings (Jira admins)
+        </Button>
+      </Inline>
+    );
+  }
   return (
     <Section title="Plant settings">
       <Text size="small" color="color.text.subtle">
@@ -724,20 +725,18 @@ function App() {
         <Text size="small" color="color.text.subtle">
           Now on: {clock.current.label} · updated {formatTime(brief.generatedAt, tz)} · plant time ({clock.zone})
         </Text>
-        <Inline space="space.100" shouldWrap>
-          {counts.safety ? (
-            <Lozenge appearance="removed" isBold>
-              {plural(counts.safety, 'safety issue')}
-            </Lozenge>
-          ) : null}
-          <Lozenge>{`${counts.open} still open`}</Lozenge>
-          <Lozenge appearance="success">{`${counts.resolved} closed on the ${brief.shift.name.toLowerCase()} shift`}</Lozenge>
-          {brief.gaps?.length ? <Lozenge appearance="moved">{`${brief.gaps.length} with no update`}</Lozenge> : null}
-          {brief.acknowledgement ? (
-            <Lozenge appearance="success">{`Turn taken by ${brief.acknowledgement.displayName}`}</Lozenge>
-          ) : (
-            <Lozenge appearance="moved">Turn not taken yet</Lozenge>
-          )}
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          {counts.safety ? <Lozenge appearance="removed">{plural(counts.safety, 'safety issue')}</Lozenge> : null}
+          <Text>
+            {[
+              `${counts.open} still open`,
+              `${counts.resolved} closed`,
+              brief.gaps?.length ? `${brief.gaps.length} with no update` : null,
+              brief.acknowledgement ? `turn taken by ${brief.acknowledgement.displayName}` : 'turn not taken yet',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </Text>
         </Inline>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           {rovoReady ? <Button onClick={askVicis}>Ask Vicis</Button> : null}
@@ -809,29 +808,20 @@ function App() {
       ) : null}
 
       {/* Carried over, without what Must know already shows (its rows say how long they've been open). */}
-      <Section title="Carried over" count={carried.length}>
-        {carried.length ? (
-          carried.map((i) => (
-            <Stack key={i.key} space="space.050">
-              <Inline>
-                <Lozenge appearance={i.shiftsOpen >= 3 ? 'removed' : 'moved'}>
-                  {`open ${plural(i.shiftsOpen, 'shift')}`}
-                </Lozenge>
-              </Inline>
-              <IssueRow issue={i} showAge={false} />
-            </Stack>
-          ))
-        ) : (
-          <Text>{view.carryOvers.length ? 'Nothing else carried over.' : 'Nothing carried over.'}</Text>
-        )}
-      </Section>
+      {/* Empty sections are left out: the header counts already say "0 closed". */}
+      {carried.length ? (
+        <Section title="Carried over" count={carried.length}>
+          {carried.map((i) => (
+            <IssueRow key={i.key} issue={i} />
+          ))}
+        </Section>
+      ) : null}
 
-      <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={view.resolvedThisShift.length}>
-        {view.resolvedThisShift.length ? (
-          view.resolvedThisShift.map((i) => (
+      {view.resolvedThisShift.length ? (
+        <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={view.resolvedThisShift.length}>
+          {view.resolvedThisShift.map((i) => (
             <Stack key={i.key} space="space.050">
               <Inline space="space.100" alignBlock="center" shouldWrap>
-                <Lozenge appearance="success">Done</Lozenge>
                 <Link href={i.url} openNewTab>
                   {i.key}
                 </Link>
@@ -843,11 +833,9 @@ function App() {
                 </Text>
               ) : null}
             </Stack>
-          ))
-        ) : (
-          <Text>Nothing was closed on that shift.</Text>
-        )}
-      </Section>
+          ))}
+        </Section>
+      ) : null}
 
       <Acknowledge brief={brief} me={data.me} onAck={acknowledge} onGiveBack={giveBack} busy={busy} timeZone={tz} />
 
@@ -877,6 +865,8 @@ function App() {
 
 ForgeReconciler.render(
   <React.StrictMode>
-    <App />
+    <Box xcss={page}>
+      <App />
+    </Box>
   </React.StrictMode>,
 );
