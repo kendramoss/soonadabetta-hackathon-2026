@@ -457,6 +457,7 @@ function HelpContent() {
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
           <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+          <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
           <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
@@ -1196,11 +1197,9 @@ function App({ onAskVicis }) {
         <Stack space="space.300">
           <Inline spread="space-between" alignBlock="start" space="space.200">
             <Stack space="space.050">
-              <Text>
-                Each column is one production line on the floor. Cards are the items open on that line, most urgent first.
-              </Text>
+              <Text>One column per production line, most urgent first.</Text>
               <Text size="small" color="color.text.subtle">
-                {`${live ? `Live: open right now, as of ${formatTime(new Date().toISOString(), tz)}.` : 'As handed over. Loading what is open right now…'} Cards don't move between columns: an item leaves its line when its Jira issue is closed. Open a card's key to update it.`}
+                {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
               </Text>
             </Stack>
             <Button appearance="primary" onClick={() => openAdd(null)}>
