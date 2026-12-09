@@ -163,4 +163,4 @@ if (SPACE) {
   await confluencePages();
 }
 
-console.log('\nDone. Open Apps → Vicis Works · Shift Board and click "Rebuild handover".');
+console.log('\nDone. Open Apps → Vicis Works · Shift Board and open Settings and click "Check Jira again".');

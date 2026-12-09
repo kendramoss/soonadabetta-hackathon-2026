@@ -59,19 +59,19 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 ## What it does
 
 - **Shift Board**, in four tabs, one per job:
-  - **Start of shift:** the **3 things you must know**, plus any other open safety or line-down item, as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once every item is ticked. A turn taken by mistake can be given back by the person who took it.
-  - **Board:** every open item as a card, in a column for its production line. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag), with what was **fixed** on the shift below.
+  - **Start of shift:** the **3 things you must know**, plus any other open safety or line-down item, as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once every item is ticked. What the last shift **fixed** is listed just before **Take the turn**. A turn taken by mistake can be given back by the person who took it.
+  - **Lines:** one column per production line, with the machines on it and every item open there right now. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Add item** raises a new item, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) whose questions must be answered, so every issue reads the same way.
   - **End of shift:** this shift so far, and the outgoing supervisor's notes for the next shift.
-  - **Settings:** Plant settings, for Jira admins only.
+  - **Settings:** **Check Jira again**, the saved copies of past handovers in Confluence, and Plant settings (Jira admins only).
 - **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
-- **Automatic handover.** An hourly job builds the handover within the hour after a shift ends and publishes it to Confluence; opening the board builds it at once. Board and agent refreshes never change the page. Only a Jira admin's **Rebuild handover** rewrites it, and Confluence keeps the earlier version in its page history.
+- **Automatic handover.** An hourly job builds the handover within the hour after a shift ends and publishes it to Confluence; opening the board builds it at once. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **MCP tools.** The same five actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
 ## Designed for the floor
 
-- **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Board tab.
+- **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Lines tab.
 - **A gate, not a reminder.** Take the turn stays locked until each Must know item is ticked. The same rule applies when the turn is taken through Rovo or MCP.
 - **Colour only where it means something.** Red and amber are for safety and line status; everything else is plain text, so a stopped line stands out.
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
@@ -169,7 +169,7 @@ You need a Jira and Confluence Cloud site with **Rovo enabled**.
    - *What's been open longest?*
    - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
    - *Tell the next shift the PP top-up is due at 16:00*
-5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Open **Board** to see every open item by line, and **End of shift** to leave a note. On **Settings** (Jira admins only), change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Open **Lines** to see every open item by line, and **End of shift** to leave a note. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
 6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
@@ -244,7 +244,7 @@ cp .env.example .env             # fill in site URL, email and API token
 npm run seed -- --clean          # wipe earlier seed issues, then create the demo story around the shift that just ended
 ```
 
-Then click **Rebuild handover** on the Shift Board. Seed issues carry their real-world timestamps in an issue property (`vicis`), because Jira won't let you back-date `created`. With `CONFLUENCE_SPACE_KEY` set, the seed also creates the two known-fix pages, labelled like the Jira issues (`machine-moulder-07`, `line-3`), so `get-line-history` returns them as `relatedPages`.
+Then open **Settings** on the Shift Board and click **Check Jira again**. Seed issues carry their real-world timestamps in an issue property (`vicis`), because Jira won't let you back-date `created`. With `CONFLUENCE_SPACE_KEY` set, the seed also creates the two known-fix pages, labelled like the Jira issues (`machine-moulder-07`, `line-3`), so `get-line-history` returns them as `relatedPages`.
 
 ### Confluence
 

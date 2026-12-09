@@ -447,6 +447,7 @@ function HelpContent() {
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
+          <Text>Settings: check Jira again, and find the saved copies of past handovers.</Text>
         </Stack>
       </Stack>
     </Box>
@@ -1059,7 +1060,7 @@ function App({ onAskVicis }) {
   const loadCurrent = () => run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
   const giveBack = () =>
     run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
-  const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
+  const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
   const saveNote = async (note) => {
     const result = await run('leaveNote', note, 'saving the note');
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes }));
@@ -1207,32 +1208,6 @@ function App({ onAskVicis }) {
             </SectionMessage>
           ) : null}
           <LineBoard lines={lineStatus} items={lineItems} machines={machines} onAdd={(line) => openAdd(line)} />
-          <Stack space="space.100">
-            <Text size="small" color="color.text.subtle">
-              {`Updated ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). Now on: ${clock.current.label}.`}
-            </Text>
-            <Inline space="space.100" alignBlock="center" shouldWrap>
-              {brief.confluenceUrl ? (
-                <LinkButton href={brief.confluenceUrl} target="_blank">
-                  Open in Confluence
-                </LinkButton>
-              ) : null}
-              <LoadingButton appearance="subtle" onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-                Rebuild handover
-              </LoadingButton>
-            </Inline>
-            {rovoReady === false || !brief.confluenceUrl ? (
-              <Text size="small" color="color.text.subtle">
-                {[
-                  rovoReady === false && 'Ask Vicis needs Rovo, which is not turned on for this site.',
-                  !brief.confluenceUrl &&
-                    'No Confluence page for this handover yet: pages are written when a shift ends or on Rebuild handover. If none ever appear, install Vicis Works in Confluence too.',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              </Text>
-            ) : null}
-          </Stack>
         </Stack>
       ),
     },
@@ -1250,25 +1225,71 @@ function App({ onAskVicis }) {
         />
       ),
     },
-    ...(isAdmin && data.settings
-      ? [
-          {
-            id: 'settings',
-            label: 'Settings',
-            panel: (
-              <PlantSettings
-                settings={data.settings}
-                clock={clock}
-                seedCount={data.setup?.seedCount ?? 0}
-                onSave={saveSettings}
-                onReset={setupDemo}
-                busy={busy}
-                progress={progress}
-              />
-            ),
-          },
-        ]
-      : []),
+    {
+      // Everything that isn't part of handing over: keeping the board up to date, the saved copies,
+      // and (for Jira admins) the plant's own settings. One place, so the other tabs stay about the shift.
+      id: 'settings',
+      label: 'Settings',
+      panel: (
+        <Stack space="space.300">
+          <Section title="Keep the board up to date">
+            <Text>
+              {`The board last checked Jira at ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). It checks again by itself every 15 minutes. Now on: ${clock.current.label}.`}
+            </Text>
+            <Text size="small" color="color.text.subtle">
+              Just changed an issue in Jira and want to see it on the board now? Check Jira again.
+            </Text>
+            <Inline>
+              <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+                Check Jira again
+              </LoadingButton>
+            </Inline>
+          </Section>
+          <Section title="Saved copies of past handovers">
+            <Text>
+              When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
+              at any shift or show what was handed over in an audit. If a Jira admin checks Jira again later, the page is
+              updated and Confluence keeps the earlier version in its page history.
+            </Text>
+            {brief.confluenceUrl ? (
+              <Inline>
+                <LinkButton href={brief.confluenceUrl} target="_blank">
+                  {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
+                </LinkButton>
+              </Inline>
+            ) : (
+              <Text size="small" color="color.text.subtle">
+                No saved copy for this shift yet: it is saved when the shift ends. If none ever appear, ask a Jira admin to
+                install Vicis Works in Confluence too.
+              </Text>
+            )}
+          </Section>
+          {rovoReady === false ? (
+            <Section title="Ask Vicis">
+              <Text>
+                Ask Vicis needs Rovo, Atlassian's AI assistant, which is not turned on for this site. Ask a site admin to turn
+                it on. Everything else on the board works without it.
+              </Text>
+            </Section>
+          ) : null}
+          {isAdmin && data.settings ? (
+            <PlantSettings
+              settings={data.settings}
+              clock={clock}
+              seedCount={data.setup?.seedCount ?? 0}
+              onSave={saveSettings}
+              onReset={setupDemo}
+              busy={busy}
+              progress={progress}
+            />
+          ) : (
+            <Text size="small" color="color.text.subtle">
+              The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
+            </Text>
+          )}
+        </Stack>
+      ),
+    },
   ];
 
   return (

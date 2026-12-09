@@ -101,7 +101,7 @@ const pageUrl = (page, base) => {
 
 /**
  * Publish the brief as a Confluence page, updating it if this shift already has one
- * (so "Rebuild handover" never hits Confluence's duplicate-title rule).
+ * (so "Check Jira again" never hits Confluence's duplicate-title rule).
  * Never throws: Confluence is a nice-to-have.
  */
 export async function publishHandoverPage(brief) {
