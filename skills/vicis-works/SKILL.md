@@ -1,11 +1,11 @@
 ---
 name: vicis-works
-description: Run a factory shift handover with the Vicis Works MCP tools. Brief a supervisor on the last shift, list what is still open, check whether a machine has failed before and how it was fixed, leave a note for the next shift, and record that the incoming supervisor has taken over. Tools are get-shift-brief, get-carry-overs, get-line-history, leave-handover-note and take-the-turn. Use for "what happened on night shift", "what's still open", "has Moulder-07 overheated before", "tell the next shift…" and "I'm taking over".
+description: Run a factory shift handover with the Vicis Works MCP tools. Brief a supervisor on the last shift, list what is still open, check whether a machine has failed before and how it was fixed, leave a note for the next shift, write up rough notes as a clear report, and record that the incoming supervisor has taken over. Tools are get-shift-brief, get-carry-overs, get-line-history, leave-handover-note, write-up-report and take-the-turn. Use for "what happened on night shift", "what's still open", "has Moulder-07 overheated before", "tell the next shift…", "write up my notes" and "I'm taking over".
 ---
 
 # Vicis Works: shift handover skill
 
-Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes five MCP tools through `rovo:mcp`: three that read and two that write. This skill tells any agent how to use them well.
+Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes six MCP tools through `rovo:mcp`: three that read and three that write. This skill tells any agent how to use them well.
 
 ## Tools
 
@@ -15,6 +15,7 @@ Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` 
 | `get-carry-overs` | "What's still open?", "What's overdue?", "What's been open longest?" | `line` (optional): `Line 3`, `L3` or `3` |
 | `get-line-history` | "Has this happened before?", "Who fixed it?" | `line` and/or `machine` (`moulder-07`, `Moulder 7`, or a family such as `conveyor`), `days` (default 120) |
 | `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…" | `note` (the user's words, under 500 characters), `issueKey` (optional) |
+| `write-up-report` (writes) | "Write up my notes", or rough notes pasted in | `roughNote` (the person's words, unchanged), `template` (`safety`, `line-down`, `quality-hold`, `breakdown`, `task`), `title`, `line`, `machine`, `answers` (JSON keyed by question id), `confirmed`. Without `confirmed: true` it only previews |
 | `take-the-turn` (writes) | "I'm taking over", "Take the turn" | `mustKnowRead` (optional): Must know keys the person confirmed reading. If any are missing, nothing is recorded and `mustKnowToConfirm` lists them |
 
 Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shift of the day (by default A is morning 07–15, B afternoon 15–23, C night 23–07; plants on two 12-hour shifts have only A and B). A shift is dated by the day it starts. Times are in the plant's own time zone; `get-shift-brief` returns each shift's label with its times.
@@ -30,9 +31,10 @@ Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shi
 7. **Check for gaps.** `get-shift-brief` returns `gaps`: open items nobody updated during the shift. Name them and ask whether to leave a note on them; say if nobody has taken the turn yet (`turn.taken` is false).
 8. **Shift in progress:** if `inProgress` is true, first say what was raised this shift (`newThisShift`, or "nothing new yet"), then what is still open from earlier shifts.
 9. **Read and sign before taking over.** If `take-the-turn` returns `mustKnowToConfirm`, show each item (key and summary) and ask the person to confirm they have read it. Call again with their confirmed keys in `mustKnowRead`. Never confirm for them.
-10. **Write only when asked.** Call `leave-handover-note` or `take-the-turn` only when the user asks for it, with the user's own words. Afterwards say exactly what was recorded.
-11. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, or an `error`, say so plainly. Never invent keys, people or fixes.
-12. **Be short.** Supervisors read this on the floor: one line per item, plain words.
+10. **Rough notes: write up, don't add.** Answer the template's questions from the note only: never add a time, number, name, cause or fix. Question ids: safety `hazard, where, safe, next`; line-down `what, cause (optional), done, next`; quality-hold `product, held, defect, next`; breakdown `wrong, running` ("Running normally", "Running at reduced speed" or "Stopped") `, done, next`; task `what, why (optional), next`. If a required answer isn't in the note, ask. Show the preview with the original note, and call again with `confirmed: true` only after the person says yes.
+11. **Write only when asked.** Call `leave-handover-note` or `take-the-turn` only when the user asks for it, with the user's own words. Afterwards say exactly what was recorded.
+12. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, or an `error`, say so plainly. Never invent keys, people or fixes.
+13. **Be short.** Supervisors read this on the floor: one line per item, plain words.
 
 ## Example
 
