@@ -24,7 +24,7 @@ modules:
   scheduledTrigger:
     - key: vicis-handover-scheduler
       function: scheduler
-      interval: hour
+      interval: fiveMinute
 
   # ── Rovo agent: ask follow-up questions about the handover ──
   rovo:agent:

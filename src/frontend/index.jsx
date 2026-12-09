@@ -1332,6 +1332,12 @@ function App({ onAskVicis }) {
         onChange={(index) => {
           // End of shift and Lines both show this shift so far: load it without another click.
           if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
+          // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
+          if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
+            invoke('setupStatus')
+              .then((r) => setData((d) => ({ ...d, setup: r.setup })))
+              .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
+          }
         }}
       >
         <TabList>

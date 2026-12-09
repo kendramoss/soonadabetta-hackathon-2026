@@ -18,7 +18,8 @@ export async function schedulerHandler(_event, context) {
   }
   await loadSettings();
   const result = await runScheduledHandover();
-  console.log('Vicis scheduler:', JSON.stringify(result));
+  // Runs every 5 minutes: log only what it did, not every skip.
+  if (!result.skipped) console.log('Vicis scheduler:', JSON.stringify(result));
   // Scheduled triggers expect an HTTP-style response.
   return { statusCode: 200, statusText: 'OK', body: JSON.stringify(result) };
 }

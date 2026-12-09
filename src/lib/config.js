@@ -30,7 +30,7 @@ export const CONFIG = {
   // How far back the handover search looks for touched issues (open issues are always included).
   lookbackHours: 48,
 
-  // Generate the brief this long after a shift ends at the latest (scheduler runs hourly).
+  // Generate the brief this long after a shift ends at the latest (the scheduler runs every 5 minutes, so it gets many tries).
   generateWindowHours: 3,
 
   // Confluence: publishes each handover as a page and lets Vicis link plant-memory pages

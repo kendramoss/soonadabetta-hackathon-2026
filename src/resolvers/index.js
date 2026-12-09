@@ -61,8 +61,10 @@ define('getBoard', async ({ context }) => {
   let brief = stored;
   if (!brief) {
     try {
-      // First look at this shift: build it now (and publish it, as the scheduler would).
-      brief = await generateHandover(shift, { now });
+      // First look at this shift and the scheduler hasn't built it yet: build it now, but leave the
+      // Confluence page and repeat comments to the scheduler a few minutes later, so nobody waits on
+      // them to start reading (#103).
+      brief = await generateHandover(shift, { now, publish: false });
     } catch (err) {
       // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
       const status = await demoStatus().catch(() => null);
@@ -71,14 +73,22 @@ define('getBoard', async ({ context }) => {
     }
   }
   const stale = now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
-  const setup = isEmpty(brief) || access.admin ? await demoStatus().catch(() => null) : null;
+  // Only an empty board needs the demo status up front; Settings asks for it when opened (#103).
+  const setup = isEmpty(brief) ? await demoStatus().catch(() => null) : null;
   // Early in a shift, notes join the handover just given; otherwise the next one.
   const current = getShiftAt(now);
   const readers = writing.key === current.key ? getNextShift(now) : current;
   // In the last hour of a shift, whoever opens the board is most likely leaving: open on End of
   // shift for them (#89). The rest of the time the incoming side comes first.
   const focus = current.end.getTime() - now.getTime() <= ENDING_SOON_MS ? 'end' : 'start';
+  console.log(`getBoard ${Date.now() - now.getTime()} ms${stored ? '' : ' (built the handover)'}`);
   return { ...base, brief, stale, focus, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
+});
+
+/** For Settings: how many demo issues exist, so Reset demo story shows only where there is one. */
+define('setupStatus', async ({ context }) => {
+  await requireAdmin(context.accountId);
+  return { setup: await demoStatus() };
 });
 
 /** The second half of a board load: rebuild a stale handover (board only, not Confluence). */

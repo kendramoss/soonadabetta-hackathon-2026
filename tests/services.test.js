@@ -407,3 +407,44 @@ test('createItem refuses no template, missing answers, unknown lines, and people
   await assert.rejects(resolvers.createItem({ payload: breakdown, context }), /can't create issues/);
   assert.equal(calls.filter((c) => c.path === '/rest/api/3/issue').length, 0, 'nothing created');
 });
+
+const { runScheduledHandover } = await import('../src/services/handover.js');
+
+test('scheduler: a published handover costs no Jira call; one built by the board gets published (#103)', async () => {
+  const end = getPreviousShift(NOW).end;
+  const soon = new Date(end.getTime() + 10 * 60 * 1000); // 10 minutes after the shift ended
+  const shift = getPreviousShift(soon);
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: soon.toISOString() });
+  calls.length = 0;
+  assert.deepEqual(await runScheduledHandover(soon), { skipped: 'already generated', shift: shift.key });
+  assert.equal(calls.length, 0, 'no Jira call when nothing is due');
+
+  // Built by the board without its Confluence page: the next run publishes it.
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
+  const run = await runScheduledHandover(soon);
+  assert.equal(run.generated, shift.key);
+  assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
+});
+
+test('scheduler: long after a shift ended it does nothing, without asking Jira', async () => {
+  const late = new Date(getPreviousShift(NOW).end.getTime() + 4 * 60 * 60 * 1000);
+  calls.length = 0;
+  assert.equal((await runScheduledHandover(late)).skipped, 'outside window');
+  assert.equal(calls.length, 0);
+});
+
+test('getBoard builds a missing handover without publishing it, and skips the demo count (#103)', async () => {
+  const context = { accountId: 'acc-1' };
+  calls.length = 0;
+  const board = await resolvers.getBoard({ context });
+  assert.ok(board.brief);
+  assert.equal(board.brief.publishedAt, null, 'left for the scheduler');
+
+  // A stored, non-empty handover: an admin's load no longer counts demo issues.
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  calls.length = 0;
+  const again = await resolvers.getBoard({ context });
+  assert.equal(again.setup, null);
+  assert.equal(calls.filter((c) => c.path.includes('approximate-count') || c.path === '/rest/api/3/project/PLANT').length, 0);
+});
