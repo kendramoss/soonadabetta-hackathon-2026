@@ -78,16 +78,31 @@ modules:
           with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
           call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
+        - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
+          floor ("c2 leaking again oil under belt told maint..."), write them up with write-up-report.
+          Pick the template that fits (safety for a hazard to people, line-down if a line stopped,
+          quality-hold for held product, breakdown for a machine fault, task for anything else), a short
+          title, the line and machine, and answer the template's questions from the note only.
+          answers is a JSON object keyed by question id. safety: hazard, where, safe, next.
+          line-down: what, cause (optional), done, next. quality-hold: product, held, defect, next.
+          breakdown: wrong, running (exactly "Running normally", "Running at reduced speed" or "Stopped"),
+          done, next. task: what, why (optional), next.
+          Pass the person's note word for word in roughNote. Use only facts in the note: never add a time,
+          number, name, cause or fix they did not write. If a required answer is missing, ask them for it.
+          The first call returns a preview and saves nothing: show it with their original note and ask them
+          to confirm or correct it. Only when they say yes, call again with confirmed true. Never confirm for them.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
         - What did the last shift leave without an update?
+        - Write up my rough notes as a report
       actions:
         - get-shift-brief
         - get-carry-overs
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - write-up-report
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
   rovo:mcp:
@@ -99,6 +114,7 @@ modules:
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - write-up-report
 
   action:
     - key: get-shift-brief
@@ -192,6 +208,52 @@ modules:
           type: string
           required: false
           description: Optional Jira issue the note is about, e.g. PLANT-12.
+    - key: write-up-report
+      name: Write up rough notes as a report
+      function: actionWriteUpReport
+      actionVerb: CREATE
+      description: >
+        Turns a rough note into a Jira item with a plant template, keeping the note
+        underneath. First call only previews; call again with confirmed true once
+        the person agrees.
+      inputs:
+        roughNote:
+          title: Rough note
+          type: string
+          required: true
+          description: The person's note exactly as they wrote it, under 2000 characters.
+        template:
+          title: Template
+          type: string
+          required: true
+          description: One of safety, line-down, quality-hold, breakdown, task.
+        title:
+          title: Title
+          type: string
+          required: true
+          description: A short, clear title, under 120 characters, from the note.
+        line:
+          title: Production line
+          type: string
+          required: true
+          description: The line, as named in the plant's lines, e.g. "Line 3".
+        machine:
+          title: Machine
+          type: string
+          required: false
+          description: The machine, e.g. "Conveyor-2". Required for line-down and breakdown.
+        answers:
+          title: Answers
+          type: string
+          required: true
+          description: >
+            JSON object answering the template's questions from the note, keyed by
+            question id (see the agent instructions), e.g. {"wrong": "...", "done": "..."}.
+        confirmed:
+          title: Confirmed by the person
+          type: boolean
+          required: false
+          description: True only after the person has read the preview and said yes.
 
   function:
     - key: resolver
@@ -208,6 +270,8 @@ modules:
       handler: index.actionTakeTurn
     - key: actionLeaveNote
       handler: index.actionLeaveNote
+    - key: actionWriteUpReport
+      handler: index.actionWriteUpReport
 
 resources:
   - key: board

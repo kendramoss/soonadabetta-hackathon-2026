@@ -4,6 +4,7 @@ import { runScheduledHandover } from './services/handover.js';
 import { loadSettings } from './services/settings.js';
 import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
+import { writeUpReport } from './services/report.js';
 import { CONFIG } from './lib/config.js';
 import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
@@ -81,3 +82,6 @@ export const actionTakeTurn = safe(async (payload, accountId) => {
 export const actionLeaveNote = safe(async (payload, accountId, access) =>
   leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined, access }),
 { write: true });
+
+// Rough notes into a clear report (#109). Saves only with confirmed true, after the person has read it.
+export const actionWriteUpReport = safe(async (payload, accountId) => writeUpReport(accountId, payload), { write: true });

@@ -138,7 +138,7 @@ const para = (...content) => ({ type: 'paragraph', content });
  * The Jira description for an item: the same headings, in the same order, on every item of a
  * kind, so the issue page reads like a form. Unanswered optional questions are left out.
  */
-export function describeItem({ template, line, machine, answers }, { by } = {}) {
+export function describeItem({ template, line, machine, answers }, { by, roughNote } = {}) {
   const where = [line, machine].filter(Boolean).join(' · ');
   const content = [para(text(`${template.name}`, [{ type: 'strong' }]), text(where ? ` · ${where}` : ''))];
   for (const f of template.fields) {
@@ -147,13 +147,22 @@ export function describeItem({ template, line, machine, answers }, { by } = {}) 
     content.push({ type: 'heading', attrs: { level: 3 }, content: [text(f.label)] });
     content.push(para(text(answer)));
   }
+  if (roughNote) {
+    // The person's own words stay with the report, so nothing is lost in the rewrite (#109).
+    content.push({ type: 'heading', attrs: { level: 3 }, content: [text('Original note, as written')] });
+    const lines = roughNote.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    content.push({ type: 'blockquote', content: lines.map((l) => para(text(l))) });
+  }
   content.push({ type: 'rule' });
-  content.push(para(text(`Raised${by ? ` by ${by}` : ''} with the ${template.name} template on the Vicis Works Shift Board.`, [{ type: 'em' }])));
+  const footer = roughNote
+    ? `Written up by Ask Vicis from ${by ? `${by}'s` : 'a'} rough note, checked and saved by ${by ?? 'the person'} with the ${template.name} template.`
+    : `Raised${by ? ` by ${by}` : ''} with the ${template.name} template on the Vicis Works Shift Board.`;
+  content.push(para(text(footer, [{ type: 'em' }])));
   return { type: 'doc', version: 1, content };
 }
 
 /** Jira create-issue fields for a checked item. */
-export function itemFields(item, { projectKey, issueType = 'Task', by, extraLabels = [], withPriority = true }) {
+export function itemFields(item, { projectKey, issueType = 'Task', by, roughNote, extraLabels = [], withPriority = true }) {
   const labels = [item.template.label, item.machine && machineLabel(item.machine), ...extraLabels].filter(Boolean);
   return {
     project: { key: projectKey },
@@ -161,7 +170,7 @@ export function itemFields(item, { projectKey, issueType = 'Task', by, extraLabe
     issuetype: { name: issueType },
     labels,
     components: [{ name: item.line }],
-    description: describeItem(item, { by }),
+    description: describeItem(item, { by, roughNote }),
     ...(withPriority ? { priority: { name: item.priority } } : {}),
   };
 }
