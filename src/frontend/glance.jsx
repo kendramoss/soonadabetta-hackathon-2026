@@ -1,7 +1,7 @@
 // "Happened before" on a Jira issue: plant memory where the maintenance tech already works.
 import React, { useEffect, useState } from 'react';
-import ForgeReconciler, { Box, Link, SectionMessage, Spinner, Stack, Strong, Text, xcss } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import ForgeReconciler, { Box, Button, SectionMessage, Spinner, Stack, Strong, Text, xcss } from '@forge/react';
+import { invoke, router } from '@forge/bridge';
 
 const memoryBox = xcss({
   padding: 'space.150',
@@ -46,9 +46,9 @@ function Glance() {
         </Text>
         <Text>
           Last time:{' '}
-          <Link href={last.url} openNewTab>
+          <Button appearance="link" spacing="none" onClick={() => router.navigate({ target: 'issue', issueKey: last.key }).catch(() => router.open(last.url))}>
             {last.key}
-          </Link>{' '}
+          </Button>{' '}
           {last.summary}
         </Text>
         {last.fix ? (

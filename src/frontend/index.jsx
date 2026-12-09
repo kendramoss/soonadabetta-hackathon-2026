@@ -6,7 +6,6 @@ import ForgeReconciler, {
   Heading,
   Label,
   Inline,
-  Link,
   LinkButton,
   LoadingButton,
   Lozenge,
@@ -35,7 +34,7 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, rovo } from '@forge/bridge';
+import { invoke, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 
 const CATEGORY_LABEL = {
@@ -123,6 +122,25 @@ function ageText(issue) {
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
 }
 
+/**
+ * An issue key that opens the issue through Jira's own navigation, not a full page load. Some
+ * sites answer /browse/KEY and /jira/browse/KEY with redirects to each other while Atlassian moves
+ * Jira under /jira/, and a plain link can bounce between the two (#102). If navigation fails, the
+ * plain address opens in a new tab.
+ */
+function IssueLink({ issueKey, url }) {
+  const go = () =>
+    router.navigate({ target: 'issue', issueKey }).catch((err) => {
+      console.warn('Vicis Works: opening the issue in Jira failed, opening its address instead', err);
+      if (url) router.open(url);
+    });
+  return (
+    <Button appearance="link" spacing="none" onClick={go}>
+      {issueKey}
+    </Button>
+  );
+}
+
 function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
   // One coloured tag per row at most (safety and line-down only); everything else is plain grey text.
   const urgent = URGENT.has(issue.category);
@@ -140,9 +158,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-        <Link href={issue.url} openNewTab>
-          {issue.key}
-        </Link>
+        <IssueLink issueKey={issue.key} url={issue.url} />
         <Text>{issue.summary}</Text>
       </Inline>
       <Text size="small" color="color.text.subtle">
@@ -173,9 +189,7 @@ function SeenBefore({ memory, machine }) {
         <Text size="small">
           <Strong>Happened before:</Strong> {machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
           time:{' '}
-          <Link href={last.url} openNewTab>
-            {last.key}
-          </Link>{' '}
+          <IssueLink issueKey={last.key} url={last.url} />{' '}
           {last.summary}.
         </Text>
         {last.fix ? (
@@ -641,9 +655,7 @@ function BoardCard({ issue }) {
       <Stack space="space.075">
         <Inline space="space.075" alignBlock="center" shouldWrap>
           {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-          <Link href={issue.url} openNewTab>
-            {issue.key}
-          </Link>
+          <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
         <Text size="small" color="color.text.subtle">
@@ -1153,9 +1165,7 @@ function App({ onAskVicis }) {
                 <Stack key={i.key} space="space.050">
                   <Inline space="space.100" alignBlock="center" shouldWrap>
                     <Lozenge appearance="success">Fixed</Lozenge>
-                    <Link href={i.url} openNewTab>
-                      {i.key}
-                    </Link>
+                    <IssueLink issueKey={i.key} url={i.url} />
                     <Text>{i.summary}</Text>
                   </Inline>
                   {i.lastComment ? (
@@ -1200,9 +1210,7 @@ function App({ onAskVicis }) {
           {added ? (
             <SectionMessage appearance="success" title="Item added">
               <Text>
-                <Link href={added.url} openNewTab>
-                  {added.key}
-                </Link>{' '}
+                <IssueLink issueKey={added.key} url={added.url} />{' '}
                 {`${added.title} is on ${added.line}. It will be in the next handover.`}
               </Text>
             </SectionMessage>
