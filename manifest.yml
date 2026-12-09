@@ -30,6 +30,7 @@ modules:
   rovo:agent:
     - key: vicis-agent
       name: Vicis
+      icon: resource:icons;vicis-agent.svg
       description: Your shift handover assistant for the factory floor. Ask what
         happened on the last shift, what is still open, or whether a machine has
         failed before.
@@ -213,6 +214,8 @@ resources:
     path: src/frontend/index.jsx
   - key: glance
     path: src/frontend/glance.jsx
+  - key: icons
+    path: static/icons
 
 permissions:
   scopes:
