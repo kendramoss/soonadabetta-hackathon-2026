@@ -520,7 +520,7 @@ function setupProblem(err) {
   return "The demo data couldn't be created. Click Set up demo data to try again: it starts over cleanly.";
 }
 
-/** Offered on a fresh site (a judge's): creates the demo plant from inside the app (#41). */
+/** Offered on a fresh site (a new customer's): creates the demo plant from inside the app (#41). */
 function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy }) {
   return (
     <SectionMessage appearance="information" title="Set up demo data">

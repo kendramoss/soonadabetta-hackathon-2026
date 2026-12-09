@@ -1,7 +1,7 @@
 {
   "name": "vicis-works",
   "version": "0.1.0",
-  "description": "Vicis Works: shift handovers for the factory floor. Atlassian Forge app for Codegeist 2026.",
+  "description": "Vicis Works: shift handovers for the factory floor. Atlassian Forge app for Jira, Confluence and Rovo.",
   "private": true,
   "type": "module",
   "license": "MIT",

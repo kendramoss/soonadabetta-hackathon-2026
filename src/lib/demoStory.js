@@ -208,7 +208,7 @@ export const eventProperty = (item) => ({
   openedAt: item.openedAt,
   occurredAt: item.occurredAt,
   ...(item.resolvedAt ? { resolvedAt: item.resolvedAt } : {}),
-  // The story's own comments; any comment after these is real activity (e.g. a judge's note).
+  // The story's own comments; any comment after these is real activity (e.g. a note someone adds while trying it).
   seedComments: item.comments?.length ?? 0,
 });
 

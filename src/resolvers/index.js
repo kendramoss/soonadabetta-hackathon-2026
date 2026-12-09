@@ -48,7 +48,7 @@ define('getBoard', async ({ context }) => {
     // Refreshed when stale (board only; the Confluence page stays as it was handed over).
     brief = await freshBrief(shift, { now });
   } catch (err) {
-    // A fresh site (a judge's) has no plant project yet: offer the demo setup instead of an error.
+    // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
     const status = await demoStatus().catch(() => null);
     if (status && !status.projectExists) return { ...base, needsSetup: true, ...status };
     throw err;
@@ -64,7 +64,7 @@ define('getBoard', async ({ context }) => {
 /**
  * "Set up demo data" (#41), one step per call: project → each issue → confluence → finish.
  * Jira admins only. The first setup also adopts the browser's time zone for the plant, so the
- * story lands on the judge's own last shift.
+ * story lands on the admin's own last shift.
  */
 define('demoSetup', async ({ payload, context }) => {
   await requireAdmin(context.accountId);

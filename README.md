@@ -4,7 +4,7 @@
 
 *Vicis* is Latin for "a turn". Every shift is a turn, and no turn should start blind.
 
-Vicis Works is an Atlassian Forge app for **Codegeist 2026**, built for the *Apps for Specialized Industries* category by Team Soona.
+Vicis Works is an Atlassian Forge app for Jira, Confluence and Rovo, made by Team Soona for the people who run a plant floor shift after shift.
 
 At 7 AM the night supervisor is tired and in a hurry. The machine that nearly failed at 3 AM gets mentioned on a scribbled note, or not at all. Vicis Works turns each shift's Jira activity into a handover the next shift can't miss.
 
@@ -65,11 +65,11 @@ scripts/seed.mjs           Demo data from the command line (same story as Set up
 tests/                     node:test: pure logic, plus services and actions with Forge mocked
 ```
 
-## Try it (judges)
+## Try it in five minutes
 
 You need a Jira and Confluence Cloud site with **Rovo enabled**.
 
-1. Install Vicis Works from the installation link on the Devpost page, in Jira and in Confluence.
+1. Install Vicis Works from its installation link, in Jira and in Confluence.
 2. In Jira, open **Apps → Vicis Works · Shift Board**.
 3. Click **Set up demo data** (Jira admins only). The app does the work itself, so there is no access screen to approve. In about a minute it creates:
    - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: the story of the shift that just ended in your time zone, plus the plant's history
@@ -155,6 +155,6 @@ forge logs                       # scheduler and action logs
 
 Vicis Works reads four categories from labels or issue types: `safety`, `line-down`, `quality-hold` and `breakdown`. A plant that already uses other labels maps them in **Plant settings > Your own labels**, for example `safety: hse, near-miss; line-down: stoppage`. Machines are labels starting with `machine-` (for example `machine-moulder-07`), and production lines are Jira components.
 
-## Judging access
+## Why we built it
 
-The Codegeist 2026 rules require an installation link and setup instructions (above), not repository access.
+Shift handover is where plants lose what they learned. A fix found at 3 AM is forgotten by the next breakdown, and a near miss mentioned in passing never reaches the people who need it. Vicis Works exists so that every shift starts with what the last one knew. We keep it small, predictable and honest about what it doesn't know, because a supervisor on the floor has no time for a tool that guesses.
