@@ -64,7 +64,19 @@ export async function setRead(shiftKey, accountId, issueKey, read) {
   return next;
 }
 
+/**
+ * Save the turn only if nobody holds it yet. Two people taking the turn at the same moment both
+ * pass the read in takeTurn, so the write itself must refuse the second one (#80).
+ * Returns { ack, saved }: when saved is false, ack is the turn someone else already holds.
+ */
 export async function saveAcknowledgement(shiftKey, ack) {
-  await kvs.set(ackKey(shiftKey), ack);
-  return ack;
+  try {
+    await kvs.set(ackKey(shiftKey), ack, { keyPolicy: 'FAIL_IF_EXISTS' });
+    return { ack, saved: true };
+  } catch (err) {
+    // The failure is a conflict only if a turn is there now; anything else is a real error.
+    const held = await kvs.get(ackKey(shiftKey));
+    if (held) return { ack: held, saved: false };
+    throw err;
+  }
 }

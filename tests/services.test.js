@@ -9,7 +9,10 @@ mock.module('@forge/kvs', {
   namedExports: {
     kvs: {
       get: async (k) => (store.has(k) ? structuredClone(store.get(k)) : undefined),
-      set: async (k, v) => void store.set(k, structuredClone(v)),
+      set: async (k, v, opts) => {
+        if (opts?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(k)) throw new Error('Key already exists');
+        store.set(k, structuredClone(v));
+      },
       delete: async (k) => void store.delete(k),
     },
   },
@@ -118,6 +121,19 @@ test('takeTurn: the first person keeps the turn', async () => {
   const second = await takeTurn('acc-2', { shiftKey: shift.key, now: NOW });
   assert.equal(second.alreadyTaken, true);
   assert.equal(second.accountId, 'acc-1');
+});
+
+test('takeTurn: two people at the same moment, the second is told who has it (#80)', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  // Both read the brief before either saves: the race the old read-then-write lost.
+  const [a, b] = await Promise.all([
+    takeTurn('acc-1', { shiftKey: shift.key, now: NOW }),
+    takeTurn('acc-2', { shiftKey: shift.key, now: NOW }),
+  ]);
+  assert.deepEqual([a.alreadyTaken, b.alreadyTaken].sort(), [false, true]);
+  assert.equal(a.accountId, b.accountId);
+  assert.equal(store.get(`ack:PLANT:${shift.key}`).accountId, a.accountId);
 });
 
 test('checkAccess reads admin, browse and comment from Jira', async () => {

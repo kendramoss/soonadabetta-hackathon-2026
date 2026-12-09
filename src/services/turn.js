@@ -28,12 +28,12 @@ export async function takeTurn(accountId, { shiftKey, now = new Date() } = {}) {
   const brief = shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now });
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
-  const ack = await saveAcknowledgement(brief.shift.key, {
+  const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
     accountId,
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
     at: now.toISOString(),
   });
-  return { ...ack, shift: brief.shift.label, alreadyTaken: false };
+  return { ...ack, shift: brief.shift.label, alreadyTaken: !saved };
 }
 
 /** Undo a turn taken by mistake. Only the person who took it can give it back. */
