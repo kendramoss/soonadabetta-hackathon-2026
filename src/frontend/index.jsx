@@ -691,6 +691,7 @@ function App({ onAskVicis }) {
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
+  const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
 
   const setupDemo = async () => {
     setBusy('demoSetup');
@@ -752,6 +753,7 @@ function App({ onAskVicis }) {
       if (result.undone) setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: null } } : d));
     } else if (name === 'getBoard') {
       setData(result);
+      if (result.stale && result.brief) refresh(result.brief.shift.key);
     } else {
       // regenerate / saveSettings / leaveNote return only what changed.
       setData((d) => ({ ...d, ...result }));
@@ -759,6 +761,37 @@ function App({ onAskVicis }) {
   };
 
   const load = () => run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+
+  // The board shows the stored handover at once; a stale one is rebuilt here without blocking
+  // anything (#87). If the rebuild fails the stored handover stays, with its own "Updated" time.
+  const refresh = async (shiftKey) => {
+    setRefreshing(true);
+    try {
+      const result = await invoke('refreshBoard', { shiftKey });
+      setData((d) =>
+        d?.brief?.shift?.key === result.brief.shift.key
+          ? {
+              ...d,
+              stale: false,
+              clock: result.clock,
+              // A turn taken while the rebuild ran must not disappear from the screen.
+              brief: { ...result.brief, acknowledgement: result.brief.acknowledgement ?? d.brief.acknowledgement },
+            }
+          : d,
+      );
+    } catch (err) {
+      console.warn('Vicis Works: refreshing the handover failed', err);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Last hour of a shift: the board opens on End of shift, so load this shift so far for them (#89).
+  const focus = data?.focus;
+  const hasBrief = !!data?.brief;
+  useEffect(() => {
+    if (focus === 'end' && hasBrief) run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
+  }, [focus, hasBrief]);
 
   const shiftName = data?.brief?.shift?.name;
   useEffect(() => {
@@ -1045,12 +1078,28 @@ function App({ onAskVicis }) {
         </Text>
         {counts.safety ? <Lozenge appearance="removed">{plural(counts.safety, 'safety issue')}</Lozenge> : null}
       </Inline>
+      {refreshing ? (
+        <Inline space="space.100" alignBlock="center">
+          <Spinner size="small" />
+          <Text size="small" color="color.text.subtle">
+            {`Checking Jira for changes since ${formatTime(brief.generatedAt, tz)}…`}
+          </Text>
+        </Inline>
+      ) : null}
 
       {problem}
 
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
-      <Tabs id="vicis-views" shouldUnmountTabPanelOnChange={false}>
+      <Tabs
+        id="vicis-views"
+        shouldUnmountTabPanelOnChange={false}
+        defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
+        onChange={(index) => {
+          // Opening End of shift shows this shift so far without another click.
+          if (tabs[index]?.id === 'end' && !data.current && busy !== 'currentShift') loadCurrent();
+        }}
+      >
         <TabList>
           {tabs.map((t) => (
             <Tab key={t.id}>{t.label}</Tab>

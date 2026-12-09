@@ -297,3 +297,48 @@ test('the issue glance says when an issue is not in the plant project', async ()
   const search = calls.find((c) => c.path === '/rest/api/3/search/jql');
   assert.match(search.body.jql, /project = "PLANT" AND key = "OTHER-1"/);
 });
+
+// ── Efficiency (#86, #87, #88) ──
+const emptyBrief = (shift, generatedAt) => ({
+  shift: { key: shift.key, label: 'Night shift', name: 'Night' },
+  generatedAt,
+  open: [{ key: 'PLANT-1', summary: 'Belt jam', line: 'Line 1' }],
+  mustKnow: [],
+  carryOvers: [],
+  newThisShift: [],
+  resolvedThisShift: [],
+  counts: {},
+});
+
+test('checkAccess keeps the project id, and asks Jira again before saying no (#86)', async () => {
+  const projectGets = () => calls.filter((c) => c.path === '/rest/api/3/project/PLANT').length;
+  await checkAccess('acc-1');
+  await checkAccess('acc-1');
+  assert.equal(projectGets(), 1);
+  // A project made again under the same key has a new id: the kept one must not lock people out.
+  store.set('projectId:PLANT', '99999');
+  assert.equal((await checkAccess('acc-1')).browse, true);
+  assert.equal(store.get('projectId:PLANT'), '10001');
+});
+
+test('getBoard shows a stale handover at once; refreshBoard rebuilds it (#87)', async () => {
+  const shift = getPreviousShift(new Date());
+  const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, old));
+  const context = { accountId: 'acc-1' };
+  const board = await resolvers.getBoard({ context });
+  assert.equal(board.stale, true);
+  assert.equal(board.brief.generatedAt, old);
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/search/jql').length, 0, 'no Jira search before the board shows');
+  const fresh = await resolvers.refreshBoard({ payload: { shiftKey: shift.key }, context });
+  assert.equal(fresh.stale, false);
+  assert.notEqual(fresh.brief.generatedAt, old);
+  await assert.rejects(resolvers.refreshBoard({ payload: { shiftKey: '2020-01-01-A' }, context }), /Unknown shift/);
+});
+
+test('a note on an issue checks permissions once (#88)', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  await resolvers.leaveNote({ payload: { text: 'Watch the belt.', issueKey: 'PLANT-1' }, context: { accountId: 'acc-1' } });
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/permissions/check').length, 1);
+});

@@ -5,8 +5,8 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
-import { clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
+import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
+import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse } from '../services/permissions.js';
@@ -25,6 +25,8 @@ function clock(now) {
   };
 }
 
+const ENDING_SOON_MS = 60 * 60 * 1000;
+
 const isEmpty = (brief) =>
   !(brief.open ?? []).length && !brief.resolvedThisShift?.length && !brief.newThisShift?.length;
 
@@ -35,30 +37,59 @@ const define = (name, fn) =>
     return fn(req);
   });
 
-/** The Shift Board: the most recently finished shift's handover. */
+/**
+ * The Shift Board: the most recently finished shift's handover. The stored handover comes back at
+ * once; when it is older than STALE_MS it is marked stale and the board asks refreshBoard for a
+ * new one, so nobody waits on a Jira search to start reading (#87).
+ */
 define('getBoard', async ({ context }) => {
   const now = new Date();
-  const access = await checkAccess(context.accountId);
+  const shift = getPreviousShift(now);
+  const writing = noteShift(now);
+  // Independent reads together (#86). The brief is only returned once access is confirmed.
+  const [access, stored, myNotes, myReads] = await Promise.all([
+    checkAccess(context.accountId),
+    getBrief(shift.key),
+    getNotes(writing.key),
+    getReads(shift.key, context.accountId),
+  ]);
   const base = { clock: clock(now), access: { admin: access.admin }, settings: currentSettings(), me: context.accountId };
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
 
-  let brief;
-  try {
-    const shift = getPreviousShift(now);
-    // Refreshed when stale (board only; the Confluence page stays as it was handed over).
-    brief = await freshBrief(shift, { now });
-  } catch (err) {
-    // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
-    const status = await demoStatus().catch(() => null);
-    if (status && !status.projectExists) return { ...base, needsSetup: true, ...status };
-    throw err;
+  let brief = stored;
+  if (!brief) {
+    try {
+      // First look at this shift: build it now (and publish it, as the scheduler would).
+      brief = await generateHandover(shift, { now });
+    } catch (err) {
+      // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
+      const status = await demoStatus().catch(() => null);
+      if (status && !status.projectExists) return { ...base, needsSetup: true, ...status };
+      throw err;
+    }
   }
+  const stale = now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
   const setup = isEmpty(brief) || access.admin ? await demoStatus().catch(() => null) : null;
-  const writing = noteShift(now);
-  const [myNotes, myReads] = await Promise.all([getNotes(writing.key), getReads(brief.shift.key, context.accountId)]);
   // Early in a shift, notes join the handover just given; otherwise the next one.
-  const readers = writing.key === getShiftAt(now).key ? getNextShift(now) : getShiftAt(now);
-  return { ...base, brief, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
+  const current = getShiftAt(now);
+  const readers = writing.key === current.key ? getNextShift(now) : current;
+  // In the last hour of a shift, whoever opens the board is most likely leaving: open on End of
+  // shift for them (#89). The rest of the time the incoming side comes first.
+  const focus = current.end.getTime() - now.getTime() <= ENDING_SOON_MS ? 'end' : 'start';
+  return { ...base, brief, stale, focus, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
+});
+
+/** The second half of a board load: rebuild a stale handover (board only, not Confluence). */
+define('refreshBoard', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  const now = new Date();
+  const shiftKey = payload?.shiftKey;
+  const shift = shiftKey ? getShiftByKey(shiftKey) : getPreviousShift(now);
+  // Only refresh a handover that exists: this never builds (or publishes) a new one.
+  if (!shift || !(await getBrief(shift.key))) throw new Error('Unknown shift');
+  // freshBrief rebuilds only if it is still stale, so two people opening the board together
+  // don't both search Jira.
+  return { brief: await freshBrief(shift, { now }), stale: false, clock: clock(now) };
 });
 
 /**
@@ -120,7 +151,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 define('markRead', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
   const { shiftKey, issueKey, read } = payload ?? {};
-  if (!shiftKey || !(await getBrief(shiftKey))) throw new Error('Unknown shift');
+  if (!shiftKey || !(await briefExists(shiftKey))) throw new Error('Unknown shift');
   if (!ISSUE_KEY.test(String(issueKey ?? ''))) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
   return { myReads: await setRead(shiftKey, context.accountId, issueKey, !!read) };
 });
@@ -138,7 +169,7 @@ define('acknowledge', async ({ payload, context }) => {
     const unread = (brief.mustKnow ?? []).map((i) => i.key).filter((k) => !reads.has(k));
     if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
   }
-  return takeTurn(context.accountId, { shiftKey });
+  return takeTurn(context.accountId, { shiftKey, brief: brief ?? undefined });
 });
 
 /** "Happened before" on the Jira issue itself (issue glance). */
@@ -157,8 +188,8 @@ define('giveBackTurn', async ({ payload, context }) => {
 
 /** The outgoing supervisor leaves a note for the next shift (optionally on an issue). */
 define('leaveNote', async ({ payload, context }) => {
-  await requireBrowse(context.accountId, { write: true });
-  const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined });
+  const access = await requireBrowse(context.accountId, { write: true });
+  const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined, access });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
 });
 

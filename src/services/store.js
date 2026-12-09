@@ -44,6 +44,11 @@ export async function clearAcknowledgement(shiftKey) {
   await kvs.delete(ackKey(shiftKey));
 }
 
+/** Whether a shift has a stored handover: one read, without its turn and notes. */
+export async function briefExists(shiftKey) {
+  return !!(await kvs.get(briefKey(shiftKey)));
+}
+
 export async function getLatestBrief() {
   const key = await kvs.get(latestKey());
   return key ? getBrief(key) : null;

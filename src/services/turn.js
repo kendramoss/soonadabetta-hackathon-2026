@@ -15,7 +15,7 @@ const MAX_NOTE = 500;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
 /** "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it. */
-export async function takeTurn(accountId, { shiftKey, now = new Date() } = {}) {
+export async function takeTurn(accountId, { shiftKey, brief: given, now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -25,7 +25,8 @@ export async function takeTurn(accountId, { shiftKey, now = new Date() } = {}) {
       throw new Error(`The handover for the ${shiftLabel(current)} is built at ${formatLocal(current.end).split(', ')[1]}. Take the turn after that.`);
     }
   }
-  const brief = shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now });
+  // A caller that has just read the brief passes it in, so it isn't read twice (#88).
+  const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now }));
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
   const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
@@ -71,7 +72,7 @@ async function commentOnIssue(issueKey, text) {
  * Leave a note for the next shift. With an issue key it also becomes a signed Jira comment on
  * that issue, so it shows up as the issue's latest note in the next handover.
  */
-export async function leaveNote(accountId, { text, issueKey, now = new Date() } = {}) {
+export async function leaveNote(accountId, { text, issueKey, access, now = new Date() } = {}) {
   const clean = String(text ?? '').trim().replace(/\s+/g, ' ');
   if (!clean) throw new Error('The note is empty.');
   if (clean.length > MAX_NOTE) throw new Error(`Keep the note under ${MAX_NOTE} characters.`);
@@ -81,7 +82,7 @@ export async function leaveNote(accountId, { text, issueKey, now = new Date() } 
     throw new Error(`Vicis only adds notes to ${CONFIG.projectKey} issues.`);
   }
 
-  if (key) await requireComment(accountId);
+  if (key) await requireComment(accountId, access);
 
   const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
   if (key) await commentOnIssue(key, `${by} (handover note): ${clean}`);

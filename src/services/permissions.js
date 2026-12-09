@@ -2,16 +2,31 @@
 // only people who can browse the plant project see it (board and Vicis), and only Jira admins
 // can create demo data or change Plant settings.
 import apiModule, { route } from '@forge/api';
+import { kvs } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 
-async function projectId() {
+async function lookUpProjectId() {
   const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}`, { headers: JSON_HEADERS });
   if (!res.ok) return null;
   return (await res.json()).id ?? null;
+}
+
+// The project id never changes for a key, so it is kept in storage instead of asked for on every
+// call (#86). A missing project is not stored: the demo setup may create it a minute later.
+const projectIdKey = () => `projectId:${CONFIG.projectKey}`;
+async function projectId({ fresh = false } = {}) {
+  if (!fresh) {
+    const kept = await kvs.get(projectIdKey());
+    if (kept) return kept;
+  }
+  const id = await lookUpProjectId();
+  if (id) await kvs.set(projectIdKey(), id);
+  else await kvs.delete(projectIdKey());
+  return id;
 }
 
 /**
@@ -22,7 +37,17 @@ async function projectId() {
  */
 export async function checkAccess(accountId) {
   if (!accountId) return { admin: false, browse: false, comment: false, checked: true };
-  const id = await projectId();
+  const access = await checkAccessFor(accountId, await projectId());
+  // A kept id can be stale if the project was deleted and made again under the same key: before
+  // telling someone they have no access (or giving up on the check), ask Jira for the id once more.
+  if (access.browse === false || !access.checked) {
+    const id = await projectId({ fresh: true });
+    return checkAccessFor(accountId, id);
+  }
+  return access;
+}
+
+async function checkAccessFor(accountId, id) {
   const has = (data, permission) =>
     (data.projectPermissions ?? []).some((p) => p.permission === permission && (p.projects ?? []).map(String).includes(String(id)));
   try {
@@ -49,8 +74,9 @@ export async function checkAccess(accountId) {
   }
 }
 
-export async function requireComment(accountId) {
-  const access = await checkAccess(accountId);
+/** Throws unless this person may comment. Pass access already checked to skip a second check (#88). */
+export async function requireComment(accountId, access) {
+  access ??= await checkAccess(accountId);
   if (access.browse === false || access.comment === false) {
     throw new AccessError(`You can't add comments in the ${CONFIG.projectKey} project, so Vicis can't post this note on the issue.`);
   }

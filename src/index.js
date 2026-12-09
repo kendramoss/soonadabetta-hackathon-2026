@@ -40,7 +40,7 @@ const safe = (fn, { write = false } = {}) => async (payload, context) => {
     const access = await checkAccess(accountId);
     if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
     if (write && !access.checked) return { error: "Jira couldn't confirm this person's access just now, so nothing was changed." };
-    return await fn(payload ?? {}, accountId);
+    return await fn(payload ?? {}, accountId, access);
   } catch (err) {
     console.error(err);
     return { error: `Vicis could not complete that request: ${err.message}` };
@@ -59,6 +59,6 @@ export const actionTakeTurn = safe(async (_payload, accountId) => {
     : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
 }, { write: true });
 
-export const actionLeaveNote = safe(async (payload, accountId) =>
-  leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined }),
+export const actionLeaveNote = safe(async (payload, accountId, access) =>
+  leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined, access }),
 { write: true });
