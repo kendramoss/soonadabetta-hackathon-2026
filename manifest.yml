@@ -163,12 +163,9 @@ modules:
       function: actionTakeTurn
       actionVerb: UPDATE
       description: >
-        Records that the person asking has read the latest shift handover and is
-        taking over the shift. Use only when the user says they are taking over
-        or asks to take the turn. The person must first confirm each Must know
-        item as read: if any is unconfirmed, nothing is recorded and the items
-        come back in mustKnowToConfirm. Show them, ask the person to confirm,
-        then call again with their keys in mustKnowRead.
+        Records that the person asking is taking over the shift. Use only when they
+        say so. If mustKnowToConfirm comes back, show those items, ask them to
+        confirm each as read, then call again with the keys in mustKnowRead.
       inputs:
         mustKnowRead:
           title: Must know items confirmed as read
