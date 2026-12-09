@@ -30,7 +30,7 @@ modules:
   rovo:agent:
     - key: vicis-agent
       name: Vicis
-      icon: resource:icons;vicis-agent.svg
+      icon: resource:icons;vicis-agent.png
       description: Your shift handover assistant for the factory floor. Ask what
         happened on the last shift, what is still open, or whether a machine has
         failed before.
