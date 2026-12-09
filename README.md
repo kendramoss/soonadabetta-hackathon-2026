@@ -2,17 +2,19 @@
 
 **Shift handovers for the factory floor.** *Your turn, fully briefed.*
 
-Vicis Works turns each shift's Jira activity into a handover the next shift can't miss. The incoming supervisor sees the three things they must know, confirms each one as read, and takes the turn. The outgoing supervisor leaves notes on the issues they are about. When a machine fails the way it failed before, Vicis shows how it was fixed last time. The same handover is on a Jira board, in Rovo chat, in Confluence, and in any MCP agent.
+Vicis Works turns each shift's Jira activity into a handover the next shift can't miss. The incoming supervisor sees the three things they must know, confirms each one as read, and takes the turn. The outgoing supervisor leaves a note on the issue it concerns. When a machine fails the way it failed before, Vicis shows how it was fixed last time. The same handover is on a Jira board, in Rovo chat, in Confluence, and in any MCP agent. It runs entirely on Atlassian, with no outside servers, so plant data never leaves the site.
 
-*Vicis* is Latin for "a turn". Every shift is a turn, and no turn should start blind.
+*Vicis* is Latin for "a turn". Every shift is a turn, and no turn should start blind. To *take the turn* is to accept the shift handover and take charge of the shift.
 
-**What's new:** shift-log and CMMS tools ask people to write the handover at the end of a tired shift. Vicis Works builds it from the work already logged in Jira, and adds three things they don't have together:
+**What's new:** electronic logbooks such as Shiftconnector and j5, and CMMS apps such as MaintainX, are separate systems from Jira, so a team that logs its work in Jira would have to enter it twice. Vicis Works builds the handover from what is already there, and adds three things together:
 
-1. **Read and sign before taking over.** The turn can't be taken until each Must know item is confirmed as read, on the board, in Rovo or through MCP.
+1. **A safety gate that agents can't skip.** The turn can't be taken until each Must know item is confirmed as read. Every open safety issue is on that list. The Shift Board, Rovo and any MCP client such as Claude all go through the same check, under the person's own Jira permissions.
 2. **Plant memory at the moment of failure.** When a machine fails the same way again, the fix from last time appears on the board, on the Jira issue and in Vicis's answer, without anyone searching.
 3. **One handover for people and agents.** The same ranking rules and the same five actions serve the Shift Board, the Rovo agent and any MCP client, so everyone gets the same answer.
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
+
+**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** five tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
 
 | Looking for | Section |
 |---|---|
@@ -33,11 +35,11 @@ At 07:00 the day supervisor opens the Shift Board. The leak, the quarantine and 
 
 ## Why shift handover matters
 
-A plant on three shifts hands over 1,095 times a year. Each time, what the last shift learned has to reach the next one.
+A plant on three shifts hands over three times a day. Each handover is a chance for a warning to get lost.
 
 When it doesn't, the cost can be severe. The UK Health and Safety Executive notes that the Cullen Report into the Piper Alpha disaster found failure of information transmission at shift handover to be one contributing factor, and that most handover accidents involved planned maintenance work ([HSE, shift handover](https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm)). In a plant that already logs its breakdowns, safety issues and quality holds in Jira, the information exists. What is missing is a handover built from it.
 
-**Who it's for:** production and maintenance supervisors in plants that raise maintenance, safety and quality work in Jira or Jira Service Management. Plants that log breakdowns only in a separate CMMS need those issues in Jira first (see [Limits](#limits-and-whats-next)).
+**Who it's for:** many plants still hand over on paper logbooks, whiteboards or group chats, apart from the system where the work is logged. Vicis Works is for production and maintenance supervisors whose maintenance, safety and quality work is already in Jira or Jira Service Management, so the handover costs no extra typing. Plants that log breakdowns only in a separate CMMS need those issues in Jira first (see [Limits](#limits-and-whats-next)).
 
 ## Built the way a good handover works
 
@@ -57,21 +59,19 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 ## What it does
 
 - **Shift Board**, in four tabs, one per job:
-  - **Start of shift:** the **3 things you must know** as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once all three are ticked. A turn taken by mistake can be given back by the person who took it.
+  - **Start of shift:** the **3 things you must know**, plus any other open safety or line-down item, as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once every item is ticked. A turn taken by mistake can be given back by the person who took it.
   - **Board:** every open item as a card, in a column for its production line. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag), with what was **fixed** on the shift below.
   - **End of shift:** this shift so far, and the outgoing supervisor's notes for the next shift.
   - **Settings:** Plant settings, for Jira admins only.
 - **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
-- **Automatic handover.** An hourly job builds the handover within the hour after a shift ends and publishes it to Confluence; opening the board builds it at once. Later refreshes don't change the page, so it stays a record of what was handed over.
+- **Automatic handover.** An hourly job builds the handover within the hour after a shift ends and publishes it to Confluence; opening the board builds it at once. Board and agent refreshes never change the page. Only a Jira admin's **Rebuild handover** rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **MCP tools.** The same five actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
-Electronic logbooks such as Shiftconnector or j5, and CMMS apps such as MaintainX, are separate systems that people fill in by hand. Vicis Works builds the handover from work already in Jira.
-
 ## Designed for the floor
 
-- **Three items, not thirty.** Only the top three go on the checklist, so it gets read. Every other safety and line-down item stays at the top of the Board tab.
+- **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Board tab.
 - **A gate, not a reminder.** Take the turn stays locked until each Must know item is ticked. The same rule applies when the turn is taken through Rovo or MCP.
 - **Colour only where it means something.** Red and amber are for safety and line status; everything else is plain text, so a stopped line stands out.
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
@@ -81,7 +81,7 @@ Electronic logbooks such as Shiftconnector or j5, and CMMS apps such as Maintain
 
 ## The handover for any agent (MCP)
 
-The five Rovo actions are also exposed as MCP tools through `rovo:mcp`:
+Vicis Works is built to be run by agents as well as people. Its five actions are MCP tools through `rovo:mcp`, and the read-and-sign rule holds there too:
 
 | Tool | Does |
 |---|---|
@@ -91,15 +91,16 @@ The five Rovo actions are also exposed as MCP tools through `rovo:mcp`:
 | `take-the-turn` | Takes the turn, only after the person confirms each Must know item |
 | `leave-handover-note` | Saves a note for the next shift, optionally as a signed comment on the issue |
 
-Every call is checked against the signed-in person's own Jira permissions, and a call that doesn't say who is asking gets nothing. An open skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:
+Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. An open skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:
 
-> **User:** Brief me on the last shift.
-> *The agent calls `get-shift-brief` and lists the three Must know items: the oil leak, the quality hold, Moulder-07.*
-> **User:** I've read all three. I'm taking over.
+> **User:** I'm taking over.
+> *The agent calls `take-the-turn`. Nothing is recorded: the three Must know items come back to be read first.*
+> **Agent:** Before you take the turn, please confirm you've read: the oil leak beside Conveyor-2, the quality hold on batch 4471, and Moulder-07's overheating.
+> **User:** I've read all three.
 > *The agent calls `take-the-turn` with the three keys in `mustKnowRead`.*
 > **Agent:** Done: you've taken the turn for the night shift's handover.
 
-If the person hasn't confirmed the items, `take-the-turn` records nothing and returns the items to show first.
+MCP clients show their own approval prompt before a write. The server also refuses `take-the-turn` unless every current Must know key is passed in `mustKnowRead`, and the skill tells agents never to fill it in for the person.
 
 To connect: a site admin turns on tools at **admin.atlassian.com → your site → Connected apps → Vicis Works → View app details → Tools → Enable tools**, for both the Jira and the Confluence installation. Then add `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` as an MCP server (for example `claude mcp add --transport http vicis-works <url>`) and sign in.
 
@@ -115,7 +116,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com → your site �
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
 | Forge storage (KVS) | Handovers, notes, read ticks, the turn record, Plant settings |
 
-No outside servers: the app declares no external network access, so plant data stays inside Atlassian, and the Forge CLI reports it as eligible for Runs on Atlassian.
+No outside servers: the app declares no external network access, runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
 ```
 Jira (PLANT project)                      Vicis Works (Forge)
@@ -142,14 +143,15 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Rules, not a model, decide what matters.** Ranking is plain code in [`src/lib/brief.js`](src/lib/brief.js): safety first, then lines that are down, quality holds, breakdowns, with points for priority, activity and age.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 76 tests with `node:test`: shift maths across time zones, ranking, plant memory, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions with Forge mocked.
+- **Tested.** 77 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
 - The app reads as itself, so it checks each person's own Jira permissions on every call: browse the plant project to read, Add Comments to post a note, Jira admin for settings and demo data.
 - If Jira's permission check is unavailable, people can still read the handover, so a safety item is never hidden at shift change, but every change is refused.
-- Take the turn is saved with a conditional write: two people pressing it at the same moment can't both get it.
+- Take the turn is saved with a Forge KVS conditional write (`keyPolicy: 'FAIL_IF_EXISTS'`): two people pressing it at the same moment can't both get it.
 - Notes are capped at 500 characters and post only on issues in the plant project.
+- Known-fix pages are found as the app and returned as a title and link; opening one still applies Confluence permissions, so keep the plant's known-fix space open to everyone who can see the plant project.
 - No external network access; every scope is explained [below](#why-the-app-asks-for-these-scopes).
 
 ## Try it in five minutes
@@ -177,7 +179,7 @@ If your site already has a `PLANT` project, change the project key under Plant s
 | Scope | Why |
 |---|---|
 | `read:jira-work`, `read:jira-user` | Read the plant's issues and show who did what |
-| `write:jira-work` | Post handover notes as issue comments; demo setup creates issues |
+| `write:jira-work` | Post handover notes as issue comments; once per issue, an automatic comment when a machine fails the same way again, with last time's fix; demo setup creates issues |
 | `manage:jira-project`, `manage:jira-configuration`, `write:project:jira`, `write:project.component:jira` | **Set up demo data** only: create the PLANT project and its line components |
 | `read:space:confluence`, `read:page:confluence`, `search:confluence` | Find known-fix pages for a machine (plant memory) |
 | `write:page:confluence` | Write each shift's handover page |

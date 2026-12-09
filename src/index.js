@@ -24,8 +24,8 @@ export async function schedulerHandler(_event, context) {
 }
 
 /** The person talking to Vicis. Forge passes it in the invocation context. */
-const accountOf = (payload, context) =>
-  context?.principal?.accountId ?? payload?.context?.accountId ?? payload?.context?.principal?.accountId ?? null;
+// Only the platform's own invocation context: never anything in the payload, which a caller fills in.
+const accountOf = (_payload, context) => context?.principal?.accountId ?? null;
 
 // Rovo actions receive the action inputs as the first argument.
 // Each call loads the site's Plant settings and checks that the person can see the plant project

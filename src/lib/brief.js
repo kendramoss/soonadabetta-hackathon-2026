@@ -182,7 +182,9 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
   const ranked = rank(openAtHandover);
-  const mustKnow = ranked.slice(0, 3);
+  // The top three, plus every other open safety or line-down item: the read-and-sign gate must
+  // never let a fourth safety issue through unread.
+  const mustKnow = ranked.filter((i, n) => n < 3 || i.category === 'safety' || i.category === 'line-down');
   const carryOvers = ranked
     .filter((i) => ms(i.openedAt) < start)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);

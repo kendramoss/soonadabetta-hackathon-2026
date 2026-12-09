@@ -186,3 +186,18 @@ test('the fix shown is the last real comment, not a bare status message', () => 
   });
   assert.equal(normaliseIssue(r).lastComment, 'Ahmad: replaced TC-3');
 });
+
+test('every open safety and line-down item is on the Must know checklist, even past three', () => {
+  n = 0;
+  const issues = [
+    raw({ labels: ['safety'], line: 'Line 1', opened: at(1) }),
+    raw({ labels: ['safety'], line: 'Line 2', opened: at(2) }),
+    raw({ labels: ['safety'], line: 'Line 3', opened: at(3) }),
+    raw({ labels: ['safety'], line: 'Line 1', opened: at(4) }),
+    raw({ labels: ['line-down'], line: 'Line 2', opened: at(5) }),
+    raw({ labels: ['breakdown'], line: 'Line 3', opened: at(6) }),
+  ].map((r) => normaliseIssue(r));
+  const brief = buildBrief({ issues, shift });
+  assert.equal(brief.mustKnow.length, 5);
+  assert.ok(!brief.mustKnow.some((i) => i.category === 'breakdown'));
+});
