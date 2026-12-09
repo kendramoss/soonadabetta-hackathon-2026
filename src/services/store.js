@@ -62,6 +62,14 @@ export async function getReads(shiftKey, accountId) {
   return (await kvs.get(readsKey(shiftKey, accountId))) ?? [];
 }
 
+/** Mark several items read at once (Must know items confirmed in Rovo or an MCP agent). */
+export async function addReads(shiftKey, accountId, issueKeys) {
+  const current = await getReads(shiftKey, accountId);
+  const next = [...new Set([...current, ...issueKeys])];
+  if (next.length !== current.length) await kvs.set(readsKey(shiftKey, accountId), next);
+  return next;
+}
+
 export async function setRead(shiftKey, accountId, issueKey, read) {
   const current = await getReads(shiftKey, accountId);
   const next = read ? [...new Set([...current, issueKey])] : current.filter((k) => k !== issueKey);

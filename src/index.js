@@ -52,8 +52,26 @@ export const actionCarryOvers = safe(carryOvers);
 export const actionLineHistory = safe(lineHistory);
 
 // Write actions: Rovo asks the person to confirm before these run.
-export const actionTakeTurn = safe(async (_payload, accountId) => {
-  const ack = await takeTurn(accountId);
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+const keyList = (value) =>
+  String(value ?? '')
+    .split(/[\s,;]+/)
+    .map((k) => k.trim().toUpperCase())
+    .filter((k) => ISSUE_KEY.test(k));
+
+export const actionTakeTurn = safe(async (payload, accountId) => {
+  // Same read-and-sign rule as the board: the person confirms each Must know item first.
+  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead) });
+  if (ack.needsRead) {
+    return {
+      done: false,
+      message:
+        `Not recorded yet. Show the person each Must know item below and ask them to confirm they have read it. ` +
+        `Then call take-the-turn again with mustKnowRead set to the keys they confirmed.`,
+      shift: ack.shift,
+      mustKnowToConfirm: ack.needsRead,
+    };
+  }
   return ack.alreadyTaken
     ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
     : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };

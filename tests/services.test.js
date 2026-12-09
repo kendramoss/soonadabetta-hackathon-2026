@@ -342,3 +342,19 @@ test('a note on an issue checks permissions once (#88)', async () => {
   await resolvers.leaveNote({ payload: { text: 'Watch the belt.', issueKey: 'PLANT-1' }, context: { accountId: 'acc-1' } });
   assert.equal(calls.filter((c) => c.path === '/rest/api/3/permissions/check').length, 1);
 });
+
+test('takeTurn from Rovo or MCP: each Must know item must be confirmed as read first', async () => {
+  const shift = getPreviousShift(NOW);
+  const mustKnow = ['PLANT-1', 'PLANT-2', 'PLANT-3'].map((key) => ({ key, summary: `Item ${key}`, category: 'safety' }));
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, NOW.toISOString()), mustKnow });
+  const none = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: [], now: NOW });
+  assert.deepEqual(none.needsRead.map((i) => i.key), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
+  assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
+  // Keys outside Must know are ignored; confirmed ones are kept as the person's read ticks.
+  const some = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-1', 'PLANT-9'], now: NOW });
+  assert.deepEqual(some.needsRead.map((i) => i.key), ['PLANT-2', 'PLANT-3']);
+  assert.deepEqual(store.get(`reads:PLANT:${shift.key}:acc-1`), ['PLANT-1']);
+  const all = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-2', 'PLANT-3'], now: NOW });
+  assert.equal(all.alreadyTaken, false);
+  assert.equal(all.accountId, 'acc-1');
+});

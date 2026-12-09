@@ -5,7 +5,7 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { addNote, addReads, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 
 // CommonJS interop: see src/resolvers/index.js.
@@ -14,8 +14,13 @@ const api = apiModule.default ?? apiModule;
 const MAX_NOTE = 500;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
-/** "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it. */
-export async function takeTurn(accountId, { shiftKey, brief: given, now = new Date() } = {}) {
+/**
+ * "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it.
+ * With confirmedRead (Rovo and MCP), the same read-and-sign rule as the board applies: every
+ * Must know item must be confirmed as read first, or nothing is recorded and the unread items
+ * come back as needsRead for the agent to show.
+ */
+export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -29,6 +34,19 @@ export async function takeTurn(accountId, { shiftKey, brief: given, now = new Da
   const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now }));
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
+  if (confirmedRead) {
+    const mustKnow = brief.mustKnow ?? [];
+    const keys = new Set(mustKnow.map((i) => i.key));
+    const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k))));
+    const unread = mustKnow.filter((i) => !reads.has(i.key));
+    if (unread.length) {
+      return {
+        shift: brief.shift.label,
+        alreadyTaken: false,
+        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url })),
+      };
+    }
+  }
   const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
     accountId,
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
