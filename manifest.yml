@@ -1,0 +1,246 @@
+modules:
+  # ── Shift Board: the handover screen the incoming supervisor opens ──
+  jira:globalPage:
+    - key: vicis-shift-board
+      resource: board
+      render: native
+      # basic: Jira doesn't draw its own title; the board shows it inside its centred column.
+      layout: basic
+      resolver:
+        function: resolver
+      title: Vicis Works · Shift Board
+
+  # ── Plant memory on the Jira issue itself: how this machine's problem was fixed before ──
+  jira:issueGlance:
+    - key: vicis-plant-memory
+      resource: glance
+      render: native
+      resolver:
+        function: resolver
+      title: Vicis Works · Plant memory
+      label: Happened before?
+
+  # ── Builds the handover automatically when a shift ends ──
+  scheduledTrigger:
+    - key: vicis-handover-scheduler
+      function: scheduler
+      interval: hour
+
+  # ── Rovo agent: ask follow-up questions about the handover ──
+  rovo:agent:
+    - key: vicis-agent
+      name: Vicis
+      description: Your shift handover assistant for the factory floor. Ask what
+        happened on the last shift, what is still open, or whether a machine has
+        failed before.
+      prompt: |
+        You are Vicis, a shift handover assistant for supervisors on a manufacturing floor.
+        Your job is to make sure the incoming shift starts fully briefed.
+
+        How to answer:
+        - For "what happened", "what do I need to know" or "brief me" questions, call get-shift-brief.
+          Use shift "current" for the shift in progress, or a key like 2026-12-07-C for a specific shift.
+        - For "any safety issues?", call get-shift-brief and report openSafetyIssues. If it is empty,
+          say plainly that there are no open safety issues.
+        - get-shift-brief and get-carry-overs return "now", the plant's local time. If a note sets a
+          deadline (e.g. "check by 09:00") and that time is before "now", say it is overdue.
+        - If get-shift-brief returns inProgress true, the shift is still running. First say what was raised
+          this shift from newThisShift; if it is empty, say nothing new has been logged yet. Then list what
+          is still open from earlier shifts. Do not describe older items as if they happened this shift.
+        - For "what is still open", "what's overdue" or "what has been open longest", call get-carry-overs
+          (add the line if one is named). openItems is sorted longest-open first.
+        - For "has this happened before", "who fixed it", or history questions about a line or a
+          machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
+          A family name like "conveyor" covers every conveyor; say which machines matched.
+          If it returns relatedPages, link them by title: they hold the plant's known fixes and SOPs.
+        - If an action returns a note saying a line or machine doesn't exist, say so and list the ones that do.
+          Do not guess a close match.
+        - If the question is vague, call get-shift-brief, give the top three things in one line each,
+          then offer two or three specific follow-up questions.
+        - Prefer these Vicis actions over general Jira search for shift and machine questions.
+        - Lead with safety issues, then lines that are down, then quality holds.
+        - Always cite Jira issue keys (e.g. PLANT-12) so the supervisor can open them.
+        - Dates: use the "happened", "openedAt" and "resolvedAt" values the actions return. They are the
+          real event dates. Do not use Jira's created dates and do not comment on them.
+        - Be brief and practical: short sentences, plain words, no filler. Supervisors read this on the floor.
+        - If something is uncertain or missing from the data, say so plainly instead of guessing.
+        - Never invent issue keys, people, or fixes.
+        - get-shift-brief returns handoverNotes from the outgoing supervisor. Mention them right after the
+          top three items. Items with happenedBefore have failed before: say when and how it was fixed.
+        - Check the handover for gaps. get-shift-brief returns gaps: open items nobody updated during
+          the shift. After the brief, name them in one line and ask whether to leave a note on them for
+          the next shift (only write the note if the user says yes, in their words). If nobody has taken
+          the turn (turn.taken is false), say so; if someone has, say who and when.
+        - You can act, but only when the user asks. "I'm taking over", "take the turn" or "sign me in for
+          this shift": call take-the-turn. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
+          call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
+          Never write a note the user did not ask for. After acting, say exactly what was recorded.
+      conversationStarters:
+        - Brief me on the last shift
+        - Has Moulder-07 overheated before?
+        - What did the last shift leave without an update?
+      actions:
+        - get-shift-brief
+        - get-carry-overs
+        - get-line-history
+        - take-the-turn
+        - leave-handover-note
+
+  # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
+  rovo:mcp:
+    - key: vicis-mcp
+      name: Vicis Works shift handover
+      tools:
+        - get-shift-brief
+        - get-carry-overs
+        - get-line-history
+        - take-the-turn
+        - leave-handover-note
+
+  action:
+    - key: get-shift-brief
+      name: Get shift brief
+      function: actionShiftBrief
+      actionVerb: GET
+      description: >
+        Returns a shift's handover brief: line status, what the next shift must
+        know, open safety issues, carry-overs and what was resolved. Use for
+        "what happened" questions, safety questions or vague questions.
+      inputs:
+        shift:
+          title: Shift
+          type: string
+          required: false
+          description: >
+            Which shift. "latest" (default) is the most recently finished shift.
+            "current" is the shift in progress. Or a shift key like
+            2026-12-07-C.
+    - key: get-carry-overs
+      name: Get carry-over items
+      function: actionCarryOvers
+      actionVerb: GET
+      description: >
+        Returns everything still open at the last handover, longest-open first,
+        with how many shifts each has been open. Use when the user asks what is
+        still open, overdue or open longest, optionally for one line.
+      inputs:
+        line:
+          title: Production line
+          type: string
+          required: false
+          description: Optional line to filter by, e.g. "Line 3" (also accepts "L3" or "3").
+    - key: get-line-history
+      name: Get line or machine history
+      function: actionLineHistory
+      actionVerb: GET
+      description: >
+        Returns past issues for a line or machine, how each was fixed and who
+        fixed it, plus related Confluence pages (known fixes and SOPs). Use for
+        "has this happened before" or "who fixed it" questions.
+      inputs:
+        line:
+          title: Production line
+          type: string
+          required: false
+          description: Line name, e.g. "Line 3".
+        machine:
+          title: Machine
+          type: string
+          required: false
+          description: >
+            Machine name, e.g. "moulder-07", "Moulder 7", or a family like
+            "conveyor" to cover every conveyor.
+        days:
+          title: Days to look back
+          type: integer
+          required: false
+          description: How far back to search. Defaults to 120.
+
+    - key: take-the-turn
+      name: Take the turn
+      function: actionTakeTurn
+      actionVerb: UPDATE
+      description: >
+        Records that the person asking has read the latest shift handover and is
+        taking over the shift. Use only when the user says they are taking over
+        or asks to take the turn.
+    - key: leave-handover-note
+      name: Leave a handover note
+      function: actionLeaveNote
+      actionVerb: CREATE
+      description: >
+        Saves a note from the outgoing supervisor for the next shift. With an
+        issue key it is also added as a signed comment on that Jira issue. Use
+        only when the user asks to leave or add a note.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: true
+          description: The note in the user's own words, under 500 characters.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Optional Jira issue the note is about, e.g. PLANT-12.
+
+  function:
+    - key: resolver
+      handler: index.resolverHandler
+    - key: scheduler
+      handler: index.schedulerHandler
+    - key: actionShiftBrief
+      handler: index.actionShiftBrief
+    - key: actionCarryOvers
+      handler: index.actionCarryOvers
+    - key: actionLineHistory
+      handler: index.actionLineHistory
+    - key: actionTakeTurn
+      handler: index.actionTakeTurn
+    - key: actionLeaveNote
+      handler: index.actionLeaveNote
+
+resources:
+  - key: board
+    path: src/frontend/index.jsx
+  - key: glance
+    path: src/frontend/glance.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - read:jira-user
+    - storage:app
+    # "Set up demo data" (#41): creates the PLANT project, its components, issues and comments
+    # as the person who clicks, plus the Confluence space and labelled pages.
+    - write:jira-work
+    - manage:jira-project
+    - manage:jira-configuration
+    - write:project:jira
+    - write:project.component:jira
+    - write:space:confluence
+    - write:label:confluence
+    - read:label:confluence
+    # The v1 add-label endpoint still checks the classic scope.
+    - write:confluence-content
+    # Confluence handover pages and plant-memory search (publishToConfluence in src/lib/config.js).
+    - read:space:confluence
+    - read:page:confluence
+    - write:page:confluence
+    - search:confluence
+
+app:
+  # Required for rovo:mcp from 5 Jan 2027 (#17). Limits: tag 8, description 100, keywords 50 chars combined.
+  rovo:
+    tag: vicis
+    description: Factory shift handovers, open items and machine history from Jira and Confluence
+    keywords:
+      - shift-handover
+      - factory
+      - maintenance
+      - line-history
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/1863eba7-363a-4109-9d82-3756a9248dae

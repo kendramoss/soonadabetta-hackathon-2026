@@ -1,0 +1,151 @@
+import { CONFIG } from '../lib/config.js';
+import { AUTO_PREFIX, buildBrief, normaliseIssue } from '../lib/brief.js';
+import { kvs } from '@forge/kvs';
+import { getPreviousShift } from '../lib/shifts.js';
+import { addComment, getSiteUrl, projectExists, searchIssues } from './jira.js';
+import { getBrief, saveBrief } from './store.js';
+import { publishHandoverPage } from './confluence.js';
+
+/** Everything that could belong in a handover: recently touched issues plus anything still open. */
+function handoverJql() {
+  return `project = "${CONFIG.projectKey}" AND (updated >= -${CONFIG.lookbackHours}h OR statusCategory != Done) ORDER BY updated DESC`;
+}
+
+const HISTORY_DAYS = 120;
+
+// "Same kind of problem" for plant memory. A breakdown that stopped the line (line-down) and one
+// that didn't are the same machine failure; safety and quality holds stay separate.
+const KIND = { 'line-down': 'failure', breakdown: 'failure' };
+export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
+
+/** Fixed issues on these machines, newest first (null when Jira can't be searched). */
+async function pastFixes(machines, siteUrl) {
+  const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
+  try {
+    const raw = await searchIssues(
+      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
+      { max: 100 },
+    );
+    return raw.map((r) => normaliseIssue(r, siteUrl));
+  } catch (err) {
+    console.warn('Machine history lookup failed', err);
+    return null;
+  }
+}
+
+/**
+ * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
+ * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
+ */
+async function attachMachineHistory(brief, siteUrl, now) {
+  const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
+  if (!machines.length) return brief;
+  const past = await pastFixes(machines, siteUrl);
+  if (!past) return brief;
+  const memory = (issue) => memoryFor(issue, past, now);
+  const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
+  return { ...brief, open: withMemory(brief.open), mustKnow: withMemory(brief.mustKnow), carryOvers: withMemory(brief.carryOvers) };
+}
+
+/** This machine's earlier fixes for the same kind of problem, before this issue was raised. */
+export function memoryFor(issue, past, now) {
+  if (!issue.machine) return null;
+  const cutoff = now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
+  const before = past
+    // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
+    .filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category) && p.key !== issue.key)
+    .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
+    .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
+    .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
+  if (!before.length) return null;
+  const last = before[0];
+  return {
+    count: before.length,
+    days: HISTORY_DAYS,
+    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null },
+  };
+}
+
+/** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
+export async function issueMemory(issueKey, { now = new Date() } = {}) {
+  const siteUrl = await getSiteUrl();
+  const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
+  if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
+  const issue = normaliseIssue(raw[0], siteUrl);
+  if (!issue.machine) return { inPlant: true, machine: null };
+  const past = await pastFixes([issue.machine], siteUrl);
+  return { inPlant: true, machine: issue.machine, memory: past ? memoryFor(issue, past, now) : null, lookupFailed: !past };
+}
+
+/** Build a brief from live Jira data without storing it (for a shift still in progress). */
+export async function previewHandover(shift, { now = new Date() } = {}) {
+  const [raw, siteUrl] = await Promise.all([searchIssues(handoverJql()), getSiteUrl()]);
+  const issues = raw.map((r) => normaliseIssue(r, siteUrl));
+  return attachMachineHistory(buildBrief({ issues, shift, now, siteUrl }), siteUrl, now);
+}
+
+/** Fetch, build, store (and optionally publish) the brief for one shift. */
+/** Stored handover for a shift, refreshed (board only, not Confluence) when older than staleMs. */
+export const STALE_MS = 15 * 60 * 1000;
+export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS } = {}) {
+  const brief = await getOrCreateBrief(shift, { now });
+  if (now.getTime() - new Date(brief.generatedAt).getTime() <= staleMs) return brief;
+  return generateHandover(shift, { now, publish: false });
+}
+
+/**
+ * Build and store one shift's handover. With publish (the first build after a shift ends, whoever or
+ * whatever triggers it: the hourly job, the first board view, Vicis, an admin rebuild) it also writes
+ * the Confluence record and posts the automatic repeat-failure comments.
+ */
+export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
+  const brief = await previewHandover(shift, { now });
+  if (publish) brief.confluenceUrl = await publishHandoverPage(brief);
+  // A refresh keeps the page published when the shift ended: the record stays as handed over.
+  else brief.confluenceUrl = (await getBrief(shift.key))?.confluenceUrl ?? null;
+  await saveBrief(brief);
+  if (publish) await flagRepeats(brief);
+  return getBrief(shift.key);
+}
+
+/** Return the stored brief for a shift, generating it first if it doesn't exist yet. */
+export async function getOrCreateBrief(shift, opts = {}) {
+  return (await getBrief(shift.key)) ?? generateHandover(shift, opts);
+}
+
+/**
+ * Vicis acts on its own at shift end: when a failure raised this shift has happened before on the
+ * same machine, it comments on the issue with how it was fixed last time, so whoever works on it
+ * sees the fix in Jira, not only on the board. Once per issue.
+ */
+export async function flagRepeats(brief) {
+  const posted = [];
+  for (const issue of brief.open ?? []) {
+    if (!issue.seenBefore || issue.done || !issue.isNew) continue;
+    const key = `flagged:${CONFIG.projectKey}:${issue.key}`;
+    if (await kvs.get(key)) continue;
+    const { count, days, last } = issue.seenBefore;
+    const times = count + 1;
+    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${issue.machine} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
+    try {
+      await addComment(issue.key, text.slice(0, 1000));
+      await kvs.set(key, new Date().toISOString());
+      posted.push(issue.key);
+    } catch (err) {
+      console.warn('Repeat-failure comment failed', issue.key, err);
+    }
+  }
+  return posted;
+}
+
+/** Called hourly: build the brief for a shift that has just ended. */
+export async function runScheduledHandover(now = new Date()) {
+  // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
+  if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
+  const shift = getPreviousShift(now);
+  const sinceEnd = now.getTime() - shift.end.getTime();
+  if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
+  if (await getBrief(shift.key)) return { skipped: 'already generated', shift: shift.key };
+  const brief = await generateHandover(shift, { now });
+  return { generated: brief.shift.key };
+}

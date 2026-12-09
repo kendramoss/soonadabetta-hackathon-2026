@@ -1,0 +1,25 @@
+{
+  "name": "vicis-works",
+  "version": "0.1.0",
+  "description": "Vicis Works: shift handovers for the factory floor. Atlassian Forge app for Jira, Confluence and Rovo.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks tests/*.test.js",
+    "lint": "forge lint",
+    "deploy": "forge deploy",
+    "seed": "node scripts/seed.mjs"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

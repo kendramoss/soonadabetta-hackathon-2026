@@ -1,0 +1,344 @@
+// Service and action tests with Forge mocked: storage in memory, Jira as a small fake.
+// Run with --experimental-test-module-mocks (see package.json).
+import { test, mock, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+// ── In-memory Forge storage ──
+const store = new Map();
+mock.module('@forge/kvs', {
+  namedExports: {
+    kvs: {
+      get: async (k) => (store.has(k) ? structuredClone(store.get(k)) : undefined),
+      set: async (k, v, opts) => {
+        if (opts?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(k)) throw new Error('Key already exists');
+        store.set(k, structuredClone(v));
+      },
+      delete: async (k) => void store.delete(k),
+    },
+  },
+});
+
+// ── Fake Jira: each test sets `jira` to answer requests ──
+let jira = () => ({ status: 404, body: {} });
+const calls = [];
+const respond = ({ status = 200, body = {} }) => ({
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+});
+const requester = () => ({
+  requestJira: async (path, opts = {}) => {
+    const call = { path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null };
+    calls.push(call);
+    return respond(jira(call));
+  },
+  requestConfluence: async () => respond({ status: 404 }),
+});
+const api = { asApp: requester, asUser: requester };
+mock.module('@forge/api', {
+  defaultExport: api,
+  namedExports: { route: (strings, ...vals) => strings.reduce((s, str, i) => s + str + (i < vals.length ? encodeURIComponent(vals[i]) : ''), '') },
+});
+// Resolver handlers are kept by name, so tests can call them as the board does.
+const resolvers = {};
+mock.module('@forge/resolver', {
+  defaultExport: class {
+    define(name, fn) {
+      resolvers[name] = fn;
+    }
+    getDefinitions() {
+      return {};
+    }
+  },
+});
+
+const { leaveNote, takeTurn, giveBackTurn, noteShift } = await import('../src/services/turn.js');
+const { checkAccess } = await import('../src/services/permissions.js');
+const { saveSettings, loadSettings } = await import('../src/services/settings.js');
+const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
+const { CONFIG } = await import('../src/lib/config.js');
+const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
+const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
+
+const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
+
+/** A Jira that knows one user, the PLANT project, and who may see it. */
+const plantJira = ({ admin = true, browse = true, comment = true, permissionsStatus = 200 } = {}) => (call) => {
+  if (call.path.startsWith('/rest/api/3/user?')) return { body: { displayName: 'Siti Rahman' } };
+  if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT' } };
+  if (call.path === '/rest/api/3/permissions/check') {
+    if (permissionsStatus !== 200) return { status: permissionsStatus, body: { error: 'nope' } };
+    return {
+      body: {
+        globalPermissions: admin ? ['ADMINISTER'] : [],
+        projectPermissions: [
+          { permission: 'BROWSE_PROJECTS', projects: browse ? [10001] : [] },
+          { permission: 'ADD_COMMENTS', projects: comment ? [10001] : [] },
+        ],
+      },
+    };
+  }
+  if (/\/rest\/api\/3\/issue\/PLANT-\d+\/comment$/.test(call.path)) return { status: 201, body: { id: '1' } };
+  if (call.path === '/rest/api/3/search/jql') return { body: { issues: [] } };
+  if (call.path === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://plant.example' } };
+  return { status: 404, body: {} };
+};
+
+beforeEach(async () => {
+  store.clear();
+  calls.length = 0;
+  jira = plantJira();
+  await loadSettings();
+});
+
+test('leaveNote: signed comment on the issue, and stored for the next shift', async () => {
+  const result = await leaveNote('acc-1', { text: '  Chase stores for the PP top-up.  ', issueKey: 'plant-4', now: NOW });
+  const comment = calls.find((c) => c.method === 'POST' && c.path.endsWith('/comment'));
+  assert.equal(comment.path, '/rest/api/3/issue/PLANT-4/comment');
+  assert.equal(comment.body.body.content[0].content[0].text, 'Siti Rahman (handover note): Chase stores for the PP top-up.');
+  assert.equal(result.note.issueKey, 'PLANT-4');
+  assert.deepEqual(
+    store.get(`notes:PLANT:${getShiftAt(NOW).key}`).map((n) => n.text),
+    ['Chase stores for the PP top-up.'],
+  );
+});
+
+test('leaveNote refuses empty notes, bad keys and other projects', async () => {
+  await assert.rejects(leaveNote('acc-1', { text: '   ', now: NOW }), /empty/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: '4', now: NOW }), /not an issue key/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: 'HR-9', now: NOW }), /only adds notes to PLANT/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(501), now: NOW }), /under 500/);
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0);
+});
+
+test('takeTurn: the first person keeps the turn', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  const first = await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
+  assert.equal(first.displayName, 'Siti Rahman');
+  assert.equal(first.alreadyTaken, false);
+  const second = await takeTurn('acc-2', { shiftKey: shift.key, now: NOW });
+  assert.equal(second.alreadyTaken, true);
+  assert.equal(second.accountId, 'acc-1');
+});
+
+test('takeTurn: two people at the same moment, the second is told who has it (#80)', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  // Both read the brief before either saves: the race the old read-then-write lost.
+  const [a, b] = await Promise.all([
+    takeTurn('acc-1', { shiftKey: shift.key, now: NOW }),
+    takeTurn('acc-2', { shiftKey: shift.key, now: NOW }),
+  ]);
+  assert.deepEqual([a.alreadyTaken, b.alreadyTaken].sort(), [false, true]);
+  assert.equal(a.accountId, b.accountId);
+  assert.equal(store.get(`ack:PLANT:${shift.key}`).accountId, a.accountId);
+});
+
+test('checkAccess reads admin, browse and comment from Jira', async () => {
+  assert.deepEqual(await checkAccess('acc-1'), { admin: true, browse: true, comment: true, checked: true });
+  jira = plantJira({ admin: false, browse: false, comment: false });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, comment: false, checked: true });
+  assert.deepEqual(await checkAccess(null), { admin: false, browse: false, comment: false, checked: true });
+});
+
+test('checkAccess fails open for reading and closed for changes when Jira cannot answer', async () => {
+  jira = plantJira({ permissionsStatus: 500 });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: true, comment: false, checked: false });
+});
+
+test('leaveNote on an issue needs permission to comment there', async () => {
+  jira = plantJira({ comment: false });
+  await assert.rejects(leaveNote('acc-1', { text: 'x', issueKey: 'PLANT-4', now: NOW }), /can't add comments/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
+  // A note with no issue doesn't touch Jira issues, so it is still allowed.
+  assert.equal((await leaveNote('acc-1', { text: 'x', now: NOW })).saved, true);
+});
+
+test('notes in the first minutes of a shift go with the handover just given', async () => {
+  const morningStart = new Date('2026-12-07T23:00:00Z'); // 07:00 MYT
+  const early = new Date(morningStart.getTime() + 10 * 60 * 1000);
+  const later = new Date(morningStart.getTime() + 60 * 60 * 1000);
+  assert.equal(noteShift(early).key, getPreviousShift(early).key);
+  assert.equal(noteShift(later).key, getShiftAt(later).key);
+});
+
+test('giveBackTurn: only the person who took the turn can undo it', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  await takeTurn('acc-1', { shiftKey: shift.key, now: NOW });
+  await assert.rejects(giveBackTurn('acc-2', { shiftKey: shift.key }), /Only Siti Rahman/);
+  assert.equal((await giveBackTurn('acc-1', { shiftKey: shift.key })).undone, true);
+  assert.equal((await takeTurn('acc-2', { shiftKey: shift.key, now: NOW })).alreadyTaken, false);
+});
+
+test('Rovo actions refuse a call with no person behind it', async () => {
+  const brief = await actionShiftBrief({}, {});
+  assert.match(brief.error, /could not tell who is asking/);
+});
+
+test('Rovo actions refuse people who cannot browse the plant project', async () => {
+  jira = plantJira({ browse: false });
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-9' } });
+  assert.match(brief.error, /doesn't have access to the PLANT project/);
+  const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-9' } });
+  assert.match(note.error, /doesn't have access/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
+});
+
+test('settings: validated, saved per site, and applied to CONFIG', async () => {
+  await assert.rejects(saveSettings({ timeZone: 'Mars/Olympus' }), /not a time zone/);
+  await assert.rejects(saveSettings({ projectKey: 'x' }), /not a Jira project key/);
+  await assert.rejects(saveSettings({ lines: ' , ' }), /at least one/);
+  const saved = await saveSettings({ timeZone: 'Europe/Berlin', projectKey: 'mill', lines: 'Press 1, Press 2, Press 1' });
+  assert.equal(saved.projectKey, 'MILL');
+  assert.deepEqual(saved.lines, ['Press 1', 'Press 2']);
+  assert.equal(CONFIG.timeZone, 'Europe/Berlin');
+  store.clear();
+  await loadSettings(); // another site with nothing saved gets the defaults back
+  assert.equal(CONFIG.projectKey, 'PLANT');
+  assert.equal(CONFIG.timeZone, 'Asia/Kuala_Lumpur');
+});
+
+test('plant memory: a line-down breakdown and a plain breakdown are the same kind of failure', () => {
+  assert.equal(sameKind('line-down', 'breakdown'), true);
+  assert.equal(sameKind('breakdown', 'breakdown'), true);
+  assert.equal(sameKind('safety', 'breakdown'), false);
+  assert.equal(sameKind('quality-hold', 'line-down'), false);
+});
+
+test('repeat failures get one automatic comment, with the last fix', async () => {
+  const brief = { open: [{ key: 'PLANT-7', machine: 'moulder-07', isNew: true, done: false, seenBefore: { count: 2, days: 120, last: { key: 'PLANT-3', summary: 'Moulder-07 overheating', fix: 'Replaced TC-3.' } } }] };
+  assert.deepEqual(await flagRepeats(brief), ['PLANT-7']);
+  const posted = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment'));
+  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time moulder-07 .* Replaced TC-3\./);
+  assert.deepEqual(await flagRepeats(brief), []); // once per issue
+});
+
+test('write actions are refused when Jira cannot confirm access', async () => {
+  jira = plantJira({ permissionsStatus: 500 });
+  const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-1' } });
+  assert.match(note.error, /nothing was changed/);
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
+  assert.equal(brief.error?.includes('nothing was changed') ?? false, false); // reading still works
+});
+
+test('the Confluence installation never runs the scheduler (only the Jira one does)', async () => {
+  const { schedulerHandler } = await import('../src/index.js');
+  const before = calls.length;
+  const res = await schedulerHandler({}, { installContext: 'ari:cloud:confluence::site/abc' });
+  assert.match(res.body, /confluence installation/);
+  assert.equal(calls.length, before);
+});
+
+test('own labels are checked when saved', async () => {
+  const { saveSettings } = await import('../src/services/settings.js');
+  await assert.rejects(saveSettings({ categoryLabels: 'urgent: hot' }), /not a category/);
+  const saved = await saveSettings({ categoryLabels: 'safety: hse' });
+  assert.equal(saved.categoryLabels, 'safety: hse');
+  await saveSettings({ categoryLabels: '' });
+});
+
+test('the shift brief tool says whether anyone has taken the turn', async () => {
+  jira = plantJira({});
+  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
+  assert.equal(brief.error, undefined);
+  assert.equal(brief.turn.taken, false);
+  assert.match(brief.turn.note, /Nobody has taken the turn/);
+});
+
+test('read-and-sign: the board takes the turn only after every Must know item is ticked', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, {
+    shift: { key: shift.key, label: 'Night shift' },
+    open: [], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {},
+    mustKnow: [{ key: 'PLANT-26' }, { key: 'PLANT-27' }],
+  });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context }), /PLANT-26, PLANT-27/);
+
+  await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-26', read: true }, context });
+  const { myReads } = await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-27', read: true }, context });
+  assert.deepEqual(myReads, ['PLANT-26', 'PLANT-27']);
+  // Ticks are per person: someone else has read nothing yet.
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context: { accountId: 'acc-2' } }), /Tick each/);
+
+  const ack = await resolvers.acknowledge({ payload: { shiftKey: shift.key }, context });
+  assert.equal(ack.alreadyTaken, false);
+  assert.equal(ack.displayName, 'Siti Rahman');
+});
+
+test('read ticks refuse bad issue keys and unknown shifts', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, mustKnow: [] });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'oops', read: true }, context }), /not an issue key/);
+  await assert.rejects(resolvers.markRead({ payload: { shiftKey: 'nope', issueKey: 'PLANT-1', read: true }, context }), /Unknown shift/);
+});
+
+test('plant memory for one issue: same machine, same kind, earlier, newest fix first', () => {
+  const issue = { key: 'PLANT-25', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
+  const past = [
+    { key: 'PLANT-34', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
+    { key: 'PLANT-35', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
+    { key: 'PLANT-36', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-37', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+  ];
+  const memory = memoryFor(issue, past, new Date('2026-12-08T03:00:00Z'));
+  assert.equal(memory.count, 2);
+  assert.equal(memory.last.key, 'PLANT-34');
+  assert.equal(memory.last.fix, 'Replaced TC-3.');
+  assert.equal(memoryFor({ ...issue, machine: null }, past, new Date()), null);
+});
+
+test('the issue glance says when an issue is not in the plant project', async () => {
+  assert.deepEqual(await issueMemory('OTHER-1'), { inPlant: false, projectKey: 'PLANT' });
+  const search = calls.find((c) => c.path === '/rest/api/3/search/jql');
+  assert.match(search.body.jql, /project = "PLANT" AND key = "OTHER-1"/);
+});
+
+// ── Efficiency (#86, #87, #88) ──
+const emptyBrief = (shift, generatedAt) => ({
+  shift: { key: shift.key, label: 'Night shift', name: 'Night' },
+  generatedAt,
+  open: [{ key: 'PLANT-1', summary: 'Belt jam', line: 'Line 1' }],
+  mustKnow: [],
+  carryOvers: [],
+  newThisShift: [],
+  resolvedThisShift: [],
+  counts: {},
+});
+
+test('checkAccess keeps the project id, and asks Jira again before saying no (#86)', async () => {
+  const projectGets = () => calls.filter((c) => c.path === '/rest/api/3/project/PLANT').length;
+  await checkAccess('acc-1');
+  await checkAccess('acc-1');
+  assert.equal(projectGets(), 1);
+  // A project made again under the same key has a new id: the kept one must not lock people out.
+  store.set('projectId:PLANT', '99999');
+  assert.equal((await checkAccess('acc-1')).browse, true);
+  assert.equal(store.get('projectId:PLANT'), '10001');
+});
+
+test('getBoard shows a stale handover at once; refreshBoard rebuilds it (#87)', async () => {
+  const shift = getPreviousShift(new Date());
+  const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, old));
+  const context = { accountId: 'acc-1' };
+  const board = await resolvers.getBoard({ context });
+  assert.equal(board.stale, true);
+  assert.equal(board.brief.generatedAt, old);
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/search/jql').length, 0, 'no Jira search before the board shows');
+  const fresh = await resolvers.refreshBoard({ payload: { shiftKey: shift.key }, context });
+  assert.equal(fresh.stale, false);
+  assert.notEqual(fresh.brief.generatedAt, old);
+  await assert.rejects(resolvers.refreshBoard({ payload: { shiftKey: '2020-01-01-A' }, context }), /Unknown shift/);
+});
+
+test('a note on an issue checks permissions once (#88)', async () => {
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  await resolvers.leaveNote({ payload: { text: 'Watch the belt.', issueKey: 'PLANT-1' }, context: { accountId: 'acc-1' } });
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/permissions/check').length, 1);
+});

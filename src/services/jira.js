@@ -1,0 +1,94 @@
+import apiModule, { route } from '@forge/api';
+
+// CommonJS interop: see src/resolvers/index.js.
+const api = apiModule.default ?? apiModule;
+
+export const ISSUE_FIELDS = [
+  'summary',
+  'issuetype',
+  'status',
+  'priority',
+  'components',
+  'labels',
+  'assignee',
+  'created',
+  'updated',
+  'resolutiondate',
+  'comment',
+];
+
+/** Run a JQL search with the enhanced search API, following pagination. */
+export async function searchIssues(jql, { max = 300 } = {}) {
+  const issues = [];
+  let nextPageToken;
+  do {
+    const res = await api.asApp().requestJira(route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jql,
+        fields: ISSUE_FIELDS,
+        properties: ['vicis'],
+        maxResults: 100,
+        ...(nextPageToken ? { nextPageToken } : {}),
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Jira search failed (${res.status}): ${await res.text()}`);
+    }
+    const data = await res.json();
+    issues.push(...(data.issues ?? []));
+    nextPageToken = data.nextPageToken;
+  } while (nextPageToken && issues.length < max);
+  if (nextPageToken) console.warn(`Jira search stopped at ${issues.length} issues (limit ${max}): ${jql}`);
+  return issues;
+}
+
+/**
+ * Base URL of the Jira site, for building issue links in briefs. Read on each call, never cached
+ * in the module: one warm function container can serve more than one installation.
+ */
+export async function getSiteUrl() {
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/serverInfo`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) return (await res.json()).baseUrl ?? '';
+  } catch (err) {
+    console.warn('Could not read site URL', err);
+  }
+  return '';
+}
+
+/**
+ * Display name for an account, read as the app. (A user call would make Atlassian show an
+ * "Allow access" screen before Take the turn works.)
+ */
+export async function getDisplayName(accountId) {
+  if (!accountId) return null;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/user?accountId=${accountId}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) return (await res.json()).displayName ?? null;
+  } catch (err) {
+    console.warn('Could not read current user', err);
+  }
+  return null;
+}
+
+/** Add a plain-text comment to an issue, as the app. */
+export async function addComment(issueKey, text) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } }),
+  });
+  if (!res.ok) throw new Error(`Comment on ${issueKey} failed (${res.status})`);
+}
+
+/** Whether the plant's Jira project exists (the scheduler skips sites that haven't set it up). */
+export async function projectExists(projectKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: { Accept: 'application/json' } });
+  return res.ok;
+}
