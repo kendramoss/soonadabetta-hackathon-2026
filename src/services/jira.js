@@ -1,4 +1,5 @@
 import apiModule, { route } from '@forge/api';
+import { CONFIG } from '../lib/config.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -91,4 +92,35 @@ export async function addComment(issueKey, text) {
 export async function projectExists(projectKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: { Accept: 'application/json' } });
   return res.ok;
+}
+
+/**
+ * Create a plant issue from a template, as the app. Tries the Task issue type and the template's
+ * priority; a project without either gets its first standard issue type, or no priority.
+ */
+export async function createPlantIssue(fieldsFor) {
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  const send = (opts) =>
+    api.asApp().requestJira(route`/rest/api/3/issue`, { method: 'POST', headers, body: JSON.stringify({ fields: fieldsFor(opts) }) });
+  let opts = { issueType: 'Task', withPriority: true };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const res = await send(opts);
+    if (res.ok) return res.json();
+    const text = await res.text();
+    if (res.status !== 400) throw new Error(`Creating the issue failed (${res.status}): ${text.slice(0, 300)}`);
+    if (/priority/i.test(text) && opts.withPriority) opts = { ...opts, withPriority: false };
+    else if (/issuetype|issue type/i.test(text) && opts.issueType === 'Task') opts = { ...opts, issueType: await firstIssueType() };
+    else throw new Error(`Creating the issue failed (400): ${text.slice(0, 300)}`);
+  }
+  throw new Error('Creating the issue failed: Jira refused the fields.');
+}
+
+async function firstIssueType() {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/createmeta/${CONFIG.projectKey}/issuetypes`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) return 'Task';
+  const data = await res.json();
+  const types = data.issueTypes ?? data.values ?? [];
+  return types.find((t) => !t.subtask)?.name ?? 'Task';
 }

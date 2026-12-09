@@ -358,3 +358,52 @@ test('takeTurn from Rovo or MCP: each Must know item must be confirmed as read f
   assert.equal(all.alreadyTaken, false);
   assert.equal(all.accountId, 'acc-1');
 });
+
+const breakdown = {
+  template: 'breakdown',
+  title: 'Moulder-05 hopper alarm',
+  line: 'Line 3',
+  machine: 'Moulder-05',
+  answers: { wrong: 'False low-level alarms', running: 'Running normally', done: 'Cleaned the sensor lens', next: 'Watch for repeats' },
+};
+/** plantJira, plus who may create issues and an issue-create endpoint. */
+const creatingJira = ({ create = true } = {}) => {
+  const base = plantJira();
+  return (call) => {
+    if (call.path === '/rest/api/3/permissions/check' && call.body?.projectPermissions?.[0]?.permissions?.includes('CREATE_ISSUES')) {
+      return { body: { projectPermissions: [{ permission: 'CREATE_ISSUES', projects: create ? [10001] : [] }] } };
+    }
+    if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: 'PLANT-99' } };
+    return base(call);
+  };
+};
+
+test('createItem: only from a template, with its labels, line and structured description', async () => {
+  jira = creatingJira();
+  const context = { accountId: 'acc-1' };
+  const made = await resolvers.createItem({ payload: breakdown, context });
+  assert.equal(made.key, 'PLANT-99');
+  assert.equal(made.url, 'https://plant.example/browse/PLANT-99');
+  const { fields } = calls.find((c) => c.path === '/rest/api/3/issue').body;
+  assert.deepEqual(fields.labels, ['breakdown', 'machine-moulder-05']);
+  assert.deepEqual(fields.components, [{ name: 'Line 3' }]);
+  assert.equal(fields.priority.name, 'High');
+  const headings = fields.description.content.filter((n) => n.type === 'heading').map((n) => n.content[0].text);
+  assert.deepEqual(headings, ["What's wrong?", 'Is the machine running?', 'What has been done so far?', 'What must the next shift do?']);
+  assert.match(JSON.stringify(fields.description), /Raised by Siti Rahman with the Breakdown template/);
+});
+
+test('createItem refuses no template, missing answers, unknown lines, and people who cannot create', async () => {
+  jira = creatingJira();
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, template: undefined }, context }), /Pick a template first/);
+  await assert.rejects(
+    resolvers.createItem({ payload: { ...breakdown, machine: '', answers: { ...breakdown.answers, next: ' ' } }, context }),
+    /Fill in the machine, "What must the next shift do\?"/,
+  );
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, line: 'Line 9' }, context }), /not a line in Plant settings/);
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, answers: { ...breakdown.answers, running: 'Maybe' } }, context }), /must be one of/);
+  jira = creatingJira({ create: false });
+  await assert.rejects(resolvers.createItem({ payload: breakdown, context }), /can't create issues/);
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/issue').length, 0, 'nothing created');
+});

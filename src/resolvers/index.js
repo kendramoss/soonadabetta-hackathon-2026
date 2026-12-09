@@ -9,7 +9,9 @@ import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } 
 import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
-import { checkAccess, requireAdmin, requireBrowse } from '../services/permissions.js';
+import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
+import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
+import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
 
@@ -191,6 +193,20 @@ define('leaveNote', async ({ payload, context }) => {
   const access = await requireBrowse(context.accountId, { write: true });
   const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined, access });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
+/**
+ * Add an item from the board. Only through a template: the template's required questions must be
+ * answered, so every item the next shift reads has the same parts in the same place.
+ */
+define('createItem', async ({ payload, context }) => {
+  await requireBrowse(context.accountId, { write: true });
+  const item = validateItem(payload, { lines: CONFIG.lines });
+  await requireCreate(context.accountId);
+  const by = (await getDisplayName(context.accountId)) ?? undefined;
+  const created = await createPlantIssue((opts) => itemFields(item, { projectKey: CONFIG.projectKey, by, ...opts }));
+  const siteUrl = await getSiteUrl();
+  return { key: created.key, url: `${siteUrl}/browse/${created.key}`, title: item.title, line: item.line };
 });
 
 /** Plant settings: time zone, project, Confluence space, lines. Jira admins only. */

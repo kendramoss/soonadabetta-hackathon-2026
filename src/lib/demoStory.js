@@ -1,6 +1,7 @@
 // The demo story: a night shift on a plastics moulding floor, plus the plant's history.
 // Used by `npm run seed` and by the in-app "Set up demo data" button, so both create the same data.
 import { formatLocal } from './shifts.js';
+import { describeItem, templateById } from './templates.js';
 
 export const SEED_LABEL = 'vicis-seed';
 export const DEMO_PROJECT_NAME = 'Plant Floor';
@@ -31,7 +32,15 @@ export function demoStory(shift) {
       priority: 'Highest',
       openedAt: at(4 * H + 10 * 60 * 1000),
       occurredAt: at(5 * H + 40 * 60 * 1000),
-      description: 'Barrel zone 3 over-temperature alarm tripped. Line 3 stopped, then restarted at 80% speed.',
+      template: 'breakdown',
+      machine: 'Moulder-07',
+      by: RAJ,
+      answers: {
+        wrong: `Barrel zone 3 over-temperature alarm. Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}.`,
+        running: 'Running at reduced speed',
+        done: 'Line 3 stopped. Maintenance cleaned the cooling water filter (half blocked) and restarted at 80% speed.',
+        next: `Keep Moulder-07 at 80%. Thermocouple TC-3 needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}: do not go back to full speed before that.`,
+      },
       comments: [
         `${RAJ}: Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}. Stopped the line, called maintenance.`,
         `${AHMAD}: Cleaned the cooling water filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}, do NOT go back to full speed before that.`,
@@ -44,7 +53,15 @@ export function demoStory(shift) {
       priority: 'High',
       openedAt: at(1 * H + 30 * 60 * 1000),
       occurredAt: at(2 * H),
-      description: 'Oil on the main walkway next to Conveyor-2. Slip hazard.',
+      template: 'safety',
+      machine: 'Conveyor-2',
+      by: RAJ,
+      answers: {
+        hazard: 'Hydraulic oil on the main walkway. Slip hazard.',
+        where: 'Line 1, walkway beside Conveyor-2. Source looks like the tensioner hydraulic line.',
+        safe: 'Cones and absorbent down, walkway taped off.',
+        next: 'Facilities to fix the leak (ticket raised). Check the tape and absorbent at the start of each shift until then.',
+      },
       comments: [
         `${RAJ}: Cones and absorbent down, walkway taped off. Source looks like the tensioner hydraulic line. Facilities ticket raised, nobody has fixed the leak yet.`,
       ],
@@ -56,7 +73,15 @@ export function demoStory(shift) {
       priority: 'High',
       openedAt: at(5 * H),
       occurredAt: at(6 * H),
-      description: 'Short shots found in hourly sample from Moulder-07, batch 4471.',
+      template: 'quality-hold',
+      machine: 'Moulder-07',
+      by: MEI,
+      answers: {
+        product: 'Cap housing, batch 4471, from Moulder-07.',
+        held: '1,200 pcs quarantined in the red cage.',
+        defect: 'Short shots in the hourly sample. Likely linked to the zone 3 overheating.',
+        next: 'QA to re-inspect. Do not release until QA signs it off.',
+      },
       comments: [`${MEI}: 1,200 pcs quarantined in the red cage. Likely linked to the overheating. Do not release until QA re-inspects.`],
     },
     {
@@ -66,7 +91,14 @@ export function demoStory(shift) {
       priority: 'Medium',
       openedAt: at(6 * H + 30 * 60 * 1000),
       occurredAt: at(6 * H + 30 * 60 * 1000),
-      description: 'About 3 hours of material left at current rate.',
+      template: 'task',
+      machine: 'Dryer-2',
+      by: RAJ,
+      answers: {
+        what: 'Top up resin dryer 2 with PP granules.',
+        why: 'About 3 hours of material left at the current rate. Line 3 stops when it runs dry.',
+        next: 'Stores, first thing. Top-up requested but not delivered yet: chase stores.',
+      },
       comments: [`${RAJ}: Requested a top-up from stores, not delivered yet. Chase stores first thing.`],
     },
     {
@@ -77,7 +109,15 @@ export function demoStory(shift) {
       openedAt: at(50 * 60 * 1000),
       occurredAt: at(1 * H + 20 * 60 * 1000),
       resolvedAt: at(1 * H + 20 * 60 * 1000),
-      description: 'Labels jamming at the peel plate.',
+      template: 'breakdown',
+      machine: 'Label-printer-2',
+      by: RAJ,
+      answers: {
+        wrong: 'Labels jamming at the peel plate.',
+        running: 'Stopped',
+        done: 'Cleared the jam and replaced the label roll.',
+        next: 'Nothing: running fine since.',
+      },
       comments: [`${RAJ}: Cleared the jam and replaced the label roll. Running fine since.`],
       done: true,
     },
@@ -89,7 +129,12 @@ export function demoStory(shift) {
       openedAt: at(2 * H + 30 * 60 * 1000),
       occurredAt: at(3 * H + 15 * 60 * 1000),
       resolvedAt: at(3 * H + 15 * 60 * 1000),
-      description: 'Planned changeover.',
+      template: 'task',
+      by: RAJ,
+      answers: {
+        what: 'Planned changeover of Line 1 to SKU 88-B.',
+        next: 'Production team, this shift. First-off approval by QA after the changeover.',
+      },
       comments: [`${RAJ}: Done in 45 min, first-off approved.`],
       done: true,
     },
@@ -101,7 +146,15 @@ export function demoStory(shift) {
       priority: 'Medium',
       openedAt: at(-2 * 8 * H - 3 * H),
       occurredAt: at(3 * H),
-      description: 'Belt edge fraying on the drive side. Running, but it will get worse.',
+      template: 'breakdown',
+      machine: 'Conveyor-2',
+      by: AHMAD,
+      answers: {
+        wrong: 'Belt edge fraying on the drive side. It will get worse.',
+        running: 'Running normally',
+        done: 'Replacement belt ordered, ETA tomorrow.',
+        next: 'Inspect the belt edge at each shift start until the new belt is fitted.',
+      },
       comments: [`${AHMAD}: Replacement belt ordered, ETA tomorrow. Inspect at each shift start until then.`],
     },
     {
@@ -111,7 +164,14 @@ export function demoStory(shift) {
       priority: 'Medium',
       openedAt: at(-8 * H + 2 * H),
       occurredAt: at(-8 * H + 5 * H),
-      description: 'Pallet stacking slightly off-centre.',
+      template: 'task',
+      machine: 'Palletiser-2',
+      by: SITI,
+      answers: {
+        what: 'Robot gripper calibration is drifting: pallets stack slightly off-centre.',
+        why: 'Off-centre stacks can topple in the warehouse.',
+        next: 'Book a vendor visit. Re-teaching position 4 helped but did not fix it.',
+      },
       comments: [`${SITI}: Re-taught position 4, better but still drifting. Vendor visit needed.`],
     },
     // ── Previous shift, resolved ──
@@ -123,7 +183,15 @@ export function demoStory(shift) {
       openedAt: at(-6 * H),
       occurredAt: at(-5 * H),
       resolvedAt: at(-5 * H),
-      description: 'False low-level alarms.',
+      template: 'breakdown',
+      machine: 'Moulder-05',
+      by: SITI,
+      answers: {
+        wrong: 'False low-level alarms from the hopper level sensor.',
+        running: 'Running normally',
+        done: 'Sensor lens was dusty. Cleaned it and the alarm cleared.',
+        next: 'Nothing.',
+      },
       comments: [`${SITI}: Sensor lens was dusty. Cleaned and alarm cleared.`],
       done: true,
     },
@@ -136,7 +204,15 @@ export function demoStory(shift) {
       openedAt: at(-41 * D),
       occurredAt: at(-41 * D + 6 * H),
       resolvedAt: at(-41 * D + 6 * H),
-      description: 'Over-temperature on barrel zone 3.',
+      template: 'line-down',
+      machine: 'Moulder-07',
+      by: AHMAD,
+      answers: {
+        what: 'Moulder-07 stopped on a barrel zone 3 over-temperature alarm.',
+        cause: 'Failing thermocouple TC-3 giving bad readings, plus a partly blocked cooling water filter.',
+        done: 'Replaced TC-3 and cleaned the filter.',
+        next: 'Restart per the Line 3 start-up SOP.',
+      },
       comments: [
         `${AHMAD}: Root cause was a failing thermocouple TC-3 giving bad readings, plus a partly blocked cooling water filter. Replaced TC-3 and cleaned the filter. See Confluence: "Moulder-07 overheating fix".`,
       ],
@@ -150,7 +226,15 @@ export function demoStory(shift) {
       openedAt: at(-88 * D),
       occurredAt: at(-88 * D + 3 * H),
       resolvedAt: at(-88 * D + 3 * H),
-      description: 'Temperature alarm on Moulder-07.',
+      template: 'breakdown',
+      machine: 'Moulder-07',
+      by: AHMAD,
+      answers: {
+        wrong: 'Temperature alarm on Moulder-07.',
+        running: 'Stopped',
+        done: 'The cooling tower pump had tripped. Reset the pump; temperatures back to normal.',
+        next: 'Nothing.',
+      },
       comments: [`${AHMAD}: Cooling tower pump had tripped. Reset the pump, temperatures back to normal.`],
       done: true,
     },
@@ -162,7 +246,15 @@ export function demoStory(shift) {
       openedAt: at(-20 * D),
       occurredAt: at(-20 * D + 2 * H),
       resolvedAt: at(-20 * D + 2 * H),
-      description: 'Belt edge fraying on the drive side.',
+      template: 'breakdown',
+      machine: 'Conveyor-2',
+      by: AHMAD,
+      answers: {
+        wrong: 'Belt edge fraying on the drive side.',
+        running: 'Running normally',
+        done: 'Belt was tracking off-centre and rubbing the side guide. Re-tracked it and moved the guide out 5 mm.',
+        next: 'Replace the belt if the edge frays again.',
+      },
       comments: [`${AHMAD}: Belt was tracking off-centre and rubbing the side guide. Re-tracked it and moved the guide out 5 mm. Replace the belt if the edge frays again.`],
       done: true,
     },
@@ -198,7 +290,9 @@ export function issueFields(item, { projectKey, issueType = 'Task', withPriority
     issuetype: { name: issueType },
     labels: [...item.labels, SEED_LABEL],
     components: [{ name: item.line }],
-    description: adf(item.description),
+    description: item.answers
+      ? describeItem({ template: templateById(item.template), line: item.line, machine: item.machine, answers: item.answers }, { by: item.by })
+      : adf(item.description),
     ...(withPriority ? { priority: { name: item.priority } } : {}),
   };
 }

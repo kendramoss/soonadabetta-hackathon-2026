@@ -10,8 +10,15 @@ import ForgeReconciler, {
   LinkButton,
   LoadingButton,
   Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   Popup,
   ProgressTracker,
+  RadioGroup,
   SectionMessage,
   Select,
   Spinner,
@@ -29,6 +36,7 @@ import ForgeReconciler, {
   xcss,
 } from '@forge/react';
 import { invoke, rovo } from '@forge/bridge';
+import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -88,7 +96,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
 const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know)/;
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues)/;
 function userMessage(msg) {
   const m = msg.match(USER_ERRORS);
   if (!m) return null;
@@ -373,7 +381,7 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
         <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
         <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
-        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated)</Label>
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
         <Textfield
@@ -434,7 +442,8 @@ function HelpContent() {
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
-          <Text>Board: every open item, in a column for its line. Hover a line's tag to see what it means.</Text>
+          <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+          <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
@@ -653,8 +662,134 @@ function BoardCard({ issue }) {
   );
 }
 
-/** The board view: one column per line, every open item as a card, like a kanban board. */
-function LineBoard({ lines, items }) {
+const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
+
+/**
+ * Add an item from the board. A template is required: it sets the kind of item and asks the
+ * questions the next shift needs answered. Fields are uncontrolled (see LeaveNote); picking another
+ * template remounts its questions empty.
+ */
+function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
+  const [templateId, setTemplateId] = useState(null);
+  const [title, setTitle] = useState('');
+  const [line, setLine] = useState(defaultLine ?? '');
+  const [machine, setMachine] = useState('');
+  const [priority, setPriority] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const template = TEMPLATES.find((t) => t.id === templateId);
+  const missing = !template
+    ? ['a template']
+    : [
+        !title.trim() && 'title',
+        !line && 'line',
+        template.machineRequired && !machine.trim() && 'machine',
+        ...template.fields.filter((f) => f.required && !String(answers[f.id] ?? '').trim()).map((f) => f.label),
+      ].filter(Boolean);
+  const setAnswer = (id, value) => setAnswers((a) => ({ ...a, [id]: value }));
+  const lineOptions = lines.map((l) => ({ label: l, value: l }));
+  const priorityOptions = PRIORITIES.map((p) => ({ label: p, value: p }));
+  const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers });
+  const req = (label, required) => (required ? `${label} (required)` : label);
+  return (
+    <ModalTransition>
+      <Modal onClose={onClose} width="large" label="Add an item">
+        <ModalHeader>
+          <ModalTitle>Add an item</ModalTitle>
+        </ModalHeader>
+        <ModalBody>
+          <Stack space="space.200">
+            <Text>Every item uses a template, so the next shift finds the same answers in the same place on every issue.</Text>
+            <Stack space="space.100">
+              <Label labelFor="vicis-template">1. What kind of item is it? (required)</Label>
+              <RadioGroup
+                name="vicis-template"
+                options={TEMPLATES.map((t) => ({ name: 'vicis-template', value: t.id, label: `${t.name}: ${t.hint}` }))}
+                onChange={(e) => {
+                  setTemplateId(e.target.value);
+                  setAnswers({});
+                  setPriority(null);
+                }}
+              />
+            </Stack>
+            {template ? (
+              <Stack key={template.id} space="space.150">
+                <Text>
+                  <Strong>2. The {template.name} template</Strong>
+                </Text>
+                <Label labelFor="vicis-item-title">{req('Short title', true)}</Label>
+                <Textfield id="vicis-item-title" maxLength={120} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
+                <Inline space="space.200" shouldWrap>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-line">{req('Line', true)}</Label>
+                    <Box xcss={{ minWidth: '180px' }}>
+                      <Select
+                        inputId="vicis-item-line"
+                        options={lineOptions}
+                        defaultValue={lineOptions.find((o) => o.value === line)}
+                        onChange={(o) => setLine(o?.value ?? '')}
+                      />
+                    </Box>
+                  </Stack>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
+                    <Textfield id="vicis-item-machine" placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
+                  </Stack>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-priority">Priority</Label>
+                    <Box xcss={{ minWidth: '140px' }}>
+                      <Select
+                        inputId="vicis-item-priority"
+                        options={priorityOptions}
+                        defaultValue={priorityOptions.find((o) => o.value === template.priority)}
+                        onChange={(o) => setPriority(o?.value ?? null)}
+                      />
+                    </Box>
+                  </Stack>
+                </Inline>
+                {template.fields.map((f) => (
+                  <Stack key={f.id} space="space.050">
+                    <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
+                    {f.choices ? (
+                      <Select
+                        inputId={`vicis-item-${f.id}`}
+                        options={f.choices.map((c) => ({ label: c, value: c }))}
+                        onChange={(o) => setAnswer(f.id, o?.value ?? '')}
+                      />
+                    ) : (
+                      <TextArea id={`vicis-item-${f.id}`} maxLength={1000} placeholder={`e.g. ${f.placeholder}`} onChange={(e) => setAnswer(f.id, e.target.value)} />
+                    )}
+                  </Stack>
+                ))}
+              </Stack>
+            ) : null}
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            {missing.length ? (
+              <Text size="small" color="color.text.subtle">
+                {`Still to fill: ${missing.join(', ')}`}
+              </Text>
+            ) : null}
+            <Button appearance="subtle" onClick={onClose}>
+              Cancel
+            </Button>
+            <LoadingButton appearance="primary" onClick={save} isLoading={busy === 'createItem'} isDisabled={!!busy || missing.length > 0}>
+              Add item
+            </LoadingButton>
+          </Inline>
+        </ModalFooter>
+      </Modal>
+    </ModalTransition>
+  );
+}
+
+/**
+ * The Lines view: one column per production line, with the items open on it, most urgent first.
+ * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
+ * issue is closed.
+ */
+function LineBoard({ lines, items, machines = {}, onAdd }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
   const loose = items.filter((i) => !i.line);
@@ -671,6 +806,11 @@ function LineBoard({ lines, items }) {
               </Inline>
               {c.line ? <LineTag line={c.line} /> : null}
             </Inline>
+            {machines[c.name]?.length ? (
+              <Text size="small" color="color.text.subtle">
+                {`Machines: ${machines[c.name].map(cap).join(', ')}`}
+              </Text>
+            ) : null}
             {c.items.length ? (
               c.items.map((i) => <BoardCard key={i.key} issue={i} />)
             ) : (
@@ -678,6 +818,11 @@ function LineBoard({ lines, items }) {
                 Nothing open.
               </Text>
             )}
+            {onAdd && c.name !== 'No line' ? (
+              <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
+                + Add item
+              </Button>
+            ) : null}
           </Stack>
         </Box>
       ))}
@@ -692,6 +837,8 @@ function App({ onAskVicis }) {
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
+  const [adding, setAdding] = useState(null); // { line } while the Add item form is open
+  const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
 
   const setupDemo = async () => {
     setBusy('demoSetup');
@@ -918,6 +1065,14 @@ function App({ onAskVicis }) {
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes }));
     return !!result;
   };
+  const createItem = async (item) => {
+    const result = await run('createItem', item, 'adding the item');
+    if (!result) return;
+    setAdding(null);
+    setAdded(result);
+    // The Lines view is live, so the new card shows once this shift is read again.
+    loadCurrent();
+  };
   const saveSettings = async (settings) => {
     const result = await run('saveSettings', settings, 'saving Plant settings');
     // New time zone or project: load the board again (the server has already rebuilt the handover).
@@ -951,6 +1106,25 @@ function App({ onAskVicis }) {
   );
   const closed = brief.resolvedThisShift ?? [];
 
+  // The Lines view shows the floor as it is now (this shift so far) once that has loaded; until
+  // then, as it was handed over.
+  const live = data.current;
+  const lineItems = live ? live.open ?? [] : openItems;
+  const lineStatus = live ? live.lines : brief.lines;
+  const plantLines = (data.settings?.lines?.length ? data.settings.lines : (brief.lines ?? []).map((l) => l.line)).filter(
+    (n) => n && n !== 'Unassigned',
+  );
+  // Which machines each line has, from every item seen on it: answers "what is Line 3?".
+  const machines = {};
+  for (const i of [...openItems, ...closed, ...(live?.open ?? []), ...(live?.resolvedThisShift ?? [])]) {
+    if (!i.line || !i.machine) continue;
+    machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
+  }
+  const openAdd = (line) => {
+    setAdded(null);
+    setAdding({ line });
+  };
+
   const tabs = [
     {
       id: 'start',
@@ -969,6 +1143,29 @@ function App({ onAskVicis }) {
               <Text>Nothing open. A quiet shift.</Text>
             )}
           </Stack>
+          {closed.length ? (
+            <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+              <Text size="small" color="color.text.subtle">
+                Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
+              </Text>
+              {closed.map((i) => (
+                <Stack key={i.key} space="space.050">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance="success">Fixed</Lozenge>
+                    <Link href={i.url} openNewTab>
+                      {i.key}
+                    </Link>
+                    <Text>{i.summary}</Text>
+                  </Inline>
+                  {i.lastComment ? (
+                    <Text size="small">
+                      <Strong>How:</Strong> {i.lastComment}
+                    </Text>
+                  ) : null}
+                </Stack>
+              ))}
+            </Section>
+          ) : null}
           <Acknowledge
             brief={brief}
             me={data.me}
@@ -982,30 +1179,34 @@ function App({ onAskVicis }) {
       ),
     },
     {
-      id: 'board',
-      label: `Board (${openItems.length})`,
+      id: 'lines',
+      label: `Lines (${lineItems.length})`,
       panel: (
         <Stack space="space.300">
-          <LineBoard lines={brief.lines} items={openItems} />
-          {closed.length ? (
-            <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
-              {closed.map((i) => (
-                <Stack key={i.key} space="space.050">
-                  <Inline space="space.100" alignBlock="center" shouldWrap>
-                    <Link href={i.url} openNewTab>
-                      {i.key}
-                    </Link>
-                    <Text>{i.summary}</Text>
-                  </Inline>
-                  {i.lastComment ? (
-                    <Text size="small">
-                      <Strong>Outcome:</Strong> {i.lastComment}
-                    </Text>
-                  ) : null}
-                </Stack>
-              ))}
-            </Section>
+          <Inline spread="space-between" alignBlock="start" space="space.200">
+            <Stack space="space.050">
+              <Text>
+                Each column is one production line on the floor. Cards are the items open on that line, most urgent first.
+              </Text>
+              <Text size="small" color="color.text.subtle">
+                {`${live ? `Live: open right now, as of ${formatTime(new Date().toISOString(), tz)}.` : 'As handed over. Loading what is open right now…'} Cards don't move between columns: an item leaves its line when its Jira issue is closed. Open a card's key to update it.`}
+              </Text>
+            </Stack>
+            <Button appearance="primary" onClick={() => openAdd(null)}>
+              Add item
+            </Button>
+          </Inline>
+          {added ? (
+            <SectionMessage appearance="success" title="Item added">
+              <Text>
+                <Link href={added.url} openNewTab>
+                  {added.key}
+                </Link>{' '}
+                {`${added.title} is on ${added.line}. It will be in the next handover.`}
+              </Text>
+            </SectionMessage>
           ) : null}
+          <LineBoard lines={lineStatus} items={lineItems} machines={machines} onAdd={(line) => openAdd(line)} />
           <Stack space="space.100">
             <Text size="small" color="color.text.subtle">
               {`Updated ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). Now on: ${clock.current.label}.`}
@@ -1089,6 +1290,10 @@ function App({ onAskVicis }) {
 
       {problem}
 
+      {adding ? (
+        <AddItem lines={plantLines} defaultLine={adding.line} onClose={() => setAdding(null)} onCreate={createItem} busy={busy} />
+      ) : null}
+
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
       <Tabs
@@ -1096,8 +1301,8 @@ function App({ onAskVicis }) {
         shouldUnmountTabPanelOnChange={false}
         defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
         onChange={(index) => {
-          // Opening End of shift shows this shift so far without another click.
-          if (tabs[index]?.id === 'end' && !data.current && busy !== 'currentShift') loadCurrent();
+          // End of shift and Lines both show this shift so far: load it without another click.
+          if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
         }}
       >
         <TabList>
