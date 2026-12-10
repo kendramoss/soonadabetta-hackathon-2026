@@ -182,9 +182,15 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
   const ranked = rank(openAtHandover);
-  // The top three, plus every other open safety or line-down item: the read-and-sign gate must
-  // never let a fourth safety issue through unread.
-  const mustKnow = ranked.filter((i, n) => n < 3 || i.category === 'safety' || i.category === 'line-down');
+  // Must know (#127): the plant's top N, plus every open item in the always-categories, plus any
+  // item open long enough. Safety is always in: the read-and-sign gate must never let a safety
+  // issue through unread, whatever the settings say.
+  const top = Number.isInteger(cfg.mustKnowTop) ? cfg.mustKnowTop : 3;
+  const always = new Set(['safety', ...(cfg.mustKnowAlways ?? ['line-down'])]);
+  const after = Number(cfg.mustKnowAfterShifts) || 0;
+  const mustKnow = ranked.filter(
+    (i, n) => n < top || always.has(i.category) || (after > 0 && i.shiftsOpen >= after),
+  );
   const carryOvers = ranked
     .filter((i) => ms(i.openedAt) < start)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);

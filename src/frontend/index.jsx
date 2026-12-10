@@ -600,6 +600,18 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
   const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
   const [ownLabels, setOwnLabels] = useState(settings.categoryLabels ?? '');
   const [aiLimit, setAiLimit] = useState(String(settings.aiDailyLimit ?? 20));
+  const [mkTop, setMkTop] = useState(settings.mustKnowTop ?? 3);
+  const [mkAlways, setMkAlways] = useState(new Set(settings.mustKnowAlways ?? ['safety', 'line-down']));
+  const [mkAfter, setMkAfter] = useState(settings.mustKnowAfterShifts ?? 0);
+  const topOptions = Array.from({ length: 10 }, (_, i) => ({ label: String(i + 1), value: i + 1 }));
+  const afterOptions = [0, 2, 3, 4, 6, 9, 12].map((n) => ({ label: n ? `${n} shifts` : 'Off', value: n }));
+  const toggleAlways = (cat, on) =>
+    setMkAlways((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(cat);
+      else next.delete(cat);
+      return next;
+    });
   const patternOptions = [
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
@@ -649,6 +661,48 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
           the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
         </Text>
+        <Heading size="small">Must know</Heading>
+        <Text size="small" color="color.text.subtle">
+          What the next supervisor must read and sign. Fixed rules: the same answer every time, never decided by AI.
+        </Text>
+        <Label labelFor="vicis-mk-top">Top items by rank</Label>
+        <Box xcss={{ maxWidth: '160px' }}>
+          <Select
+            inputId="vicis-mk-top"
+            options={topOptions}
+            defaultValue={topOptions.find((o) => o.value === mkTop)}
+            onChange={(o) => setMkTop(o?.value ?? 3)}
+          />
+        </Box>
+        <Text size="small">Plus every open item that is:</Text>
+        <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
+        <Checkbox
+          id="vicis-mk-line-down"
+          label="Line down"
+          isChecked={mkAlways.has('line-down')}
+          onChange={(e) => toggleAlways('line-down', e.target.checked)}
+        />
+        <Checkbox
+          id="vicis-mk-quality"
+          label="Quality hold"
+          isChecked={mkAlways.has('quality-hold')}
+          onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
+        />
+        <Checkbox
+          id="vicis-mk-breakdown"
+          label="Breakdown"
+          isChecked={mkAlways.has('breakdown')}
+          onChange={(e) => toggleAlways('breakdown', e.target.checked)}
+        />
+        <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
+        <Box xcss={{ maxWidth: '160px' }}>
+          <Select
+            inputId="vicis-mk-after"
+            options={afterOptions}
+            defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
+            onChange={(o) => setMkAfter(o?.value ?? 0)}
+          />
+        </Box>
         <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
         <Box xcss={{ maxWidth: '120px' }}>
           <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
@@ -668,6 +722,9 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
                 firstShiftStart: firstStart,
                 categoryLabels: ownLabels,
                 aiDailyLimit: Number(aiLimit),
+                mustKnowTop: mkTop,
+                mustKnowAlways: [...mkAlways],
+                mustKnowAfterShifts: mkAfter,
               })
             }
             isLoading={busy === 'saveSettings'}
@@ -787,6 +844,7 @@ function HelpContent() {
           <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
+          <Text>Must know: the top items by rank, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
           <Text>Settings: check Jira again, and find the saved copies of past handovers.</Text>
         </Stack>
