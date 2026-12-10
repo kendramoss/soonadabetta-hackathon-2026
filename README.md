@@ -1,6 +1,6 @@
 # Vicis Works
 
-**Shift handovers for the factory floor.** *Your turn, fully briefed.*
+**Shift handover for factory lines. The next supervisor reads and signs before taking over.** *Your turn, fully briefed.*
 
 Vicis Works turns each shift's Jira activity into a handover the next shift can't miss. The incoming supervisor sees the three things they must know, confirms each one as read, and takes the turn. The outgoing supervisor leaves a note on the issue it concerns, or types rough notes and lets Ask Vicis write them up. When a machine fails the way it failed before, Vicis shows how it was fixed last time. The same handover is on a Jira board, in Rovo chat, in Confluence, and in any MCP agent. It runs entirely on Atlassian, with no outside servers, so plant data never leaves the site.
 
@@ -20,6 +20,7 @@ Vicis Works turns each shift's Jira activity into a handover the next shift can'
 
 | Looking for | Section |
 |---|---|
+| Five real situations, step by step | [Use cases](#use-cases) |
 | The problem and who has it | [Why shift handover matters](#why-shift-handover-matters) |
 | How it follows safety guidance | [Built the way a good handover works](#built-the-way-a-good-handover-works) |
 | Design decisions | [Designed for the floor](#designed-for-the-floor) |
@@ -34,6 +35,55 @@ This is the demo story the app sets up on your own site, placed on the shift tha
 At 00:30 a hydraulic oil leak spreads across the walkway beside Conveyor-2. At 03:10 Moulder-07's barrel zone 3 hits 265°C. Maintenance finds the cooling water filter half blocked, cleans it and restarts at 80% speed, with one rule: don't go back to full speed until thermocouple TC-3 is checked. At 04:00 quality quarantines 1,200 cap housings with short shots. At 06:35 Raj, the night supervisor, leaves a note: keep Moulder-07 at 80%.
 
 At 07:00 the day supervisor opens the Shift Board. The leak, the quarantine and Moulder-07 are the three things to know, in that order. They tick each one before they can take the turn. Next to Moulder-07, the board says it has overheated twice in the last 120 days, and that last time the cause was a failing TC-3 and a blocked filter. The TC-3 check is due by 09:00, and they know it before anyone takes Moulder-07 back to full speed.
+
+## Use cases
+
+Five situations from the demo plant, with what Vicis Works shows and the exact steps. Set up the demo first ([Try it in five minutes](#try-it-in-five-minutes)).
+
+### 1. Moulder-07 overheats again
+
+**Situation:** Moulder-07's barrel zone 3 trips at 265°C on the night shift, and it has happened before.
+**What Vicis shows:** next to Moulder-07, a *Happened before* box: it overheated twice in the last 120 days, and last time the cause was a failing TC-3 thermocouple and a blocked filter. Ask Vicis also suggests past fixes that sound like the problem in other words, and says why each one matched.
+
+1. Open **Apps → Vicis Works · Shift Board**. On **Start of shift**, read the *Happened before* box under Moulder-07.
+2. Open the Moulder-07 issue in Jira and click **Happened before?** under Details: the same history, where maintenance works.
+3. Click **Ask Vicis** and type *Has Moulder-07 overheated before?* Or describe it in your own words, such as *the moulder on Line 3 is running too hot again*.
+
+### 2. A safety leak carried across shifts
+
+**Situation:** the hydraulic oil leak beside Conveyor-2 is taped off but not fixed, and it is still open when the next shift arrives, and the one after.
+**What Vicis shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
+
+1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
+2. Tick **I've read** under each Must know item. The tracker fills.
+3. Click **Take the turn**. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+
+### 3. A night shift with no updates
+
+**Situation:** the Line 2 palletiser's gripper drift was raised on the previous shift, and nobody touched it all night.
+**What Vicis shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
+
+1. On **Start of shift** or **Lines**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
+2. Near the end of your shift, open **End of shift** and click **Show this shift so far** to see what the handover will contain.
+3. Click **Draft handover**, change anything you want, then **Post handover**. Nothing is posted until you click.
+
+### 4. Rough notes into a clear report
+
+**Situation:** a supervisor on the floor types what they'd say out loud: *c2 leaking again oil under belt told maint they said tmrw dont run fast*.
+**What Vicis shows:** a Breakdown write-up on Conveyor-2 (what's wrong, what's been done, what the next shift must do), with the original note underneath, word for word. It never adds a time, number or name the note didn't have.
+
+1. Open Rovo chat and pick **Vicis** (or click **Ask Vicis** on the board).
+2. Type *Write up my rough notes:* followed by the note.
+3. Read the preview. Correct it, or say yes to save it as a Jira item. If a required answer is missing, Vicis asks for it.
+
+### 5. Taking the turn away from the line-side PC
+
+**Situation:** the incoming supervisor is already walking the floor and wants to take the turn from Rovo chat, or from an AI assistant connected over MCP.
+**What Vicis shows:** the same read-and-sign rule as the board. The agent lists the Must know items, the supervisor confirms each one, and only then is the turn recorded in their name.
+
+1. In Rovo chat with **Vicis**, or in an MCP client connected to Vicis Works ([how to connect](#the-handover-for-any-agent-mcp)), type *Brief me on the last shift*.
+2. Type *I'm taking over*. The agent lists the Must know items to confirm.
+3. Confirm you have read each one. The agent takes the turn and says exactly what was recorded; Rovo and MCP clients ask you to approve the write first.
 
 ## Why shift handover matters
 
@@ -69,7 +119,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
-- **MCP tools.** The same six actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
+- **MCP tools.** The same seven actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
 ## Designed for the floor
@@ -84,7 +134,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 ## The handover for any agent (MCP)
 
-Vicis Works is built to be run by agents as well as people. Its six actions are MCP tools through `rovo:mcp`, and the read-and-sign rule holds there too:
+Vicis Works is built to be run by agents as well as people. Its seven actions are MCP tools through `rovo:mcp`, and the read-and-sign rule holds there too:
 
 | Tool | Does |
 |---|---|
