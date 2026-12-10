@@ -546,3 +546,16 @@ test('sign-off history: one entry per sign-off and give-back, never changed (#12
   assert.deepEqual(log.map((e) => `${e.event}:${e.accountId}:${e.via}`), ['given back:acc-1:board', 'signed:acc-1:agent']);
   assert.deepEqual(log[1].confirmed.map((i) => i.key), ['PLANT-1']);
 });
+
+test('admin-only resolvers refuse a person who is not a Jira admin (#143)', async () => {
+  jira = plantJira({ admin: false });
+  const context = { accountId: 'acc-2' };
+  for (const name of ['saveSettings', 'signoffs', 'setupStatus', 'demoSetup']) {
+    await assert.rejects(resolvers[name]({ payload: { step: 'finish', aiDailyLimit: 500 }, context }), /Only a Jira admin/, name);
+  }
+  // And nobody without access to the project can write anything.
+  jira = plantJira({ browse: false });
+  for (const name of ['leaveNote', 'markRead', 'acknowledge', 'giveBackTurn', 'regenerate', 'createItem']) {
+    await assert.rejects(resolvers[name]({ payload: { text: 'x', issueKey: 'PLANT-1', read: true }, context }), /access/, name);
+  }
+});
