@@ -1523,6 +1523,11 @@ function App({ onAskVicis }) {
               </Text>
             </SectionMessage>
           ) : null}
+          {!live && brief.storedTrim?.dropped ? (
+            <Text size="small" color="color.text.subtle">
+              {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
+            </Text>
+          ) : null}
           <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
         </Stack>
       ),

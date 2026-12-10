@@ -223,6 +223,11 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
 }
 
 /** A compact version for Rovo actions, so the agent gets signal, not noise. */
+/** What to tell people when the stored handover left out its lowest-ranked open items (#115). */
+export const trimNote = (n) =>
+  `${n} lower-ranked open item${n === 1 ? ' was' : 's were'} left out of this stored handover to fit storage. ` +
+  'Every Must know item is in it. The Lines tab on the Shift Board shows them all.';
+
 export function summariseForAgent(brief) {
   const slim = (i) => ({
     key: i.key,
@@ -249,6 +254,8 @@ export function summariseForAgent(brief) {
     newThisShift: (brief.newThisShift ?? []).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
+    // A busy plant's stored handover may leave out its lowest-ranked items (#115): say so.
+    ...(brief.storedTrim?.dropped ? { leftOut: trimNote(brief.storedTrim.dropped) } : {}),
     acknowledgement: brief.acknowledgement ?? null,
     // Open items nobody updated during the shift: ask whether to leave a note on them.
     gaps: brief.gaps ?? [],
