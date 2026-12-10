@@ -258,6 +258,20 @@ function HandoverNotes({ notes, timeZone }) {
   );
 }
 
+const draftBox = xcss({
+  padding: 'space.150',
+  borderRadius: 'border.radius.200',
+  borderWidth: 'border.width.outline',
+  borderStyle: 'solid',
+  borderColor: 'color.border.brand',
+  backgroundColor: 'color.background.accent.blue.subtlest',
+});
+const noteCard = xcss({
+  padding: 'space.150',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'elevation.surface.sunken',
+});
+
 /**
  * Draft handover (#106): Ask Vicis drafts the note from this shift's Jira work; the person edits
  * it and posts it. Nothing is saved until they press Post.
@@ -267,8 +281,8 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
   useEffect(() => setText(draft?.text ?? ''), [draft]);
   if (!draft) {
     return (
-      <Inline space="space.100" alignBlock="center">
-        <LoadingButton onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
+      <Inline space="space.150" alignBlock="center" shouldWrap>
+        <LoadingButton appearance="primary" onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
           Draft handover
         </LoadingButton>
         <Text size="small" color="color.text.subtle">
@@ -278,35 +292,63 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
     );
   }
   return (
-    <Stack space="space.100">
-      <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
-      <TextArea
-        key={`draft-${draft.at}`}
-        id="vicis-draft"
-        maxLength={1500}
-        minimumRows={8}
-        defaultValue={draft.text}
-        onChange={(e) => setText(e.target.value)}
-      />
-      <Inline space="space.100">
-        <LoadingButton
-          appearance="primary"
-          onClick={() => onPost(text)}
-          isLoading={busy === 'leaveNote'}
-          isDisabled={!!busy || !text.trim()}
-        >
-          Post handover
-        </LoadingButton>
-        <Button appearance="subtle" onClick={onDiscard} isDisabled={!!busy}>
-          Discard draft
-        </Button>
-      </Inline>
-    </Stack>
+    <Box xcss={draftBox}>
+      <Stack space="space.100">
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
+          <Lozenge appearance="inprogress">Not posted yet</Lozenge>
+        </Inline>
+        <TextArea
+          key={`draft-${draft.at}`}
+          id="vicis-draft"
+          maxLength={1500}
+          minimumRows={8}
+          defaultValue={draft.text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <Inline space="space.100" alignBlock="center">
+          <LoadingButton
+            appearance="primary"
+            onClick={() => onPost(text)}
+            isLoading={busy === 'leaveNote'}
+            isDisabled={!!busy || !text.trim()}
+          >
+            Post handover
+          </LoadingButton>
+          <Button appearance="subtle" onClick={onDiscard} isDisabled={!!busy}>
+            Discard draft
+          </Button>
+        </Inline>
+      </Stack>
+    </Box>
   );
 }
 
-/** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [], draft }) {
+/** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
+function LeftForNext({ notes }) {
+  const list = notes ?? [];
+  return (
+    <Section title="Already left for the next shift" count={String(list.length)}>
+      {list.length ? (
+        list.map((n) => (
+          <Box key={n.at} xcss={noteCard}>
+            <Stack space="space.050">
+              <NoteText note={n} />
+              <Text size="small" color="color.text.subtle">
+                {[noteBy(n), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+              </Text>
+            </Stack>
+          </Box>
+        ))
+      ) : (
+        <Text color="color.text.subtle">Nothing left yet. Notes and posted drafts show here.</Text>
+      )}
+    </Section>
+  );
+}
+
+/** Write the handover: Draft handover first, then a note of your own. Both are always there. */
+function WriteHandover({ onSave, busy, issues = [], draft }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -321,28 +363,11 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [], draft 
     }
   };
   return (
-    <Section title="Leaving at the end of this shift?" count={myNotes?.length || null}>
-      <Text size="small" color="color.text.subtle">
-        Your notes go with the handover for the {notesFor}. Pick an open item to also post the note on that issue,
-        signed with your name.
-      </Text>
-      {(myNotes ?? []).map((n) =>
-        n.drafted ? (
-          <Stack key={n.at} space="space.025">
-            <Text size="small">
-              <Strong>{noteBy(n)}:</Strong>
-            </Text>
-            <NoteText note={n} />
-          </Stack>
-        ) : (
-          <Text key={n.at} size="small">
-            <Strong>{n.by}:</Strong> {n.text}
-            {n.issueKey ? ` (on ${n.issueKey})` : ''}
-          </Text>
-        ),
-      )}
+    <Section title="Write the handover">
       {draft}
-      {soFar}
+      <Text size="small" color="color.text.subtle">
+        or write a note yourself
+      </Text>
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
         <TextArea
@@ -353,7 +378,7 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [], draft 
           onChange={(e) => setText(e.target.value)}
         />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
-        <Inline space="space.100" alignBlock="center">
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           <Box xcss={{ minWidth: '320px' }}>
             <Select
               key={`issue-${formKey}`}
@@ -373,39 +398,82 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [], draft 
   );
 }
 
-/** The outgoing side: what the handover for the shift in progress will contain so far. */
-function ShiftSoFar({ current, onLoad, busy, timeZone }) {
-  if (!current) {
-    return (
-      <Inline>
-        <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
-          Show this shift so far
-        </LoadingButton>
-      </Inline>
-    );
-  }
-  const raised = current.newThisShift ?? [];
-  const closed = current.resolvedThisShift ?? [];
+/** One open item this shift, in a line; the latest note and plant memory open on request. */
+function SoFarRow({ issue }) {
+  const [open, setOpen] = useState(false);
+  const urgent = URGENT.has(issue.category);
+  const hasMore = !!(issue.lastComment || issue.seenBefore);
   return (
-    <Stack space="space.150">
-      <Text size="small" color="color.text.subtle">
-        {`${current.shift.label} so far, as the next shift will see it at ${formatTime(current.endsAt, timeZone)}. `}
-        {`${raised.length} raised, ${closed.length} closed, ${current.gaps?.length ?? 0} carried in with no update yet.`}
-      </Text>
-      {(current.mustKnow ?? []).map((i, n) => (
-        <IssueRow key={i.key} issue={i} rank={n + 1} quietText="No update yet this shift" />
-      ))}
-      {current.gaps?.length ? (
+    <Stack space="space.050">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
+        <IssueLink issueKey={issue.key} url={issue.url} />
+        <Text>{issue.summary}</Text>
+        {issue.quiet ? (
+          <Text size="small" color="color.text.warning">
+            No update yet
+          </Text>
+        ) : null}
+        {hasMore ? (
+          <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
+            {open ? 'Hide note' : 'Show note'}
+          </Button>
+        ) : null}
+      </Inline>
+      {open && issue.lastComment ? (
         <Text size="small">
-          <Strong>No update yet this shift:</Strong> {current.gaps.map((g) => `${g.key} ${g.summary}`).join('; ')}
+          <Strong>Latest note:</Strong> {issue.lastComment}
         </Text>
       ) : null}
-      <Inline>
+      {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
+    </Stack>
+  );
+}
+
+/** The outgoing side: what the handover for the shift in progress will contain so far. */
+function ShiftSoFar({ current, onLoad, busy }) {
+  const [all, setAll] = useState(false);
+  if (!current) {
+    return (
+      <Section title="This shift so far">
+        <Inline>
+          <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
+            Show this shift so far
+          </LoadingButton>
+        </Inline>
+      </Section>
+    );
+  }
+  const raised = current.newThisShift?.length ?? 0;
+  const closed = current.resolvedThisShift?.length ?? 0;
+  const quiet = current.gaps?.length ?? 0;
+  // Must know first, then everything else still open, each once.
+  const seen = new Set();
+  const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
+  const shown = all ? items : items.slice(0, 3);
+  return (
+    <Section title="This shift so far">
+      <Inline space="space.100" shouldWrap>
+        <Lozenge>{`${raised} raised`}</Lozenge>
+        <Lozenge>{`${closed} closed`}</Lozenge>
+        <Lozenge appearance={quiet ? 'moved' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+      </Inline>
+      {items.length ? (
+        shown.map((i) => <SoFarRow key={i.key} issue={i} />)
+      ) : (
+        <Text color="color.text.subtle">Nothing is open.</Text>
+      )}
+      <Inline space="space.100">
+        {items.length > 3 ? (
+          <Button appearance="subtle" onClick={() => setAll((v) => !v)}>
+            {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
+          </Button>
+        ) : null}
         <Button appearance="subtle" onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
       </Inline>
-    </Stack>
+    </Section>
   );
 }
 
@@ -523,7 +591,7 @@ function HelpContent() {
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab and leave a note for the next shift. Pick an open item to post it on that issue too.</Text>
+          <Text>Open the End of shift tab. Press Draft handover and Ask Vicis writes it from this shift's Jira work; change anything, then post it. Or write a note yourself, and pick an open item to post it on that issue too, signed with your name.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
@@ -751,7 +819,7 @@ const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 
 /**
  * Add an item from the board. A template is required: it sets the kind of item and asks the
- * questions the next shift needs answered. Fields are uncontrolled (see LeaveNote); picking another
+ * questions the next shift needs answered. Fields are uncontrolled (see WriteHandover); picking another
  * template remounts its questions empty.
  */
 function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
@@ -1300,17 +1368,19 @@ function App({ onAskVicis }) {
       id: 'end',
       label: 'End of shift',
       panel: (
-        <LeaveNote
-          notesFor={data.notesFor ?? clock.next.label}
-          myNotes={data.myNotes}
-          onSave={saveNote}
-          busy={busy}
-          soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
-          issues={brief.open ?? []}
-          draft={
-            <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
-          }
-        />
+        <Stack space="space.300">
+          <Text color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
+          <LeftForNext notes={data.myNotes} />
+          <WriteHandover
+            onSave={saveNote}
+            busy={busy}
+            issues={brief.open ?? []}
+            draft={
+              <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
+            }
+          />
+          <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
+        </Stack>
       ),
     },
     {
