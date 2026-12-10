@@ -9,9 +9,15 @@ import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } 
 import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
-import { checkAccess, requireAdmin, requireBrowse } from '../services/permissions.js';
+import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
+import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
+import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
+import { draftHandover } from '../services/draft.js';
+import { cachedTranslation, getLanguage, setLanguage, tidyMyNote, translateNotes } from '../services/notes.js';
+import { aiUsage } from '../services/ai.js';
+import { LANGUAGES } from '../lib/noteFormat.js';
 
 const resolver = new Resolver();
 
@@ -47,20 +53,32 @@ define('getBoard', async ({ context }) => {
   const shift = getPreviousShift(now);
   const writing = noteShift(now);
   // Independent reads together (#86). The brief is only returned once access is confirmed.
-  const [access, stored, myNotes, myReads] = await Promise.all([
+  const [access, stored, myNotes, myReads, ai, myLanguage] = await Promise.all([
     checkAccess(context.accountId),
     getBrief(shift.key),
     getNotes(writing.key),
     getReads(shift.key, context.accountId),
+    aiUsage(now).catch(() => null),
+    getLanguage(context.accountId).catch(() => null),
   ]);
-  const base = { clock: clock(now), access: { admin: access.admin }, settings: currentSettings(), me: context.accountId };
+  const base = {
+    clock: clock(now),
+    access: { admin: access.admin },
+    settings: currentSettings(),
+    me: context.accountId,
+    ai,
+    languages: LANGUAGES,
+    myLanguage,
+  };
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
 
   let brief = stored;
   if (!brief) {
     try {
-      // First look at this shift: build it now (and publish it, as the scheduler would).
-      brief = await generateHandover(shift, { now });
+      // First look at this shift and the scheduler hasn't built it yet: build it now, but leave the
+      // Confluence page and repeat comments to the scheduler a few minutes later, so nobody waits on
+      // them to start reading (#103).
+      brief = await generateHandover(shift, { now, publish: false });
     } catch (err) {
       // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
       const status = await demoStatus().catch(() => null);
@@ -69,14 +87,28 @@ define('getBoard', async ({ context }) => {
     }
   }
   const stale = now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
-  const setup = isEmpty(brief) || access.admin ? await demoStatus().catch(() => null) : null;
+  // Only an empty board needs the demo status up front; Settings asks for it when opened (#103).
+  const setup = isEmpty(brief) ? await demoStatus().catch(() => null) : null;
   // Early in a shift, notes join the handover just given; otherwise the next one.
   const current = getShiftAt(now);
   const readers = writing.key === current.key ? getNextShift(now) : current;
   // In the last hour of a shift, whoever opens the board is most likely leaving: open on End of
   // shift for them (#89). The rest of the time the incoming side comes first.
   const focus = current.end.getTime() - now.getTime() <= ENDING_SOON_MS ? 'end' : 'start';
-  return { ...base, brief, stale, focus, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
+  // The reader's language, if this shift's notes were already translated into it (no AI here).
+  const notes = brief.notes ?? [];
+  const cached = myLanguage && notes.length ? await cachedTranslation(shift.key, myLanguage, notes.map((n) => n.text)).catch(() => null) : null;
+  const translation = cached
+    ? { language: myLanguage, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, cached[i]])) }
+    : null;
+  console.log(`getBoard ${Date.now() - now.getTime()} ms${stored ? '' : ' (built the handover)'}`);
+  return { ...base, brief, stale, focus, setup, myNotes, myReads, translation, notesFor: shiftLabel(readers) };
+});
+
+/** For Settings: how many demo issues exist, so Reset demo story shows only where there is one. */
+define('setupStatus', async ({ context }) => {
+  await requireAdmin(context.accountId);
+  return { setup: await demoStatus() };
 });
 
 /** The second half of a board load: rebuild a stale handover (board only, not Confluence). */
@@ -162,14 +194,18 @@ define('markRead', async ({ payload, context }) => {
  */
 define('acknowledge', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
+  // The board always names the handover it shows. Without one there is nothing to check the
+  // reads against, so nothing is recorded: the read-and-sign check is never skipped (#114).
   const shiftKey = payload?.shiftKey;
-  const brief = shiftKey ? await getBrief(shiftKey) : null;
-  if (brief && !brief.acknowledgement) {
+  if (!shiftKey) throw new Error('Open the handover on the Shift Board, tick each Must know item, then take the turn.');
+  const brief = await getBrief(shiftKey);
+  if (!brief) throw new Error('Unknown shift');
+  if (!brief.acknowledgement) {
     const reads = new Set(await getReads(shiftKey, context.accountId));
     const unread = (brief.mustKnow ?? []).map((i) => i.key).filter((k) => !reads.has(k));
     if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
   }
-  return takeTurn(context.accountId, { shiftKey, brief: brief ?? undefined });
+  return takeTurn(context.accountId, { shiftKey, brief });
 });
 
 /** "Happened before" on the Jira issue itself (issue glance). */
@@ -189,8 +225,63 @@ define('giveBackTurn', async ({ payload, context }) => {
 /** The outgoing supervisor leaves a note for the next shift (optionally on an issue). */
 define('leaveNote', async ({ payload, context }) => {
   const access = await requireBrowse(context.accountId, { write: true });
-  const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined, access });
+  const result = await leaveNote(context.accountId, {
+    text: payload?.text,
+    issueKey: payload?.issueKey || undefined,
+    drafted: payload?.drafted === true,
+    access,
+  });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
+/** The notes this shift has left so far: the board reads them again after Rovo may have added one. */
+define('myNotes', async ({ context }) => {
+  await requireBrowse(context.accountId);
+  return { myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
+/** Draft the handover from this shift's Jira work (#106). Saves nothing: the person edits and posts it. */
+define('draftHandover', async ({ context }) => {
+  await requireBrowse(context.accountId);
+  const { draft, draftedBy, shift, capped, replaces } = await draftHandover({ accountId: context.accountId });
+  return { draft: { text: draft, by: draftedBy, shift, capped, replaces }, ai: await aiUsage() };
+});
+
+/** Tidy my note (#130): the note in the Vicis format. Saves nothing. */
+define('tidyNote', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  const result = await tidyMyNote({ text: payload?.text, issueKey: payload?.issueKey || null });
+  return { tidy: { ...result, at: Date.now() }, ai: await aiUsage() };
+});
+
+/** Read the handover notes in another language (#108). Nothing is stored but the person's pick. */
+define('translateNotes', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  const language = await setLanguage(context.accountId, payload?.language);
+  const shift = getPreviousShift(new Date());
+  const brief = await getBrief(shift.key);
+  const notes = brief?.notes ?? [];
+  if (!language) return { translation: null, myLanguage: null };
+  const { translations, capped } = await translateNotes({ texts: notes.map((n) => n.text), language, cacheKey: shift.key });
+  return {
+    translation: { language, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, translations[i]])), capped },
+    myLanguage: language,
+    ai: await aiUsage(),
+  };
+});
+
+/**
+ * Add an item from the board. Only through a template: the template's required questions must be
+ * answered, so every item the next shift reads has the same parts in the same place.
+ */
+define('createItem', async ({ payload, context }) => {
+  await requireBrowse(context.accountId, { write: true });
+  const item = validateItem(payload, { lines: CONFIG.lines });
+  await requireCreate(context.accountId);
+  const by = (await getDisplayName(context.accountId)) ?? undefined;
+  const created = await createPlantIssue((opts) => itemFields(item, { projectKey: CONFIG.projectKey, by, ...opts }));
+  const siteUrl = await getSiteUrl();
+  return { key: created.key, url: `${siteUrl}/browse/${created.key}`, title: item.title, line: item.line };
 });
 
 /** Plant settings: time zone, project, Confluence space, lines. Jira admins only. */

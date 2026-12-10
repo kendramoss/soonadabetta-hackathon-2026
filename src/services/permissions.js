@@ -85,6 +85,31 @@ export async function requireComment(accountId, access) {
 
 export class AccessError extends Error {}
 
+/**
+ * Throws unless this person may create issues in the plant project. Asked only when someone adds
+ * an item, so board loads don't pay for it. Fails closed: if Jira can't answer, nothing is created.
+ */
+export async function requireCreate(accountId) {
+  const id = await projectId();
+  let allowed = false;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ accountId, projectPermissions: [{ permissions: ['CREATE_ISSUES'], projects: [Number(id)] }] }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      allowed = (data.projectPermissions ?? []).some(
+        (p) => p.permission === 'CREATE_ISSUES' && (p.projects ?? []).map(String).includes(String(id)),
+      );
+    }
+  } catch (err) {
+    console.warn('Create permission check failed; refusing', err);
+  }
+  if (!allowed) throw new AccessError(`You can't create issues in the ${CONFIG.projectKey} project. Ask a Jira admin for access.`);
+}
+
 export async function requireAdmin(accountId) {
   const access = await checkAccess(accountId);
   if (!access.admin) throw new AccessError('Only a Jira admin can do this. Ask a Jira admin to set up the demo or change Plant settings.');

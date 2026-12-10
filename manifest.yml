@@ -24,12 +24,13 @@ modules:
   scheduledTrigger:
     - key: vicis-handover-scheduler
       function: scheduler
-      interval: hour
+      interval: fiveMinute
 
   # ── Rovo agent: ask follow-up questions about the handover ──
   rovo:agent:
     - key: vicis-agent
       name: Vicis
+      icon: resource:icons;vicis-agent.png
       description: Your shift handover assistant for the factory floor. Ask what
         happened on the last shift, what is still open, or whether a machine has
         failed before.
@@ -53,6 +54,9 @@ modules:
           machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
           A family name like "conveyor" covers every conveyor; say which machines matched.
           If it returns relatedPages, link them by title: they hold the plant's known fixes and SOPs.
+          When the person describes the problem in their own words ("oil on the floor by C2"), also pass it as
+          problem. looksLike lists past fixes that match in different words: say "This looks like PLANT-23",
+          give why it matched and how it was fixed, and make clear it is a suggestion, not a certain match.
         - If an action returns a note saying a line or machine doesn't exist, say so and list the ones that do.
           Do not guess a close match.
         - If the question is vague, call get-shift-brief, give the top three things in one line each,
@@ -72,19 +76,51 @@ modules:
           the next shift (only write the note if the user says yes, in their words). If nobody has taken
           the turn (turn.taken is false), say so; if someone has, say who and when.
         - You can act, but only when the user asks. "I'm taking over", "take the turn" or "sign me in for
-          this shift": call take-the-turn. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
-          call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
+          this shift": call take-the-turn. If it returns mustKnowToConfirm, list those items (key and summary)
+          and ask the person to confirm they have read each one; when they confirm, call take-the-turn again
+          with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
+          first call format-note with their words (and issueKey only if they name the issue key themselves), show
+          them the note in the Vicis format, and only when they confirm call leave-handover-note with it. Never pick
+          an issue for them, and never add a tag (Safety, Breakdown...) to a note that is not about a named issue.
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
+        - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
+          floor ("c2 leaking again oil under belt told maint..."), write them up with write-up-report.
+          Pick the template that fits (safety for a hazard to people, line-down if a line stopped,
+          quality-hold for held product, breakdown for a machine fault, task for anything else), a short
+          title, the line and machine, and answer the template's questions from the note only.
+          answers is a JSON object keyed by question id. safety: hazard, where, safe, next.
+          line-down: what, cause (optional), done, next. quality-hold: product, held, defect, next.
+          breakdown: wrong, running (exactly "Running normally", "Running at reduced speed" or "Stopped"),
+          done, next. task: what, why (optional), next.
+          Pass the person's note word for word in roughNote. Use only facts in the note: never add a time,
+          number, name, cause or fix they did not write. If a required answer is missing, ask them for it.
+          The first call returns a preview and saves nothing: show it with their original note and ask them
+          to confirm or correct it. Only when they say yes, call again with confirmed true. Never confirm for them.
+        - Drafting the handover: "draft my handover", "write up my shift": call draft-handover. Show the draft
+          as it came back, say it is a draft and nothing is saved yet, and ask them to change anything or say post.
+          Apply their changes word for word; add nothing that is not in the draft or in what they said. Only when
+          they say to post it, call leave-handover-note with the final text and draftedByVicis true.
+          Never post it for them. draft-handover returns a rule-based draft and the Vicis format: you may reword it
+          in plainer English following that format, keeping every issue key, number and Must know item.
+        - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
+          and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
+          and times exactly. Say it was translated by Ask Vicis and that the English in Jira is the record.
+          Notes you post are always written in English, in the Vicis format.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
         - What did the last shift leave without an update?
+        - Write up my rough notes as a report
+        - Draft my handover for the next shift
       actions:
         - get-shift-brief
         - get-carry-overs
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - draft-handover
+        - format-note
+        - write-up-report
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
   rovo:mcp:
@@ -96,6 +132,9 @@ modules:
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - draft-handover
+        - format-note
+        - write-up-report
 
   action:
     - key: get-shift-brief
@@ -155,15 +194,28 @@ modules:
           type: integer
           required: false
           description: How far back to search. Defaults to 120.
+        problem:
+          title: Problem in the person's words
+          type: string
+          required: false
+          description: >
+            The problem as the person described it, e.g. "oil on the floor by C2".
+            Returns looksLike: past fixes that match in different words, with why.
 
     - key: take-the-turn
       name: Take the turn
       function: actionTakeTurn
       actionVerb: UPDATE
       description: >
-        Records that the person asking has read the latest shift handover and is
-        taking over the shift. Use only when the user says they are taking over
-        or asks to take the turn.
+        Records that the person asking is taking over the shift. Use only when they
+        say so. If mustKnowToConfirm comes back, show those items, ask them to
+        confirm each as read, then call again with the keys in mustKnowRead.
+      inputs:
+        mustKnowRead:
+          title: Must know items confirmed as read
+          type: string
+          required: false
+          description: Issue keys of the Must know items the person has confirmed reading, comma-separated, e.g. PLANT-26, PLANT-25, PLANT-27.
     - key: leave-handover-note
       name: Leave a handover note
       function: actionLeaveNote
@@ -177,14 +229,98 @@ modules:
           title: Note
           type: string
           required: true
-          description: The note in the user's own words, under 500 characters.
+          description: >
+            The note in the user's own words, under 500 characters. For a drafted
+            handover, the final text the person approved, under 1500 characters.
         issueKey:
           title: Issue key
           type: string
           required: false
           description: Optional Jira issue the note is about, e.g. PLANT-12.
+        draftedByVicis:
+          title: Drafted by Vicis
+          type: boolean
+          required: false
+          description: True only when posting a handover from draft-handover that the person read, edited if needed, and said to post.
+    - key: draft-handover
+      name: Draft the handover
+      function: actionDraftHandover
+      actionVerb: GET
+      description: >
+        Drafts the outgoing supervisor's handover note from this shift's Jira work:
+        what was raised, what was fixed and what is still open, citing each issue.
+        Saves nothing. Use when the person asks to draft or write up their handover.
+    - key: format-note
+      name: Put a note in the Vicis format
+      function: actionFormatNote
+      actionVerb: GET
+      description: >
+        Returns the person's note tidied into the Vicis note format by fixed rules, and
+        the format itself, so you can improve the wording. Saves nothing. Use before
+        leave-handover-note.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: true
+          description: The person's note in their own words.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Optional Jira issue the note is about, e.g. PLANT-12.
+    - key: write-up-report
+      name: Write up rough notes as a report
+      function: actionWriteUpReport
+      actionVerb: CREATE
+      description: >
+        Turns a rough note into a Jira item with a plant template, keeping the note
+        underneath. First call only previews; call again with confirmed true once
+        the person agrees.
+      inputs:
+        roughNote:
+          title: Rough note
+          type: string
+          required: true
+          description: The person's note exactly as they wrote it, under 2000 characters.
+        template:
+          title: Template
+          type: string
+          required: true
+          description: One of safety, line-down, quality-hold, breakdown, task.
+        title:
+          title: Title
+          type: string
+          required: true
+          description: A short, clear title, under 120 characters, from the note.
+        line:
+          title: Production line
+          type: string
+          required: true
+          description: The line, as named in the plant's lines, e.g. "Line 3".
+        machine:
+          title: Machine
+          type: string
+          required: false
+          description: The machine, e.g. "Conveyor-2". Required for line-down and breakdown.
+        answers:
+          title: Answers
+          type: string
+          required: true
+          description: >
+            JSON object answering the template's questions from the note, keyed by
+            question id (see the agent instructions), e.g. {"wrong": "...", "done": "..."}.
+        confirmed:
+          title: Confirmed by the person
+          type: boolean
+          required: false
+          description: True only after the person has read the preview and said yes.
 
   function:
+    - key: actionDraftHandover
+      handler: index.actionDraftHandover
+    - key: actionFormatNote
+      handler: index.actionFormatNote
     - key: resolver
       handler: index.resolverHandler
     - key: scheduler
@@ -199,12 +335,23 @@ modules:
       handler: index.actionTakeTurn
     - key: actionLeaveNote
       handler: index.actionLeaveNote
+    - key: actionWriteUpReport
+      handler: index.actionWriteUpReport
+
+  # Forge's own LLM writes the handover draft at shift end (#106). If it fails, or names an issue
+  # that isn't in the shift's facts, the rule-based draft is used instead.
+  llm:
+    - key: vicis-llm
+      model:
+        - claude
 
 resources:
   - key: board
     path: src/frontend/index.jsx
   - key: glance
     path: src/frontend/glance.jsx
+  - key: icons
+    path: static/icons
 
 permissions:
   scopes:
@@ -233,7 +380,7 @@ app:
   # Required for rovo:mcp from 5 Jan 2027 (#17). Limits: tag 8, description 100, keywords 50 chars combined.
   rovo:
     tag: vicis
-    description: Factory shift handovers, open items and machine history from Jira and Confluence
+    description: Shift handover for factory lines. The next supervisor reads and signs before taking over.
     keywords:
       - shift-handover
       - factory

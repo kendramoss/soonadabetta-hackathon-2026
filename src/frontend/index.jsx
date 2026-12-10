@@ -6,12 +6,18 @@ import ForgeReconciler, {
   Heading,
   Label,
   Inline,
-  Link,
   LinkButton,
   LoadingButton,
   Lozenge,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  ModalTitle,
+  ModalTransition,
   Popup,
   ProgressTracker,
+  RadioGroup,
   SectionMessage,
   Select,
   Spinner,
@@ -28,7 +34,8 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, rovo } from '@forge/bridge';
+import { invoke, rovo, router } from '@forge/bridge';
+import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -84,11 +91,36 @@ const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
     minute: '2-digit',
   });
 
+// A machine label as the plant writes it: moulder-07 → Moulder-07.
+const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
+/** A Jira comment as Vicis shows it: "Raj (outgoing supervisor): text" → the text, then who. */
+function NoteLine({ label, comment }) {
+  const m = /^([^:\n]{1,60}):\s+([\s\S]+)$/.exec(String(comment ?? ''));
+  return (
+    <Text size="small">
+      <Strong>{label}</Strong> {m ? m[2] : comment}
+      {m ? <Text size="small" color="color.text.subtle">{` — ${m[1]}`}</Text> : null}
+    </Text>
+  );
+}
+
+const AI_CALLS = new Set(['draftHandover', 'tidyNote', 'translateNotes']);
+/** While Ask Vicis writes: a line under the button, since it takes a while. */
+function AiWait({ busy, what = 'writing' }) {
+  if (!AI_CALLS.has(busy)) return null;
+  return (
+    <Inline space="space.075" alignBlock="center">
+      <Spinner size="small" />
+      <Text size="small" color="color.text.subtle">{`Ask Vicis is ${what}. This takes about 15 seconds.`}</Text>
+    </Inline>
+  );
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
 const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know)/;
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues)/;
 function userMessage(msg) {
   const m = msg.match(USER_ERRORS);
   if (!m) return null;
@@ -115,13 +147,32 @@ function ageText(issue) {
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
 }
 
+/**
+ * An issue key that opens the issue through Jira's own navigation, not a full page load. Some
+ * sites answer /browse/KEY and /jira/browse/KEY with redirects to each other while Atlassian moves
+ * Jira under /jira/, and a plain link can bounce between the two (#102). If navigation fails, the
+ * plain address opens in a new tab.
+ */
+function IssueLink({ issueKey, url }) {
+  const go = () =>
+    router.navigate({ target: 'issue', issueKey }).catch((err) => {
+      console.warn('Vicis Works: opening the issue in Jira failed, opening its address instead', err);
+      if (url) router.open(url);
+    });
+  return (
+    <Button appearance="link" spacing="none" onClick={go}>
+      {issueKey}
+    </Button>
+  );
+}
+
 function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
   // One coloured tag per row at most (safety and line-down only); everything else is plain grey text.
   const urgent = URGENT.has(issue.category);
   const meta = [
     !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'),
     issue.line,
-    issue.machine,
+    cap(issue.machine),
     showAge && issue.shiftsOpen != null ? ageText(issue) : null,
     issue.assignee && `owner ${issue.assignee}`,
     issue.quiet && quietText.toLowerCase(),
@@ -132,19 +183,13 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-        <Link href={issue.url} openNewTab>
-          {issue.key}
-        </Link>
+        <IssueLink issueKey={issue.key} url={issue.url} />
         <Text>{issue.summary}</Text>
       </Inline>
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
-      {issue.lastComment ? (
-        <Text size="small">
-          <Strong>Latest note:</Strong> {issue.lastComment}
-        </Text>
-      ) : null}
+      {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -163,11 +208,9 @@ function SeenBefore({ memory, machine }) {
     <Box xcss={memoryBox}>
       <Stack space="space.050">
         <Text size="small">
-          <Strong>Happened before:</Strong> {machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
+          <Strong>Happened before:</Strong> {cap(machine)} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
           time:{' '}
-          <Link href={last.url} openNewTab>
-            {last.key}
-          </Link>{' '}
+          <IssueLink issueKey={last.key} url={last.url} />{' '}
           {last.summary}.
         </Text>
         {last.fix ? (
@@ -191,13 +234,14 @@ function LineTag({ line }) {
   );
 }
 
-function Section({ title, count, children }) {
+function Section({ title, count, countNoun = ['item', 'items'], children }) {
   return (
     <Box xcss={card}>
       <Stack space="space.200">
         <Inline space="space.100" alignBlock="center">
           <Heading size="medium">{title}</Heading>
-          {count ? <Lozenge>{String(count)}</Lozenge> : null}
+          {/* A word with the number, so it isn't read out as a bare figure (#117). */}
+          {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
         </Inline>
         {children}
       </Stack>
@@ -205,62 +249,227 @@ function Section({ title, count, children }) {
   );
 }
 
-/** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
-function HandoverNotes({ notes, timeZone }) {
-  if (!notes?.length) return null;
+/** A note's text: a drafted handover keeps its lines (#106). */
+function NoteText({ note }) {
+  if (!note.drafted) return <Text>{note.text}</Text>;
   return (
-    <Section title="From the outgoing supervisor" count={notes.length}>
+    <Stack space="space.025">
+      {note.text.split('\n').map((line, i) => (
+        <Text key={i}>{line}</Text>
+      ))}
+    </Stack>
+  );
+}
+
+const noteBy = (n) => (n.drafted ? `Drafted by Ask Vicis, checked by ${n.by}` : n.by);
+
+/** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
+function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translation, onTranslate, busy }) {
+  const [language, setLanguage] = useState(myLanguage ?? null);
+  if (!notes?.length) return null;
+  const options = languages.map((l) => ({ label: l, value: l }));
+  const shown = translation?.byAt ?? {};
+  return (
+    <Section title="From the outgoing supervisor" count={notes.length} countNoun={['note', 'notes']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
-          <Text>{n.text}</Text>
+          <NoteText note={n} />
+          {shown[n.at] ? (
+            <Box xcss={translatedBox}>
+              <Stack space="space.025">
+                <NoteText note={{ ...n, text: shown[n.at] }} />
+                <Text size="small" color="color.text.subtle">{`Translated by Ask Vicis into ${translation.language}`}</Text>
+              </Stack>
+            </Box>
+          ) : null}
           <Text size="small" color="color.text.subtle">
-            {[n.by, formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+            {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
           </Text>
         </Stack>
       ))}
+      {options.length ? (
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Box xcss={{ minWidth: '240px' }}>
+            <Select
+              inputId="vicis-language"
+              placeholder="Read in another language"
+              isClearable
+              options={options}
+              defaultValue={options.find((o) => o.value === myLanguage)}
+              onChange={(o) => setLanguage(o?.value ?? null)}
+            />
+          </Box>
+          <LoadingButton
+            onClick={() => onTranslate(language)}
+            isLoading={busy === 'translateNotes'}
+            isDisabled={!!busy || (!language && !translation)}
+          >
+            {language ? 'Translate' : 'Show English only'}
+          </LoadingButton>
+        </Inline>
+      ) : null}
+      {busy === 'translateNotes' ? <AiWait busy={busy} what="translating" /> : null}
+      {translation?.capped ? (
+        <Text size="small" color="color.text.subtle">
+          {translation.capped}
+        </Text>
+      ) : translation && Object.values(shown).some((t) => !t) ? (
+        <Text size="small" color="color.text.subtle">
+          Some notes stay in English: their translation changed an issue key or a number.
+        </Text>
+      ) : null}
     </Section>
   );
 }
 
-/** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
+const draftBox = xcss({
+  padding: 'space.150',
+  borderRadius: 'border.radius.200',
+  borderWidth: 'border.width.outline',
+  borderStyle: 'solid',
+  borderColor: 'color.border.brand',
+  backgroundColor: 'color.background.accent.blue.subtlest',
+});
+const translatedBox = xcss({
+  paddingInlineStart: 'space.150',
+  borderInlineStartWidth: 'border.width.outline',
+  borderInlineStartStyle: 'solid',
+  borderInlineStartColor: 'color.border.brand',
+});
+const noteCard = xcss({
+  padding: 'space.150',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'elevation.surface.sunken',
+});
+
+/**
+ * Draft handover (#106): Ask Vicis drafts the note from this shift's Jira work; the person edits
+ * it and posts it. Nothing is saved until they press Post.
+ */
+function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
+  const [text, setText] = useState(draft?.text ?? '');
+  useEffect(() => setText(draft?.text ?? ''), [draft]);
+  if (!draft) {
+    return (
+      <Inline space="space.150" alignBlock="center" shouldWrap>
+        <LoadingButton appearance="primary" onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
+          Draft handover
+        </LoadingButton>
+        <Text size="small" color="color.text.subtle">
+          Ask Vicis writes it from this shift's Jira work. You check it before it's posted.
+        </Text>
+        {busy === 'draftHandover' ? <AiWait busy={busy} /> : null}
+      </Inline>
+    );
+  }
+  return (
+    <Box xcss={draftBox}>
+      <Stack space="space.100">
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
+          <Lozenge appearance="inprogress">Not posted yet</Lozenge>
+        </Inline>
+        {draft.replaces ? (
+          <Text size="small" color="color.text.subtle">
+            {`Your ${plural(draft.replaces, 'earlier note')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any note it still contains word for word, so the next shift reads each thing once.`}
+          </Text>
+        ) : null}
+        <Text size="small" color="color.text.subtle">
+          {draft.capped ?? (draft.by === 'ai' ? "Written by AI from this shift's Jira work. Check every line." : 'Written by the fixed rules.')}
+        </Text>
+        <TextArea
+          key={`draft-${draft.at}`}
+          id="vicis-draft"
+          maxLength={1500}
+          minimumRows={8}
+          defaultValue={draft.text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <Inline space="space.100" alignBlock="center">
+          <LoadingButton
+            appearance="primary"
+            onClick={() => onPost(text)}
+            isLoading={busy === 'leaveNote'}
+            isDisabled={!!busy || !text.trim()}
+          >
+            Post handover
+          </LoadingButton>
+          <Button appearance="subtle" onClick={onDiscard} isDisabled={!!busy}>
+            Discard draft
+          </Button>
+        </Inline>
+      </Stack>
+    </Box>
+  );
+}
+
+/** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
+function LeftForNext({ notes, timeZone }) {
+  const list = notes ?? [];
+  return (
+    <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
+      {list.length ? (
+        list.map((n) => (
+          <Box key={n.at} xcss={noteCard}>
+            <Stack space="space.050">
+              <NoteText note={n} />
+              <Text size="small" color="color.text.subtle">
+                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+              </Text>
+            </Stack>
+          </Box>
+        ))
+      ) : (
+        <Text color="color.text.subtle">Nothing left yet. Notes and posted drafts show here.</Text>
+      )}
+    </Section>
+  );
+}
+
+/** Write the handover: Draft handover first, then a note of your own. Both are always there. */
+function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
   const [issueKey, setIssueKey] = useState('');
   const [formKey, setFormKey] = useState(0);
+  const [tidy, setTidy] = useState(null);
   const save = async () => {
     const ok = await onSave({ text, issueKey: issueKey.trim() || undefined });
     if (ok) {
       setText('');
       setIssueKey('');
+      setTidy(null);
       setFormKey((k) => k + 1);
     }
   };
+  // Tidy my note (#130): the note comes back in the Vicis format; the box restarts from it.
+  const tidyUp = async () => {
+    const result = await onTidy({ text, issueKey: issueKey.trim() || undefined });
+    if (result) {
+      setTidy(result);
+      setText(result.text);
+    }
+  };
   return (
-    <Section title="Leaving at the end of this shift?" count={myNotes?.length || null}>
+    <Section title="Write the handover">
+      {draft}
       <Text size="small" color="color.text.subtle">
-        Your notes go with the handover for the {notesFor}. Pick an open item to also post the note on that issue,
-        signed with your name.
+        or write a note yourself
       </Text>
-      {(myNotes ?? []).map((n) => (
-        <Text key={n.at} size="small">
-          <Strong>{n.by}:</Strong> {n.text}
-          {n.issueKey ? ` (on ${n.issueKey})` : ''}
-        </Text>
-      ))}
-      {soFar}
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
         <TextArea
-          key={`note-${formKey}`}
+          key={`note-${formKey}-${tidy?.at ?? 0}`}
           id="vicis-note"
           maxLength={500}
+          minimumRows={4}
+          defaultValue={tidy?.text}
           placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
-        <Inline space="space.100" alignBlock="center">
+        <Inline space="space.100" alignBlock="center" shouldWrap>
           <Box xcss={{ minWidth: '320px' }}>
             <Select
               key={`issue-${formKey}`}
@@ -271,48 +480,101 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
               onChange={(o) => setIssueKey(o?.value ?? '')}
             />
           </Box>
-          <LoadingButton onClick={save} isLoading={busy === 'leaveNote'} isDisabled={!!busy || !text.trim()}>
+          <LoadingButton onClick={tidyUp} isLoading={busy === 'tidyNote'} isDisabled={!!busy || !text.trim()}>
+            Tidy my note
+          </LoadingButton>
+          <LoadingButton
+            appearance="primary"
+            onClick={save}
+            isLoading={busy === 'leaveNote'}
+            isDisabled={!!busy || !text.trim()}
+          >
             Leave note
           </LoadingButton>
         </Inline>
+        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" /> : null}
+        {tidy ? (
+          <Text size="small" color="color.text.subtle">
+            {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
+          </Text>
+        ) : null}
       </Stack>
     </Section>
   );
 }
 
+/** One open item this shift, in a line; the latest note and plant memory open on request. */
+function SoFarRow({ issue }) {
+  const [open, setOpen] = useState(false);
+  const urgent = URGENT.has(issue.category);
+  const hasMore = !!(issue.lastComment || issue.seenBefore);
+  return (
+    <Stack space="space.050">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
+        <IssueLink issueKey={issue.key} url={issue.url} />
+        <Text>{issue.summary}</Text>
+        {issue.quiet ? (
+          <Text size="small" color="color.text.warning">
+            No update yet
+          </Text>
+        ) : null}
+        {hasMore ? (
+          <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
+            {open ? 'Hide note' : 'Show note'}
+          </Button>
+        ) : null}
+      </Inline>
+      {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
+      {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
+    </Stack>
+  );
+}
+
 /** The outgoing side: what the handover for the shift in progress will contain so far. */
-function ShiftSoFar({ current, onLoad, busy, timeZone }) {
+function ShiftSoFar({ current, onLoad, busy }) {
+  const [all, setAll] = useState(false);
   if (!current) {
     return (
-      <Inline>
-        <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
-          Show this shift so far
-        </LoadingButton>
-      </Inline>
+      <Section title="This shift so far">
+        <Inline>
+          <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
+            Show this shift so far
+          </LoadingButton>
+        </Inline>
+      </Section>
     );
   }
-  const raised = current.newThisShift ?? [];
-  const closed = current.resolvedThisShift ?? [];
+  const raised = current.newThisShift?.length ?? 0;
+  const closed = current.resolvedThisShift?.length ?? 0;
+  const quiet = current.gaps?.length ?? 0;
+  // Must know first, then everything else still open, each once.
+  const seen = new Set();
+  const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
+  const shown = all ? items : items.slice(0, 3);
   return (
-    <Stack space="space.150">
-      <Text size="small" color="color.text.subtle">
-        {`${current.shift.label} so far, as the next shift will see it at ${formatTime(current.endsAt, timeZone)}. `}
-        {`${raised.length} raised, ${closed.length} closed, ${current.gaps?.length ?? 0} carried in with no update yet.`}
-      </Text>
-      {(current.mustKnow ?? []).map((i, n) => (
-        <IssueRow key={i.key} issue={i} rank={n + 1} quietText="No update yet this shift" />
-      ))}
-      {current.gaps?.length ? (
-        <Text size="small">
-          <Strong>No update yet this shift:</Strong> {current.gaps.map((g) => `${g.key} ${g.summary}`).join('; ')}
-        </Text>
-      ) : null}
-      <Inline>
+    <Section title="This shift so far">
+      <Inline space="space.100" shouldWrap>
+        <Lozenge>{`${raised} raised`}</Lozenge>
+        <Lozenge>{`${closed} closed`}</Lozenge>
+        <Lozenge appearance={quiet ? 'moved' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+      </Inline>
+      {items.length ? (
+        shown.map((i) => <SoFarRow key={i.key} issue={i} />)
+      ) : (
+        <Text color="color.text.subtle">Nothing is open.</Text>
+      )}
+      <Inline space="space.100">
+        {items.length > 3 ? (
+          <Button appearance="subtle" onClick={() => setAll((v) => !v)}>
+            {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
+          </Button>
+        ) : null}
         <Button appearance="subtle" onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
       </Inline>
-    </Stack>
+    </Section>
   );
 }
 
@@ -328,7 +590,7 @@ function zoneOptions(current) {
   return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
 }
 
-function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, progress }) {
+function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -337,6 +599,7 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   const [pattern, setPattern] = useState(settings.shiftPattern ?? '3x8');
   const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
   const [ownLabels, setOwnLabels] = useState(settings.categoryLabels ?? '');
+  const [aiLimit, setAiLimit] = useState(String(settings.aiDailyLimit ?? 20));
   const patternOptions = [
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
@@ -373,7 +636,7 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
         <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
         <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
-        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated)</Label>
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
         <Textfield
@@ -386,10 +649,26 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
           Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
           the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
         </Text>
+        <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
+        <Box xcss={{ maxWidth: '120px' }}>
+          <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
+        </Box>
+        <Text size="small" color="color.text.subtle">
+          {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
+        </Text>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
             onClick={() =>
-              onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines, shiftPattern: pattern, firstShiftStart: firstStart, categoryLabels: ownLabels })
+              onSave({
+                timeZone,
+                projectKey,
+                confluenceSpaceKey: spaceKey,
+                lines,
+                shiftPattern: pattern,
+                firstShiftStart: firstStart,
+                categoryLabels: ownLabels,
+                aiDailyLimit: Number(aiLimit),
+              })
             }
             isLoading={busy === 'saveSettings'}
             isDisabled={!!busy}
@@ -424,20 +703,23 @@ function HelpContent() {
         <Stack space="space.050">
           <Strong>Starting your shift?</Strong>
           <Text>Open the Start of shift tab.</Text>
-          <Text>1. Read each Must know item and tick "I've read this".</Text>
+          <Text>1. Read each Must know item and tick "I've read" under it.</Text>
           <Text>2. Ask Vicis about anything that isn't clear.</Text>
           <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab and leave a note for the next shift. Pick an open item to post it on that issue too.</Text>
+          <Text>Open the End of shift tab. Press Draft handover and Ask Vicis writes it from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
-          <Text>Board: every open item, in a column for its line. Hover a line's tag to see what it means.</Text>
+          <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+          <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
+          <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
+          <Text>Settings: check Jira again, and find the saved copies of past handovers.</Text>
         </Stack>
       </Stack>
     </Box>
@@ -449,7 +731,13 @@ function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
   return (
     <Inline spread="space-between" alignBlock="center">
-      <Heading size="large">Vicis Works · Shift Board</Heading>
+      {/* The same one line as the README, landing page and Devpost (#126). */}
+      <Stack space="space.025">
+        <Heading size="large">Vicis Works · Shift Board</Heading>
+        <Text size="small" color="color.text.subtle">
+          Shift handover for factory lines. The next supervisor reads and signs before taking over.
+        </Text>
+      </Stack>
       <Inline space="space.100" alignBlock="center">
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
@@ -573,9 +861,10 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
     <Box xcss={checked ? todoDone : todo}>
       <Stack space="space.150">
         <IssueRow issue={issue} rank={rank} />
+        {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
         <Checkbox
           id={`read-${issue.key}`}
-          label="I've read this"
+          label={`I've read ${issue.key}`}
           isChecked={checked}
           onChange={(e) => onToggle(issue.key, e.target.checked)}
         />
@@ -624,20 +913,18 @@ const boardCard = xcss({
 });
 
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
-function BoardCard({ issue }) {
+function BoardCard({ issue, live = false }) {
   const urgent = URGENT.has(issue.category);
   return (
     <Box xcss={boardCard}>
       <Stack space="space.075">
         <Inline space="space.075" alignBlock="center" shouldWrap>
           {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-          <Link href={issue.url} openNewTab>
-            {issue.key}
-          </Link>
+          <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
         <Text size="small" color="color.text.subtle">
-          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), issue.machine, issue.shiftsOpen != null && ageText(issue), issue.quiet && 'no update last shift']
+          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -653,8 +940,133 @@ function BoardCard({ issue }) {
   );
 }
 
-/** The board view: one column per line, every open item as a card, like a kanban board. */
-function LineBoard({ lines, items }) {
+
+/**
+ * Add an item from the board. A template is required: it sets the kind of item and asks the
+ * questions the next shift needs answered. Fields are uncontrolled (see WriteHandover); picking another
+ * template remounts its questions empty.
+ */
+function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
+  const [templateId, setTemplateId] = useState(null);
+  const [title, setTitle] = useState('');
+  const [line, setLine] = useState(defaultLine ?? '');
+  const [machine, setMachine] = useState('');
+  const [priority, setPriority] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const template = TEMPLATES.find((t) => t.id === templateId);
+  const missing = !template
+    ? ['a template']
+    : [
+        !title.trim() && 'title',
+        !line && 'line',
+        template.machineRequired && !machine.trim() && 'machine',
+        ...template.fields.filter((f) => f.required && !String(answers[f.id] ?? '').trim()).map((f) => f.label),
+      ].filter(Boolean);
+  const setAnswer = (id, value) => setAnswers((a) => ({ ...a, [id]: value }));
+  const lineOptions = lines.map((l) => ({ label: l, value: l }));
+  const priorityOptions = PRIORITIES.map((p) => ({ label: p, value: p }));
+  const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers });
+  const req = (label, required) => (required ? `${label} (required)` : label);
+  return (
+    <ModalTransition>
+      <Modal onClose={onClose} width="large" label="Add an item">
+        <ModalHeader>
+          <ModalTitle>Add an item</ModalTitle>
+        </ModalHeader>
+        <ModalBody>
+          <Stack space="space.200">
+            <Text>Every item uses a template, so the next shift finds the same answers in the same place on every issue.</Text>
+            <Stack space="space.100">
+              <Label labelFor="vicis-template">1. What kind of item is it? (required)</Label>
+              <RadioGroup
+                name="vicis-template"
+                options={TEMPLATES.map((t) => ({ name: 'vicis-template', value: t.id, label: `${t.name}: ${t.hint}` }))}
+                onChange={(e) => {
+                  setTemplateId(e.target.value);
+                  setAnswers({});
+                  setPriority(null);
+                }}
+              />
+            </Stack>
+            {template ? (
+              <Stack key={template.id} space="space.150">
+                <Text>
+                  <Strong>2. The {template.name} template</Strong>
+                </Text>
+                <Label labelFor="vicis-item-title">{req('Short title', true)}</Label>
+                <Textfield id="vicis-item-title" maxLength={120} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
+                <Inline space="space.200" shouldWrap>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-line">{req('Line', true)}</Label>
+                    <Box xcss={{ minWidth: '180px' }}>
+                      <Select
+                        inputId="vicis-item-line"
+                        options={lineOptions}
+                        defaultValue={lineOptions.find((o) => o.value === line)}
+                        onChange={(o) => setLine(o?.value ?? '')}
+                      />
+                    </Box>
+                  </Stack>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
+                    <Textfield id="vicis-item-machine" placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
+                  </Stack>
+                  <Stack space="space.050">
+                    <Label labelFor="vicis-item-priority">Priority</Label>
+                    <Box xcss={{ minWidth: '140px' }}>
+                      <Select
+                        inputId="vicis-item-priority"
+                        options={priorityOptions}
+                        defaultValue={priorityOptions.find((o) => o.value === template.priority)}
+                        onChange={(o) => setPriority(o?.value ?? null)}
+                      />
+                    </Box>
+                  </Stack>
+                </Inline>
+                {template.fields.map((f) => (
+                  <Stack key={f.id} space="space.050">
+                    <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
+                    {f.choices ? (
+                      <Select
+                        inputId={`vicis-item-${f.id}`}
+                        options={f.choices.map((c) => ({ label: c, value: c }))}
+                        onChange={(o) => setAnswer(f.id, o?.value ?? '')}
+                      />
+                    ) : (
+                      <TextArea id={`vicis-item-${f.id}`} maxLength={1000} placeholder={`e.g. ${f.placeholder}`} onChange={(e) => setAnswer(f.id, e.target.value)} />
+                    )}
+                  </Stack>
+                ))}
+              </Stack>
+            ) : null}
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            {missing.length ? (
+              <Text size="small" color="color.text.subtle">
+                {`Still to fill: ${missing.join(', ')}`}
+              </Text>
+            ) : null}
+            <Button appearance="subtle" onClick={onClose}>
+              Cancel
+            </Button>
+            <LoadingButton appearance="primary" onClick={save} isLoading={busy === 'createItem'} isDisabled={!!busy || missing.length > 0}>
+              Add item
+            </LoadingButton>
+          </Inline>
+        </ModalFooter>
+      </Modal>
+    </ModalTransition>
+  );
+}
+
+/**
+ * The Lines view: one column per production line, with the items open on it, most urgent first.
+ * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
+ * issue is closed.
+ */
+function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
   const loose = items.filter((i) => !i.line);
@@ -671,13 +1083,23 @@ function LineBoard({ lines, items }) {
               </Inline>
               {c.line ? <LineTag line={c.line} /> : null}
             </Inline>
+            {machines[c.name]?.length ? (
+              <Text size="small" color="color.text.subtle">
+                {`Machines: ${machines[c.name].map(cap).join(', ')}`}
+              </Text>
+            ) : null}
             {c.items.length ? (
-              c.items.map((i) => <BoardCard key={i.key} issue={i} />)
+              c.items.map((i) => <BoardCard key={i.key} issue={i} live={live} />)
             ) : (
               <Text size="small" color="color.text.subtle">
                 Nothing open.
               </Text>
             )}
+            {onAdd && c.name !== 'No line' ? (
+              <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
+                + Add item
+              </Button>
+            ) : null}
           </Stack>
         </Box>
       ))}
@@ -687,11 +1109,15 @@ function LineBoard({ lines, items }) {
 
 function App({ onAskVicis }) {
   const [data, setData] = useState(null);
+  // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
+  const [watchNotesUntil, setWatchNotesUntil] = useState(0);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
+  const [adding, setAdding] = useState(null); // { line } while the Add item form is open
+  const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
 
   const setupDemo = async () => {
     setBusy('demoSetup');
@@ -801,6 +1227,7 @@ function App({ onAskVicis }) {
     }
     const ask = async () => {
       try {
+        setWatchNotesUntil(Date.now() + 15 * 60 * 1000);
         await rovo.open({ ...VICIS, prompt: `Brief me on the ${shiftName.toLowerCase()} shift that just ended.` });
       } catch (err) {
         console.error('Vicis Works: opening Rovo failed', err);
@@ -809,6 +1236,34 @@ function App({ onAskVicis }) {
     };
     onAskVicis(() => ask);
   }, [rovoReady, shiftName]);
+
+  // A reader who picked a language sees the notes in it without pressing Translate each visit.
+  // Once per shift and language the server asks the AI; after that it comes from its cache.
+  const [autoTranslated, setAutoTranslated] = useState(false);
+  const needsTranslation = !!(data?.myLanguage && data?.brief?.notes?.length && !data?.translation);
+  useEffect(() => {
+    if (!needsTranslation || autoTranslated || busy) return;
+    setAutoTranslated(true);
+    invoke('translateNotes', { language: data.myLanguage })
+      .then((r) => r && setData((d) => ({ ...d, translation: r.translation, ai: r.ai ?? d.ai })))
+      .catch(() => {});
+  }, [needsTranslation, autoTranslated, busy]);
+
+  // Read the notes again every 15 seconds while Rovo may be writing one. Quiet: no spinner, no error.
+  const readNotes = () =>
+    invoke('myNotes')
+      .then((r) => r?.myNotes && setData((d) => (d ? { ...d, myNotes: r.myNotes } : d)))
+      .catch(() => {});
+  useEffect(() => {
+    if (!watchNotesUntil) return undefined;
+    const timer = setInterval(() => {
+      if (Date.now() > watchNotesUntil) {
+        clearInterval(timer);
+        setWatchNotesUntil(0);
+      } else readNotes();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [watchNotesUntil]);
 
   useEffect(() => {
     load();
@@ -912,11 +1367,38 @@ function App({ onAskVicis }) {
   const loadCurrent = () => run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
   const giveBack = () =>
     run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
-  const regenerate = () => run('regenerate', undefined, 'rebuilding the handover').then(apply('regenerate'));
+  const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
   const saveNote = async (note) => {
     const result = await run('leaveNote', note, 'saving the note');
-    if (result) setData((d) => ({ ...d, myNotes: result.myNotes }));
+    if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
+    // The note is now the latest update on that issue, so "This shift so far" changes.
+    if (result && note.issueKey) loadCurrent();
     return !!result;
+  };
+  // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
+  const draftNote = () =>
+    run('draftHandover', undefined, 'drafting the handover').then((result) =>
+      apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() }, ai: result.ai }),
+    );
+  const postDraft = (text) => saveNote({ text, drafted: true });
+  const tidyNote = async (note) => {
+    const result = await run('tidyNote', note, 'tidying the note');
+    if (!result) return null;
+    setData((d) => ({ ...d, ai: result.ai }));
+    return result.tidy;
+  };
+  const translate = async (language) => {
+    const result = await run('translateNotes', { language }, 'translating the notes');
+    if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
+  };
+  const discardDraft = () => setData((d) => ({ ...d, draft: null }));
+  const createItem = async (item) => {
+    const result = await run('createItem', item, 'adding the item');
+    if (!result) return;
+    setAdding(null);
+    setAdded(result);
+    // The Lines view is live, so the new card shows once this shift is read again.
+    loadCurrent();
   };
   const saveSettings = async (settings) => {
     const result = await run('saveSettings', settings, 'saving Plant settings');
@@ -951,6 +1433,25 @@ function App({ onAskVicis }) {
   );
   const closed = brief.resolvedThisShift ?? [];
 
+  // The Lines view shows the floor as it is now (this shift so far) once that has loaded; until
+  // then, as it was handed over.
+  const live = data.current;
+  const lineItems = live ? live.open ?? [] : openItems;
+  const lineStatus = live ? live.lines : brief.lines;
+  const plantLines = (data.settings?.lines?.length ? data.settings.lines : (brief.lines ?? []).map((l) => l.line)).filter(
+    (n) => n && n !== 'Unassigned',
+  );
+  // Which machines each line has, from every item seen on it: answers "what is Line 3?".
+  const machines = {};
+  for (const i of [...openItems, ...closed, ...(live?.open ?? []), ...(live?.resolvedThisShift ?? [])]) {
+    if (!i.line || !i.machine) continue;
+    machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
+  }
+  const openAdd = (line) => {
+    setAdded(null);
+    setAdding({ line });
+  };
+
   const tabs = [
     {
       id: 'start',
@@ -958,7 +1459,15 @@ function App({ onAskVicis }) {
       panel: (
         <Stack space="space.300">
           <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
-          <HandoverNotes notes={brief.notes} timeZone={tz} />
+          <HandoverNotes
+            notes={brief.notes}
+            timeZone={tz}
+            languages={data.languages}
+            myLanguage={data.myLanguage}
+            translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
+            onTranslate={translate}
+            busy={busy}
+          />
           <Stack space="space.150">
             <Heading size="medium">Must know</Heading>
             {mustKnow.length ? (
@@ -969,6 +1478,23 @@ function App({ onAskVicis }) {
               <Text>Nothing open. A quiet shift.</Text>
             )}
           </Stack>
+          {closed.length ? (
+            <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+              <Text size="small" color="color.text.subtle">
+                Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
+              </Text>
+              {closed.map((i) => (
+                <Stack key={i.key} space="space.050">
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance="success">Fixed</Lozenge>
+                    <IssueLink issueKey={i.key} url={i.url} />
+                    <Text>{i.summary}</Text>
+                  </Inline>
+                  {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
+                </Stack>
+              ))}
+            </Section>
+          ) : null}
           <Acknowledge
             brief={brief}
             me={data.me}
@@ -982,56 +1508,35 @@ function App({ onAskVicis }) {
       ),
     },
     {
-      id: 'board',
-      label: `Board (${openItems.length})`,
+      id: 'lines',
+      label: `Lines (${lineItems.length})`,
       panel: (
         <Stack space="space.300">
-          <LineBoard lines={brief.lines} items={openItems} />
-          {closed.length ? (
-            <Section title={`Closed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
-              {closed.map((i) => (
-                <Stack key={i.key} space="space.050">
-                  <Inline space="space.100" alignBlock="center" shouldWrap>
-                    <Link href={i.url} openNewTab>
-                      {i.key}
-                    </Link>
-                    <Text>{i.summary}</Text>
-                  </Inline>
-                  {i.lastComment ? (
-                    <Text size="small">
-                      <Strong>Outcome:</Strong> {i.lastComment}
-                    </Text>
-                  ) : null}
-                </Stack>
-              ))}
-            </Section>
-          ) : null}
-          <Stack space="space.100">
-            <Text size="small" color="color.text.subtle">
-              {`Updated ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). Now on: ${clock.current.label}.`}
-            </Text>
-            <Inline space="space.100" alignBlock="center" shouldWrap>
-              {brief.confluenceUrl ? (
-                <LinkButton href={brief.confluenceUrl} target="_blank">
-                  Open in Confluence
-                </LinkButton>
-              ) : null}
-              <LoadingButton appearance="subtle" onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-                Rebuild handover
-              </LoadingButton>
-            </Inline>
-            {rovoReady === false || !brief.confluenceUrl ? (
+          <Inline spread="space-between" alignBlock="start" space="space.200">
+            <Stack space="space.050">
+              <Text>One column per production line, most urgent first.</Text>
               <Text size="small" color="color.text.subtle">
-                {[
-                  rovoReady === false && 'Ask Vicis needs Rovo, which is not turned on for this site.',
-                  !brief.confluenceUrl &&
-                    'No Confluence page for this handover yet: pages are written when a shift ends or on Rebuild handover. If none ever appear, install Vicis Works in Confluence too.',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+                {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
               </Text>
-            ) : null}
-          </Stack>
+            </Stack>
+            <Button appearance="primary" onClick={() => openAdd(null)}>
+              Add item
+            </Button>
+          </Inline>
+          {added ? (
+            <SectionMessage appearance="success" title="Item added">
+              <Text>
+                <IssueLink issueKey={added.key} url={added.url} />{' '}
+                {`${added.title} is on ${added.line}. It will be in the next handover.`}
+              </Text>
+            </SectionMessage>
+          ) : null}
+          {!live && brief.storedTrim?.dropped ? (
+            <Text size="small" color="color.text.subtle">
+              {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
+            </Text>
+          ) : null}
+          <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
         </Stack>
       ),
     },
@@ -1039,35 +1544,88 @@ function App({ onAskVicis }) {
       id: 'end',
       label: 'End of shift',
       panel: (
-        <LeaveNote
-          notesFor={data.notesFor ?? clock.next.label}
-          myNotes={data.myNotes}
-          onSave={saveNote}
-          busy={busy}
-          soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
-          issues={brief.open ?? []}
-        />
+        <Stack space="space.300">
+          <Text color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
+          <LeftForNext notes={data.myNotes} timeZone={tz} />
+          <WriteHandover
+            onSave={saveNote}
+            onTidy={tidyNote}
+            busy={busy}
+            issues={brief.open ?? []}
+            draft={
+              <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
+            }
+          />
+          <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
+        </Stack>
       ),
     },
-    ...(isAdmin && data.settings
-      ? [
-          {
-            id: 'settings',
-            label: 'Settings',
-            panel: (
-              <PlantSettings
-                settings={data.settings}
-                clock={clock}
-                seedCount={data.setup?.seedCount ?? 0}
-                onSave={saveSettings}
-                onReset={setupDemo}
-                busy={busy}
-                progress={progress}
-              />
-            ),
-          },
-        ]
-      : []),
+    {
+      // Everything that isn't part of handing over: keeping the board up to date, the saved copies,
+      // and (for Jira admins) the plant's own settings. One place, so the other tabs stay about the shift.
+      id: 'settings',
+      label: 'Settings',
+      panel: (
+        <Stack space="space.300">
+          <Section title="Keep the board up to date">
+            <Text>
+              {`The board last checked Jira at ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). It checks again by itself every 15 minutes. Now on: ${clock.current.label}.`}
+            </Text>
+            <Text size="small" color="color.text.subtle">
+              Just changed an issue in Jira and want to see it on the board now? Check Jira again.
+            </Text>
+            <Inline>
+              <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+                Check Jira again
+              </LoadingButton>
+            </Inline>
+          </Section>
+          <Section title="Saved copies of past handovers">
+            <Text>
+              When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
+              at any shift or show what was handed over in an audit. If a Jira admin checks Jira again later, the page is
+              updated and Confluence keeps the earlier version in its page history.
+            </Text>
+            {brief.confluenceUrl ? (
+              <Inline>
+                <LinkButton href={brief.confluenceUrl} target="_blank">
+                  {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
+                </LinkButton>
+              </Inline>
+            ) : (
+              <Text size="small" color="color.text.subtle">
+                No saved copy for this shift yet: it is saved when the shift ends. If none ever appear, ask a Jira admin to
+                install Vicis Works in Confluence too.
+              </Text>
+            )}
+          </Section>
+          {rovoReady === false ? (
+            <Section title="Ask Vicis">
+              <Text>
+                Ask Vicis needs Rovo, Atlassian's AI assistant, which is not turned on for this site. Ask a site admin to turn
+                it on. Everything else on the board works without it.
+              </Text>
+            </Section>
+          ) : null}
+          {isAdmin && data.settings ? (
+            <PlantSettings
+              settings={data.settings}
+              clock={clock}
+              ai={data.ai}
+              seedCount={data.setup?.seedCount ?? 0}
+              onSave={saveSettings}
+              onReset={setupDemo}
+              busy={busy}
+              progress={progress}
+            />
+          ) : (
+            <Text size="small" color="color.text.subtle">
+              The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
+            </Text>
+          )}
+        </Stack>
+      ),
+    },
   ];
 
   return (
@@ -1089,6 +1647,10 @@ function App({ onAskVicis }) {
 
       {problem}
 
+      {adding ? (
+        <AddItem lines={plantLines} defaultLine={adding.line} onClose={() => setAdding(null)} onCreate={createItem} busy={busy} />
+      ) : null}
+
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
       <Tabs
@@ -1096,8 +1658,16 @@ function App({ onAskVicis }) {
         shouldUnmountTabPanelOnChange={false}
         defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
         onChange={(index) => {
-          // Opening End of shift shows this shift so far without another click.
-          if (tabs[index]?.id === 'end' && !data.current && busy !== 'currentShift') loadCurrent();
+          // End of shift and Lines both show this shift so far: load it without another click.
+          if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
+          // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
+          if (tabs[index]?.id === 'end') readNotes();
+          // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
+          if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
+            invoke('setupStatus')
+              .then((r) => setData((d) => ({ ...d, setup: r.setup })))
+              .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
+          }
         }}
       >
         <TabList>

@@ -14,7 +14,24 @@ mock.module('@forge/kvs', {
         store.set(k, structuredClone(v));
       },
       delete: async (k) => void store.delete(k),
+      // Prefix query, keys in order, in pages of `limit` (like Forge KVS).
+      query: () => {
+        const q = { prefix: '', size: 100, from: 0 };
+        const builder = {
+          where: (_p, cond) => ((q.prefix = cond.value), builder),
+          limit: (n) => ((q.size = n), builder),
+          cursor: (c) => ((q.from = Number(c)), builder),
+          getMany: async () => {
+            const keys = [...store.keys()].filter((k) => k.startsWith(q.prefix)).sort();
+            const page = keys.slice(q.from, q.from + q.size);
+            const next = q.from + q.size < keys.length ? String(q.from + q.size) : undefined;
+            return { results: page.map((key) => ({ key, value: structuredClone(store.get(key)) })), nextCursor: next };
+          },
+        };
+        return builder;
+      },
     },
+    WhereConditions: { beginsWith: (value) => ({ condition: 'BEGINS_WITH', value }) },
   },
 });
 
@@ -56,10 +73,13 @@ mock.module('@forge/resolver', {
 const { leaveNote, takeTurn, giveBackTurn, noteShift } = await import('../src/services/turn.js');
 const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
+const { aiChat, aiUsage } = await import('../src/services/ai.js');
+const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
+const { getNotes, addNote, setNotes } = await import('../src/services/store.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
 
@@ -99,9 +119,41 @@ test('leaveNote: signed comment on the issue, and stored for the next shift', as
   assert.equal(comment.body.body.content[0].content[0].text, 'Siti Rahman (handover note): Chase stores for the PP top-up.');
   assert.equal(result.note.issueKey, 'PLANT-4');
   assert.deepEqual(
-    store.get(`notes:PLANT:${getShiftAt(NOW).key}`).map((n) => n.text),
-    ['Chase stores for the PP top-up.'],
+    (await getNotes(getShiftAt(NOW).key)).map((n) => n.text),
+    ['Open: PLANT-4 Chase stores for the PP top-up.'],
+    'stored in the Vicis format: tag and key first (#130)',
   );
+});
+
+test('leaveNote drafted: keeps line breaks, allows a longer note, never on an issue (#106)', async () => {
+  const text = `Night shift handover.\n- PLANT-50   leak\n\n- PLANT-51 hold\n${'x'.repeat(600)}`;
+  const result = await leaveNote('acc-1', { text, issueKey: 'PLANT-4', drafted: true, now: NOW });
+  assert.equal(result.note.drafted, true);
+  assert.equal(result.note.issueKey, null);
+  assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak.\n- PLANT-51 hold.\n'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'not posted on the issue');
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(600), now: NOW }), /under 500/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(1600), drafted: true, now: NOW }), /under 1500/);
+});
+
+test('notes saved at the same moment are both kept (#91)', async () => {
+  const shiftKey = getShiftAt(NOW).key;
+  const at = NOW.toISOString();
+  await Promise.all([addNote(shiftKey, { text: 'first', at }), addNote(shiftKey, { text: 'second', at })]);
+  assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text).sort(), ['first', 'second']);
+});
+
+test('notes: older list still read, newest 20 kept, setNotes replaces both', async () => {
+  const shiftKey = getShiftAt(NOW).key;
+  store.set(`notes:PLANT:${shiftKey}`, [{ text: 'old list', at: '2026-01-01T00:00:00.000Z' }]);
+  for (let i = 0; i < 25; i++) await addNote(shiftKey, { text: `n${i}`, at: new Date(NOW.getTime() + i * 1000).toISOString() });
+  const notes = await getNotes(shiftKey);
+  assert.equal(notes.length, 20);
+  assert.equal(notes.at(-1).text, 'n24');
+  const at = NOW.toISOString();
+  await setNotes(shiftKey, [{ text: 'a', at }, { text: 'b', at }]);
+  assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text), ['a', 'b']);
+  assert.equal(store.has(`notes:PLANT:${shiftKey}`), false);
 });
 
 test('leaveNote refuses empty notes, bad keys and other projects', async () => {
@@ -257,6 +309,11 @@ test('read-and-sign: the board takes the turn only after every Must know item is
   });
   const context = { accountId: 'acc-1' };
   await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context }), /PLANT-26, PLANT-27/);
+  // No shift named, or one with no handover: refused, never a turn without the reads (#114).
+  await assert.rejects(resolvers.acknowledge({ payload: {}, context }), /tick each Must know item/);
+  await assert.rejects(resolvers.acknowledge({ payload: undefined, context }), /tick each Must know item/);
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: '2020-01-01-A' }, context }), /Unknown shift/);
+  assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
 
   await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-26', read: true }, context });
   const { myReads } = await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-27', read: true }, context });
@@ -341,4 +398,140 @@ test('a note on an issue checks permissions once (#88)', async () => {
   store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
   await resolvers.leaveNote({ payload: { text: 'Watch the belt.', issueKey: 'PLANT-1' }, context: { accountId: 'acc-1' } });
   assert.equal(calls.filter((c) => c.path === '/rest/api/3/permissions/check').length, 1);
+});
+
+test('takeTurn from Rovo or MCP: each Must know item must be confirmed as read first', async () => {
+  const shift = getPreviousShift(NOW);
+  const mustKnow = ['PLANT-1', 'PLANT-2', 'PLANT-3'].map((key) => ({ key, summary: `Item ${key}`, category: 'safety' }));
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, NOW.toISOString()), mustKnow });
+  const none = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: [], now: NOW });
+  assert.deepEqual(none.needsRead.map((i) => i.key), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
+  assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
+  // Keys outside Must know are ignored; confirmed ones are kept as the person's read ticks.
+  const some = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-1', 'PLANT-9'], now: NOW });
+  assert.deepEqual(some.needsRead.map((i) => i.key), ['PLANT-2', 'PLANT-3']);
+  assert.deepEqual(store.get(`reads:PLANT:${shift.key}:acc-1`), ['PLANT-1']);
+  const all = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-2', 'PLANT-3'], now: NOW });
+  assert.equal(all.alreadyTaken, false);
+  assert.equal(all.accountId, 'acc-1');
+});
+
+const breakdown = {
+  template: 'breakdown',
+  title: 'Moulder-05 hopper alarm',
+  line: 'Line 3',
+  machine: 'Moulder-05',
+  answers: { wrong: 'False low-level alarms', running: 'Running normally', done: 'Cleaned the sensor lens', next: 'Watch for repeats' },
+};
+/** plantJira, plus who may create issues and an issue-create endpoint. */
+const creatingJira = ({ create = true } = {}) => {
+  const base = plantJira();
+  return (call) => {
+    if (call.path === '/rest/api/3/permissions/check' && call.body?.projectPermissions?.[0]?.permissions?.includes('CREATE_ISSUES')) {
+      return { body: { projectPermissions: [{ permission: 'CREATE_ISSUES', projects: create ? [10001] : [] }] } };
+    }
+    if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: 'PLANT-99' } };
+    return base(call);
+  };
+};
+
+test('createItem: only from a template, with its labels, line and structured description', async () => {
+  jira = creatingJira();
+  const context = { accountId: 'acc-1' };
+  const made = await resolvers.createItem({ payload: breakdown, context });
+  assert.equal(made.key, 'PLANT-99');
+  assert.equal(made.url, 'https://plant.example/browse/PLANT-99');
+  const { fields } = calls.find((c) => c.path === '/rest/api/3/issue').body;
+  assert.deepEqual(fields.labels, ['breakdown', 'machine-moulder-05']);
+  assert.deepEqual(fields.components, [{ name: 'Line 3' }]);
+  assert.equal(fields.priority.name, 'High');
+  const headings = fields.description.content.filter((n) => n.type === 'heading').map((n) => n.content[0].text);
+  assert.deepEqual(headings, ["What's wrong?", 'Is the machine running?', 'What has been done so far?', 'What must the next shift do?']);
+  assert.match(JSON.stringify(fields.description), /Raised by Siti Rahman with the Breakdown template/);
+});
+
+test('createItem refuses no template, missing answers, unknown lines, and people who cannot create', async () => {
+  jira = creatingJira();
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, template: undefined }, context }), /Pick a template first/);
+  await assert.rejects(
+    resolvers.createItem({ payload: { ...breakdown, machine: '', answers: { ...breakdown.answers, next: ' ' } }, context }),
+    /Fill in the machine, "What must the next shift do\?"/,
+  );
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, line: 'Line 9' }, context }), /not a line in Plant settings/);
+  await assert.rejects(resolvers.createItem({ payload: { ...breakdown, answers: { ...breakdown.answers, running: 'Maybe' } }, context }), /must be one of/);
+  jira = creatingJira({ create: false });
+  await assert.rejects(resolvers.createItem({ payload: breakdown, context }), /can't create issues/);
+  assert.equal(calls.filter((c) => c.path === '/rest/api/3/issue').length, 0, 'nothing created');
+});
+
+const { runScheduledHandover } = await import('../src/services/handover.js');
+
+test('scheduler: a published handover costs no Jira call; one built by the board gets published (#103)', async () => {
+  const end = getPreviousShift(NOW).end;
+  const soon = new Date(end.getTime() + 10 * 60 * 1000); // 10 minutes after the shift ended
+  const shift = getPreviousShift(soon);
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: soon.toISOString() });
+  calls.length = 0;
+  assert.deepEqual(await runScheduledHandover(soon), { skipped: 'already generated', shift: shift.key });
+  assert.equal(calls.length, 0, 'no Jira call when nothing is due');
+
+  // Built by the board without its Confluence page: the next run publishes it.
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
+  const run = await runScheduledHandover(soon);
+  assert.equal(run.generated, shift.key);
+  assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
+});
+
+test('scheduler: long after a shift ended it does nothing, without asking Jira', async () => {
+  const late = new Date(getPreviousShift(NOW).end.getTime() + 4 * 60 * 60 * 1000);
+  calls.length = 0;
+  assert.equal((await runScheduledHandover(late)).skipped, 'outside window');
+  assert.equal(calls.length, 0);
+});
+
+test('getBoard builds a missing handover without publishing it, and skips the demo count (#103)', async () => {
+  const context = { accountId: 'acc-1' };
+  calls.length = 0;
+  const board = await resolvers.getBoard({ context });
+  assert.ok(board.brief);
+  assert.equal(board.brief.publishedAt, null, 'left for the scheduler');
+
+  // A stored, non-empty handover: an admin's load no longer counts demo issues.
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  calls.length = 0;
+  const again = await resolvers.getBoard({ context });
+  assert.equal(again.setup, null);
+  assert.equal(calls.filter((c) => c.path.includes('approximate-count') || c.path === '/rest/api/3/project/PLANT').length, 0);
+});
+
+test('built-in AI: a daily limit per site; past it the rules do the work (#130)', async () => {
+  await saveSettings({ aiDailyLimit: 0 });
+  assert.deepEqual(await aiChat({ system: 's', user: 'u', now: NOW }), { capped: true, limit: 0 });
+  const tidy = await tidyMyNote({ text: 'chk m7 b4 4pm', now: NOW });
+  assert.equal(tidy.by, 'rules');
+  assert.equal(tidy.text, 'Check m7 before 16:00.');
+  assert.match(tidy.capped, /turned off in Plant settings/);
+  assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
+  await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);
+});
+
+test('a posted draft replaces only the own notes it still contains (#131)', async () => {
+  await leaveNote('acc-1', { text: 'Stores promised PP by 16:00.', now: NOW });
+  await leaveNote('acc-1', { text: 'Call Ahmad about TC-3.', now: new Date(NOW.getTime() + 1000) });
+  await setNotes(getShiftAt(NOW).key, [
+    ...(await getNotes(getShiftAt(NOW).key)),
+    { text: 'Bags last till 22:00.', by: 'S', accountId: 'acc-1', at: new Date(NOW.getTime() + 1500).toISOString() },
+  ]); // saved before 'till' became 'until'
+  await leaveNote('acc-2', { text: 'Stores promised PP by 16:00.', now: new Date(NOW.getTime() + 2000) });
+  const draft = 'Morning shift: 0 raised, 0 fixed, 1 still open.\n- Note: Stores promised PP by 16:00.\n- Note: Bags last till 22:00.';
+  const result = await leaveNote('acc-1', { text: draft, drafted: true, now: new Date(NOW.getTime() + 3000) });
+  assert.equal(result.replaced, 2);
+  const left = (await getNotes(getShiftAt(NOW).key)).map((n) => `${n.accountId}:${n.drafted ? 'draft' : n.text}`);
+  assert.deepEqual(left, ['acc-1:Call Ahmad about TC-3.', 'acc-2:Stores promised PP by 16:00.', 'acc-1:draft']);
+  // A second draft replaces the first.
+  await leaveNote('acc-1', { text: `${draft}\n- Note: Call Ahmad about TC-3.`, drafted: true, now: new Date(NOW.getTime() + 4000) });
+  const after = (await getNotes(getShiftAt(NOW).key)).map((n) => `${n.accountId}:${n.drafted ? 'draft' : n.text}`);
+  assert.deepEqual(after, ['acc-2:Stores promised PP by 16:00.', 'acc-1:draft']);
 });

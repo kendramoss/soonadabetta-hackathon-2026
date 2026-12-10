@@ -30,17 +30,21 @@ export const CONFIG = {
   // How far back the handover search looks for touched issues (open issues are always included).
   lookbackHours: 48,
 
-  // Generate the brief this long after a shift ends at the latest (scheduler runs hourly).
+  // Generate the brief this long after a shift ends at the latest (the scheduler runs every 5 minutes, so it gets many tries).
   generateWindowHours: 3,
 
   // Confluence: publishes each handover as a page and lets Vicis link plant-memory pages
   // (fixes, SOPs) labelled with a machine or line. Needs the Confluence scopes in manifest.yml.
   publishToConfluence: true,
   confluenceSpaceKey: 'PLANT',
+
+  // Built-in AI calls per site per day (#130). Forge's LLM is billed to the app developer with no
+  // free quota; past this the fixed rules do the work. 0 turns the built-in AI off.
+  aiDailyLimit: 20,
 };
 
 // What a site may override from Plant settings, and the defaults to fall back to.
-export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels'];
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels', 'aiDailyLimit'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
 
 /**

@@ -5,6 +5,7 @@ import { getPreviousShift } from '../lib/shifts.js';
 import { addComment, getSiteUrl, projectExists, searchIssues } from './jira.js';
 import { getBrief, saveBrief } from './store.js';
 import { publishHandoverPage } from './confluence.js';
+import { findSimilar } from '../lib/similar.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
 function handoverJql() {
@@ -66,15 +67,45 @@ export function memoryFor(issue, past, now) {
   };
 }
 
+/** Every fixed plant issue in the history window, for "looks like" matching (null if Jira fails). */
+async function allPastFixes(siteUrl) {
+  try {
+    const raw = await searchIssues(
+      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND resolved >= -${HISTORY_DAYS}d ORDER BY resolved DESC`,
+      { max: 300 },
+    );
+    return raw.map((r) => normaliseIssue(r, siteUrl));
+  } catch (err) {
+    console.warn('Past fixes lookup failed', err);
+    return null;
+  }
+}
+
+/**
+ * Past fixed issues that look like this one in different words (#107), leaving out the ones the
+ * fixed rule (same machine, same kind) already shows. Only a suggestion, never used for ranking.
+ */
+export async function similarPast(issue, { siteUrl, exclude = [] } = {}) {
+  const past = await allPastFixes(siteUrl ?? (await getSiteUrl()));
+  if (!past) return [];
+  const machines = [...new Set(past.map((p) => p.machine).filter(Boolean))];
+  return findSimilar(issue, past, { machines, exclude });
+}
+
 /** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
 export async function issueMemory(issueKey, { now = new Date() } = {}) {
   const siteUrl = await getSiteUrl();
   const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
   if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
   const issue = normaliseIssue(raw[0], siteUrl);
-  if (!issue.machine) return { inPlant: true, machine: null };
-  const past = await pastFixes([issue.machine], siteUrl);
-  return { inPlant: true, machine: issue.machine, memory: past ? memoryFor(issue, past, now) : null, lookupFailed: !past };
+  const past = issue.machine ? await pastFixes([issue.machine], siteUrl) : [];
+  const memory = issue.machine && past ? memoryFor(issue, past, now) : null;
+  // Rule matches are shown already: "looks like" adds only the others.
+  const ruleKeys = issue.machine && past
+    ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
+    : [];
+  const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
+  return { inPlant: true, machine: issue.machine, memory, lookupFailed: !past, similar };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
@@ -95,14 +126,20 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
 
 /**
  * Build and store one shift's handover. With publish (the first build after a shift ends, whoever or
- * whatever triggers it: the hourly job, the first board view, Vicis, an admin rebuild) it also writes
+ * whatever triggers it: the 5-minute job, the first board view, Vicis, an admin rebuild) it also writes
  * the Confluence record and posts the automatic repeat-failure comments.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const brief = await previewHandover(shift, { now });
-  if (publish) brief.confluenceUrl = await publishHandoverPage(brief);
-  // A refresh keeps the page published when the shift ended: the record stays as handed over.
-  else brief.confluenceUrl = (await getBrief(shift.key))?.confluenceUrl ?? null;
+  if (publish) {
+    brief.confluenceUrl = await publishHandoverPage(brief);
+    brief.publishedAt = now.toISOString();
+  } else {
+    // A refresh keeps the page published when the shift ended: the record stays as handed over.
+    const kept = await getBrief(shift.key);
+    brief.confluenceUrl = kept?.confluenceUrl ?? null;
+    brief.publishedAt = kept?.publishedAt ?? null;
+  }
   await saveBrief(brief);
   if (publish) await flagRepeats(brief);
   return getBrief(shift.key);
@@ -138,14 +175,22 @@ export async function flagRepeats(brief) {
   return posted;
 }
 
-/** Called hourly: build the brief for a shift that has just ended. */
+/** Built and published (or built before publishing existed: it has a page). */
+export const isPublished = (brief) => !!(brief?.publishedAt || brief?.confluenceUrl);
+
+/**
+ * Called every 5 minutes: build and publish the handover of a shift that has just ended, so it is
+ * ready before the next supervisor opens the board (#103). Storage is checked first, so most runs
+ * make no Jira call at all. A handover the board had to build itself (without its Confluence page)
+ * is published here a few minutes later.
+ */
 export async function runScheduledHandover(now = new Date()) {
-  // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
-  if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const shift = getPreviousShift(now);
   const sinceEnd = now.getTime() - shift.end.getTime();
   if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
-  if (await getBrief(shift.key)) return { skipped: 'already generated', shift: shift.key };
+  if (isPublished(await getBrief(shift.key))) return { skipped: 'already generated', shift: shift.key };
+  // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
+  if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const brief = await generateHandover(shift, { now });
   return { generated: brief.shift.key };
 }

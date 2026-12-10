@@ -182,7 +182,9 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
   const ranked = rank(openAtHandover);
-  const mustKnow = ranked.slice(0, 3);
+  // The top three, plus every other open safety or line-down item: the read-and-sign gate must
+  // never let a fourth safety issue through unread.
+  const mustKnow = ranked.filter((i, n) => n < 3 || i.category === 'safety' || i.category === 'line-down');
   const carryOvers = ranked
     .filter((i) => ms(i.openedAt) < start)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);
@@ -221,6 +223,11 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
 }
 
 /** A compact version for Rovo actions, so the agent gets signal, not noise. */
+/** What to tell people when the stored handover left out its lowest-ranked open items (#115). */
+export const trimNote = (n) =>
+  `${n} lower-ranked open item${n === 1 ? ' was' : 's were'} left out of this stored handover to fit storage. ` +
+  'Every Must know item is in it. The Lines tab on the Shift Board shows them all.';
+
 export function summariseForAgent(brief) {
   const slim = (i) => ({
     key: i.key,
@@ -247,11 +254,19 @@ export function summariseForAgent(brief) {
     newThisShift: (brief.newThisShift ?? []).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
+    // A busy plant's stored handover may leave out its lowest-ranked items (#115): say so.
+    ...(brief.storedTrim?.dropped ? { leftOut: trimNote(brief.storedTrim.dropped) } : {}),
     acknowledgement: brief.acknowledgement ?? null,
     // Open items nobody updated during the shift: ask whether to leave a note on them.
     gaps: brief.gaps ?? [],
     // Written by the outgoing supervisor for this handover (board or Vicis).
-    handoverNotes: (brief.notes ?? []).map((n) => ({ by: n.by, at: n.at, text: n.text, issueKey: n.issueKey })),
+    handoverNotes: (brief.notes ?? []).map((n) => ({
+      by: n.by,
+      at: n.at,
+      text: n.text,
+      issueKey: n.issueKey,
+      ...(n.drafted ? { draftedByVicis: true } : {}),
+    })),
   };
 }
 

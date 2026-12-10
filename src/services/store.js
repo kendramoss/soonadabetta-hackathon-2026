@@ -1,5 +1,6 @@
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
+import { packBrief, unpackBrief } from '../lib/storedBrief.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
 // handovers, notes or turn records.
@@ -8,36 +9,80 @@ const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
 const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 export async function saveBrief(brief) {
-  await kvs.set(briefKey(brief.shift.key), brief);
+  // Stored compactly so a busy plant's handover still fits one storage value (#115).
+  const stored = packBrief(brief);
+  if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
+  await kvs.set(briefKey(brief.shift.key), stored);
   const latest = await kvs.get(latestKey());
   // Only move "latest" forward, so regenerating an old shift doesn't hide the newest one.
   if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
 }
 
 export async function getBrief(shiftKey) {
-  const brief = await kvs.get(briefKey(shiftKey));
+  const brief = unpackBrief(await kvs.get(briefKey(shiftKey)));
   if (!brief) return null;
   const [acknowledgement, notes] = await Promise.all([kvs.get(ackKey(shiftKey)), getNotes(shiftKey)]);
   return { ...brief, acknowledgement: acknowledgement ?? null, notes };
 }
 
 // Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
-const notesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
+// Each note has its own key, so two notes saved at the same moment can't overwrite each other (#91).
+// Keys sort by time, so a prefix query returns them oldest first.
+const noteKeyPrefix = (shiftKey) => `note:${CONFIG.projectKey}:${shiftKey}:`;
+const noteKey = (shiftKey, at) => `${noteKeyPrefix(shiftKey)}${at}-${Math.random().toString(36).slice(2, 10)}`;
+// Before #91 a shift's notes were one list under this key; it is still read so older notes show.
+const legacyNotesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
 const MAX_NOTES = 20;
 
+async function noteEntries(shiftKey) {
+  const entries = [];
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(noteKeyPrefix(shiftKey))).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    entries.push(...page.results);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return entries;
+}
+
 export async function getNotes(shiftKey) {
-  return (await kvs.get(notesKey(shiftKey))) ?? [];
+  const [legacy, entries] = await Promise.all([kvs.get(legacyNotesKey(shiftKey)), noteEntries(shiftKey)]);
+  return [...(legacy ?? []), ...entries.map((e) => e.value)].slice(-MAX_NOTES);
 }
 
 export async function addNote(shiftKey, note) {
-  const notes = [...(await getNotes(shiftKey)), note].slice(-MAX_NOTES);
-  await kvs.set(notesKey(shiftKey), notes);
-  return notes;
+  await kvs.set(noteKey(shiftKey, note.at ?? new Date().toISOString()), note);
+  return getNotes(shiftKey);
+}
+
+/**
+ * Remove one person's own (not drafted) notes from a shift that a posted draft contains word for
+ * word, and their earlier draft: the new draft replaces them. A note it left out or reworded stays.
+ */
+export async function removeOwnNotes(shiftKey, accountId, draftText, normalize = (t) => t) {
+  if (!accountId || !draftText) return 0;
+  // Both sides through the same rules, so a note saved before a rule changed still matches.
+  const squash = (t) => String(normalize(String(t ?? ''))).replace(/\s+/g, ' ').trim().toLowerCase();
+  const posted = squash(draftText);
+  // Their earlier posted draft goes too: one handover per person per shift, the latest.
+  const inDraft = (n) =>
+    n?.accountId === accountId && (n.drafted || (squash(n.text) && posted.includes(squash(n.text))));
+  const entries = (await noteEntries(shiftKey)).filter((e) => inDraft(e.value));
+  await Promise.all(entries.map((e) => kvs.delete(e.key)));
+  return entries.length;
 }
 
 /** Replace a shift's notes (used by the demo reset). */
 export async function setNotes(shiftKey, notes) {
-  await kvs.set(notesKey(shiftKey), notes.slice(-MAX_NOTES));
+  const old = await noteEntries(shiftKey);
+  await Promise.all([kvs.delete(legacyNotesKey(shiftKey)), ...old.map((e) => kvs.delete(e.key))]);
+  // Written one after another so each gets its own time-ordered key in the given order.
+  for (const [i, note] of notes.slice(-MAX_NOTES).entries()) {
+    const at = note.at ?? new Date().toISOString();
+    await kvs.set(`${noteKeyPrefix(shiftKey)}${at}-${String(i).padStart(2, '0')}`, note);
+  }
 }
 
 export async function clearAcknowledgement(shiftKey) {
@@ -60,6 +105,14 @@ const readsKey = (shiftKey, accountId) => `reads:${CONFIG.projectKey}:${shiftKey
 export async function getReads(shiftKey, accountId) {
   if (!accountId) return [];
   return (await kvs.get(readsKey(shiftKey, accountId))) ?? [];
+}
+
+/** Mark several items read at once (Must know items confirmed in Rovo or an MCP agent). */
+export async function addReads(shiftKey, accountId, issueKeys) {
+  const current = await getReads(shiftKey, accountId);
+  const next = [...new Set([...current, ...issueKeys])];
+  if (next.length !== current.length) await kvs.set(readsKey(shiftKey, accountId), next);
+  return next;
 }
 
 export async function setRead(shiftKey, accountId, issueKey, read) {

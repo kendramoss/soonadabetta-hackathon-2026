@@ -5,8 +5,11 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { addNote, addReads, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
+import { MAX_DRAFT } from '../lib/draft.js';
+import { standardNote } from './notes.js';
+import { tidyNote, withoutTag } from '../lib/noteFormat.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -14,8 +17,13 @@ const api = apiModule.default ?? apiModule;
 const MAX_NOTE = 500;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
-/** "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it. */
-export async function takeTurn(accountId, { shiftKey, brief: given, now = new Date() } = {}) {
+/**
+ * "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it.
+ * With confirmedRead (Rovo and MCP), the same read-and-sign rule as the board applies: every
+ * Must know item must be confirmed as read first, or nothing is recorded and the unread items
+ * come back as needsRead for the agent to show.
+ */
+export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -29,6 +37,19 @@ export async function takeTurn(accountId, { shiftKey, brief: given, now = new Da
   const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now }));
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
+  if (confirmedRead) {
+    const mustKnow = brief.mustKnow ?? [];
+    const keys = new Set(mustKnow.map((i) => i.key));
+    const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k))));
+    const unread = mustKnow.filter((i) => !reads.has(i.key));
+    if (unread.length) {
+      return {
+        shift: brief.shift.label,
+        alreadyTaken: false,
+        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url })),
+      };
+    }
+  }
   const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
     accountId,
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
@@ -72,26 +93,44 @@ async function commentOnIssue(issueKey, text) {
  * Leave a note for the next shift. With an issue key it also becomes a signed Jira comment on
  * that issue, so it shows up as the issue's latest note in the next handover.
  */
-export async function leaveNote(accountId, { text, issueKey, access, now = new Date() } = {}) {
-  const clean = String(text ?? '').trim().replace(/\s+/g, ' ');
+/**
+ * With drafted, the note is a handover Ask Vicis drafted and the person checked and posted (#106):
+ * it keeps its line breaks, may be longer, and is labelled as drafted. It is never put on an issue.
+ */
+export async function leaveNote(accountId, { text, issueKey, access, drafted = false, now = new Date() } = {}) {
+  const clean = drafted
+    ? String(text ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
+    : String(text ?? '').trim().replace(/\s+/g, ' ');
   if (!clean) throw new Error('The note is empty.');
-  if (clean.length > MAX_NOTE) throw new Error(`Keep the note under ${MAX_NOTE} characters.`);
+  const max = drafted ? MAX_DRAFT : MAX_NOTE;
+  if (clean.length > max) throw new Error(`Keep the note under ${max} characters.`);
+  if (drafted) issueKey = null;
   const key = issueKey ? String(issueKey).trim().toUpperCase() : null;
   if (key && !ISSUE_KEY.test(key)) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
   if (key && !key.startsWith(`${CONFIG.projectKey}-`)) {
     throw new Error(`Vicis only adds notes to ${CONFIG.projectKey} issues.`);
   }
+  // Every note in the Vicis format (#130), whoever wrote it: the fixed rules, free and always on.
+  // Spelled-out shorthand can make it longer; then the person's own text is kept.
+  // On the issue itself the tag and key would repeat what the issue says, so the comment has neither.
+  const fit = (t) => (t && t.length <= max ? t : clean);
+  const saved = fit(await standardNote(clean, { issueKey: key, now }).catch(() => clean));
+  const onIssue = key ? fit(withoutTag(await standardNote(clean, { now }).catch(() => clean), key)) : null;
 
   if (key) await requireComment(accountId, access);
 
   const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
-  if (key) await commentOnIssue(key, `${by} (handover note): ${clean}`);
+  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
 
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
   // note written then goes with the handover that was just given, not the next one.
   const shift = noteShift(now);
-  const note = { text: clean, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key };
+  const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
+  // A posted draft that still contains this person's earlier notes replaces them, so the next shift
+  // reads each thing once (#131). Notes it left out stay. Comments already on Jira issues stay.
+  const sameRules = (t) => tidyNote(t, { projectKey: CONFIG.projectKey });
+  const replaced = drafted ? await removeOwnNotes(shift.key, accountId, saved, sameRules) : 0;
   await addNote(shift.key, note);
-  return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note };
+  return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note, ...(replaced ? { replaced } : {}) };
 }

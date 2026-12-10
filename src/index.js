@@ -4,6 +4,10 @@ import { runScheduledHandover } from './services/handover.js';
 import { loadSettings } from './services/settings.js';
 import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
+import { writeUpReport } from './services/report.js';
+import { draftHandover } from './services/draft.js';
+import { standardNote } from './services/notes.js';
+import { NOTE_FORMAT } from './lib/noteFormat.js';
 import { CONFIG } from './lib/config.js';
 import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
@@ -18,14 +22,15 @@ export async function schedulerHandler(_event, context) {
   }
   await loadSettings();
   const result = await runScheduledHandover();
-  console.log('Vicis scheduler:', JSON.stringify(result));
+  // Runs every 5 minutes: log only what it did, not every skip.
+  if (!result.skipped) console.log('Vicis scheduler:', JSON.stringify(result));
   // Scheduled triggers expect an HTTP-style response.
   return { statusCode: 200, statusText: 'OK', body: JSON.stringify(result) };
 }
 
 /** The person talking to Vicis. Forge passes it in the invocation context. */
-const accountOf = (payload, context) =>
-  context?.principal?.accountId ?? payload?.context?.accountId ?? payload?.context?.principal?.accountId ?? null;
+// Only the platform's own invocation context: never anything in the payload, which a caller fills in.
+const accountOf = (_payload, context) => context?.principal?.accountId ?? null;
 
 // Rovo actions receive the action inputs as the first argument.
 // Each call loads the site's Plant settings and checks that the person can see the plant project
@@ -52,13 +57,72 @@ export const actionCarryOvers = safe(carryOvers);
 export const actionLineHistory = safe(lineHistory);
 
 // Write actions: Rovo asks the person to confirm before these run.
-export const actionTakeTurn = safe(async (_payload, accountId) => {
-  const ack = await takeTurn(accountId);
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+const keyList = (value) =>
+  String(value ?? '')
+    .split(/[\s,;]+/)
+    .map((k) => k.trim().toUpperCase())
+    .filter((k) => ISSUE_KEY.test(k));
+
+export const actionTakeTurn = safe(async (payload, accountId) => {
+  // Same read-and-sign rule as the board: the person confirms each Must know item first.
+  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead) });
+  if (ack.needsRead) {
+    return {
+      done: false,
+      message:
+        `Not recorded yet. Show the person each Must know item below and ask them to confirm they have read it. ` +
+        `Then call take-the-turn again with mustKnowRead set to the keys they confirmed.`,
+      shift: ack.shift,
+      mustKnowToConfirm: ack.needsRead,
+    };
+  }
   return ack.alreadyTaken
     ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
     : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
 }, { write: true });
 
 export const actionLeaveNote = safe(async (payload, accountId, access) =>
-  leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined, access }),
+  leaveNote(accountId, {
+    text: payload.note,
+    issueKey: payload.issueKey || undefined,
+    drafted: payload.draftedByVicis === true || payload.draftedByVicis === 'true',
+    access,
+  }),
 { write: true });
+
+// Draft the handover at shift end (#106). Read-only: it returns a draft and saves nothing.
+// The agent is an AI itself, so this uses the fixed rules and the agent writes the words: it costs
+// the site none of its built-in AI uses (#130).
+export const actionDraftHandover = safe(async (_payload, accountId) => {
+  const result = await draftHandover({ useAi: false, accountId });
+  return {
+    ...result,
+    format: NOTE_FORMAT,
+    message:
+      'This is the rule-based draft in the Vicis note format. You may reword it in plainer English following format, ' +
+      'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
+      'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
+      'text as note and draftedByVicis true. Posting it replaces their earlier notes for this shift (replaces says how ' +
+      'many); they are in the draft as "Note:" lines, so tell the person.',
+  };
+});
+
+// Put a note in the Vicis format (#130). Read-only; the agent rewrites with its own AI.
+export const actionFormatNote = safe(async (payload) => {
+  const note = String(payload.note ?? '').trim();
+  if (!note) return { error: 'Give the note to format.' };
+  const key = payload.issueKey ? String(payload.issueKey).trim().toUpperCase() : null;
+  return {
+    ruleVersion: await standardNote(note, { issueKey: key }),
+    format: NOTE_FORMAT,
+    message:
+      'ruleVersion is the note tidied by fixed rules. Improve its wording if it helps, following format: keep every ' +
+      'fact, issue key, number, time and machine, and add nothing. ' +
+      (key ? '' : 'No issue was named, so add no issue key and no tag (Safety, Breakdown...), and post it without issueKey. ') +
+      'Write it in English. Show it to the person; only when they confirm, call leave-handover-note with it.',
+  };
+});
+
+// Rough notes into a clear report (#109). Saves only with confirmed true, after the person has read it.
+export const actionWriteUpReport = safe(async (payload, accountId) => writeUpReport(accountId, payload), { write: true });
