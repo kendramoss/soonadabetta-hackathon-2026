@@ -614,7 +614,13 @@ function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
   return (
     <Inline spread="space-between" alignBlock="center">
-      <Heading size="large">Vicis Works · Shift Board</Heading>
+      {/* The same one line as the README, landing page and Devpost (#126). */}
+      <Stack space="space.025">
+        <Heading size="large">Vicis Works · Shift Board</Heading>
+        <Text size="small" color="color.text.subtle">
+          Shift handover for factory lines. The next supervisor reads and signs before taking over.
+        </Text>
+      </Stack>
       <Inline space="space.100" alignBlock="center">
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
