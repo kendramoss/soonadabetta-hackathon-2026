@@ -59,15 +59,31 @@ export async function tidyMyNote({ text, issueKey = null, useAi = true, now = ne
   }
 }
 
+const trKey = (cacheKey, language) => `tr:${cacheKey}:${language}`;
+/** A short fingerprint of the notes, so a cached translation is only used for the same words. */
+function signature(texts) {
+  let h = 5381;
+  for (const ch of JSON.stringify(texts)) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+/** This shift's notes in a language, if already translated and unchanged. No AI. */
+export async function cachedTranslation(cacheKey, language, texts) {
+  if (!cacheKey || !language) return null;
+  const hit = await kvs.get(trKey(cacheKey, language));
+  return hit?.sig === signature(texts.map((t) => String(t ?? ''))) ? hit.translations : null;
+}
+
 /**
  * Read handover notes in another language (#108). One AI call for all of them. A translation that
  * drops an issue key or changes a number is not shown; the reader sees the English for that one.
  * Nothing is stored: the English stays the record.
  */
-export async function translateNotes({ texts = [], language, now = new Date() } = {}) {
+export async function translateNotes({ texts = [], language, cacheKey = null, now = new Date() } = {}) {
   if (!LANGUAGES.includes(language)) throw new Error('Pick a language from the list.');
   const sources = texts.map((t) => String(t ?? '')).slice(0, 20);
   if (!sources.length) return { language, translations: [] };
+  const cached = await cachedTranslation(cacheKey, language, sources);
+  if (cached) return { language, translations: cached };
   const r = await aiChat({
     system: translateSystem(language),
     user: JSON.stringify(sources),
@@ -77,6 +93,9 @@ export async function translateNotes({ texts = [], language, now = new Date() } 
   if (r.capped) return { language, translations: sources.map(() => null), capped: cappedMessage(r.limit, 'the notes stay in English') };
   const translations = checkTranslations(r.text, sources, CONFIG.projectKey);
   if (translations.some((t) => t === null)) logRefused({ ...r, purpose: 'translate (some items)' });
+  // Kept for this shift's notes only, so the next reader in that language costs no AI use. A
+  // reading aid, never the record: a changed or added note makes it stale and it is redone.
+  if (cacheKey) await kvs.set(trKey(cacheKey, language), { sig: signature(sources), translations });
   return { language, translations };
 }
 

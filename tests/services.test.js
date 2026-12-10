@@ -511,3 +511,22 @@ test('built-in AI: a daily limit per site; past it the rules do the work (#130)'
   assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
   await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);
 });
+
+test('a posted draft replaces only the own notes it still contains (#131)', async () => {
+  await leaveNote('acc-1', { text: 'Stores promised PP by 16:00.', now: NOW });
+  await leaveNote('acc-1', { text: 'Call Ahmad about TC-3.', now: new Date(NOW.getTime() + 1000) });
+  await setNotes(getShiftAt(NOW).key, [
+    ...(await getNotes(getShiftAt(NOW).key)),
+    { text: 'Bags last till 22:00.', by: 'S', accountId: 'acc-1', at: new Date(NOW.getTime() + 1500).toISOString() },
+  ]); // saved before 'till' became 'until'
+  await leaveNote('acc-2', { text: 'Stores promised PP by 16:00.', now: new Date(NOW.getTime() + 2000) });
+  const draft = 'Morning shift: 0 raised, 0 fixed, 1 still open.\n- Note: Stores promised PP by 16:00.\n- Note: Bags last till 22:00.';
+  const result = await leaveNote('acc-1', { text: draft, drafted: true, now: new Date(NOW.getTime() + 3000) });
+  assert.equal(result.replaced, 2);
+  const left = (await getNotes(getShiftAt(NOW).key)).map((n) => `${n.accountId}:${n.drafted ? 'draft' : n.text}`);
+  assert.deepEqual(left, ['acc-1:Call Ahmad about TC-3.', 'acc-2:Stores promised PP by 16:00.', 'acc-1:draft']);
+  // A second draft replaces the first.
+  await leaveNote('acc-1', { text: `${draft}\n- Note: Call Ahmad about TC-3.`, drafted: true, now: new Date(NOW.getTime() + 4000) });
+  const after = (await getNotes(getShiftAt(NOW).key)).map((n) => `${n.accountId}:${n.drafted ? 'draft' : n.text}`);
+  assert.deepEqual(after, ['acc-2:Stores promised PP by 16:00.', 'acc-1:draft']);
+});

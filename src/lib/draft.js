@@ -13,7 +13,7 @@ const oneLine = (s, max = 140) => {
 };
 
 /** The facts a draft may use: this shift's raised, fixed and still-open items, from the brief. */
-export function draftFacts(brief) {
+export function draftFacts(brief, { notes = [] } = {}) {
   const quiet = new Set((brief.gaps ?? []).map((g) => g.key));
   // Only this shift's own update: an older note was already in the handover this shift received.
   const item = (i) => {
@@ -45,6 +45,8 @@ export function draftFacts(brief) {
       .slice(0, MAX_ITEMS)
       .map((i) => ({ ...item(i), done: !!i.done })),
     fixed: (brief.resolvedThisShift ?? []).filter((i) => !newKeys.has(i.key) || mustKnowKeys.has(i.key)).slice(0, MAX_ITEMS).map(item),
+    // The person's own notes this shift, word for word: the draft replaces them when posted.
+    notesLeft: notes.map((n) => ({ text: oneLine(n.text, 300), ...(n.issueKey ? { issueKey: n.issueKey } : {}) })),
     stillOpen: open.filter((i) => !mustKnowKeys.has(i.key) && !newKeys.has(i.key)).slice(0, MAX_ITEMS).map(item),
   };
 }
@@ -52,7 +54,10 @@ export function draftFacts(brief) {
 /** Every issue key the facts mention: a draft may cite these and no others. */
 export function factKeys(facts) {
   return new Set(
-    [...facts.mustKnow, ...facts.raised, ...facts.fixed, ...facts.stillOpen].map((i) => i.key),
+    [
+      ...[...facts.mustKnow, ...facts.raised, ...facts.fixed, ...facts.stillOpen].map((i) => i.key),
+      ...(facts.notesLeft ?? []).flatMap((n) => [n.issueKey, ...(n.text.match(/\b[A-Z][A-Z0-9_]+-\d+\b/g) ?? [])]).filter(Boolean),
+    ],
   );
 }
 
@@ -83,6 +88,7 @@ export function ruleDraft(facts) {
     ...facts.mustKnow.map((i) => line(i.tag, i, latest(i))),
     ...rest.map((r) => line(r.tag, r.i, ...r.status)),
   ];
+  for (const n of facts.notesLeft ?? []) lines.push(`- Note: ${n.text}`);
   if (lines.length === 1) lines.push('Nothing new was logged in Jira this shift, and nothing is open.');
   return fitDraft(lines.join('\n'));
 }
@@ -101,6 +107,7 @@ export const DRAFT_SYSTEM = [
   'Use only the facts in the JSON you are given. Never add a time, number, name, cause or fix that is not in it.',
   'Start with the headline given in the JSON, word for word. Then the Must know items first, then the rest by tag.',
   'Cite every item by its issue key. Use no other issue keys. Say each item once.',
+  'End with each item of notesLeft, word for word, as a line "- Note: <text>". These are the supervisor\'s own notes.',
   'Only say "No update this shift" or a latest note where the facts give one; do not repeat "still open" on every line.',
   `Stay under ${MAX_DRAFT - 300} characters. If there is nothing to report, say so in one line.`,
 ].join('\n');

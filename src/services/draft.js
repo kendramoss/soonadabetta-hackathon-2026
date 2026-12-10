@@ -8,6 +8,7 @@ import { aiChat, cappedMessage, logRefused } from './ai.js';
 import { formatLocal, shiftLabel } from '../lib/shifts.js';
 import { freshBrief, previewHandover } from './handover.js';
 import { noteShift } from './turn.js';
+import { getNotes } from './store.js';
 
 async function aiDraft(facts) {
   const r = await aiChat({ system: DRAFT_SYSTEM, user: JSON.stringify({ headline: headline(facts), ...facts }), purpose: 'draft' });
@@ -21,11 +22,13 @@ async function aiDraft(facts) {
  * The draft for the shift the outgoing supervisor is writing notes for. draftedBy is 'ai' or
  * 'rules', so the person and the next shift can see which wrote it.
  */
-export async function draftHandover({ now = new Date(), useAi = true } = {}) {
+export async function draftHandover({ now = new Date(), useAi = true, accountId = null } = {}) {
   const shift = noteShift(now);
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
-  const facts = draftFacts(brief);
+  // This person's own notes this shift go into the draft; posting it replaces them (#131).
+  const mine = accountId ? (await getNotes(shift.key)).filter((n) => n.accountId === accountId && !n.drafted) : [];
+  const facts = draftFacts(brief, { notes: mine });
   let draft = null;
   let capped = null;
   if (useAi) {
@@ -43,6 +46,7 @@ export async function draftHandover({ now = new Date(), useAi = true } = {}) {
     draft: draft ?? ruleDraft(facts),
     draftedBy: draft ? 'ai' : 'rules',
     ...(capped ? { capped } : {}),
+    replaces: mine.length,
     facts,
   };
 }

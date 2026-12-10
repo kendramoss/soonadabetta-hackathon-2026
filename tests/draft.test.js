@@ -61,3 +61,10 @@ test('fitDraft: cuts long drafts at a line break', () => {
   assert.ok(cut.length <= MAX_DRAFT);
   assert.ok(cut.endsWith('\n…'));
 });
+
+test('ruleDraft: the person\'s own notes go last, word for word, and their keys may be cited (#131)', async () => {
+  const { factKeys } = await import('../src/lib/draft.js');
+  const f = draftFacts(brief, { notes: [{ text: 'Call stores about PLANT-90.', accountId: 'a' }] });
+  assert.match(ruleDraft(f), /\n- Note: Call stores about PLANT-90\.$/);
+  assert.ok(factKeys(f).has('PLANT-90'));
+});

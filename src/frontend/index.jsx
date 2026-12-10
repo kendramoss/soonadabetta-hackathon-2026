@@ -93,6 +93,29 @@ const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
 
 // A machine label as the plant writes it: moulder-07 → Moulder-07.
 const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
+/** A Jira comment as Vicis shows it: "Raj (outgoing supervisor): text" → the text, then who. */
+function NoteLine({ label, comment }) {
+  const m = /^([^:\n]{1,60}):\s+([\s\S]+)$/.exec(String(comment ?? ''));
+  return (
+    <Text size="small">
+      <Strong>{label}</Strong> {m ? m[2] : comment}
+      {m ? <Text size="small" color="color.text.subtle">{` — ${m[1]}`}</Text> : null}
+    </Text>
+  );
+}
+
+const AI_CALLS = new Set(['draftHandover', 'tidyNote', 'translateNotes']);
+/** While Ask Vicis writes: a line under the button, since it takes a while. */
+function AiWait({ busy, what = 'writing' }) {
+  if (!AI_CALLS.has(busy)) return null;
+  return (
+    <Inline space="space.075" alignBlock="center">
+      <Spinner size="small" />
+      <Text size="small" color="color.text.subtle">{`Ask Vicis is ${what}. This takes about 15 seconds.`}</Text>
+    </Inline>
+  );
+}
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
@@ -166,11 +189,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
-      {issue.lastComment ? (
-        <Text size="small">
-          <Strong>Latest note:</Strong> {issue.lastComment}
-        </Text>
-      ) : null}
+      {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -288,6 +307,7 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
           </LoadingButton>
         </Inline>
       ) : null}
+      {busy === 'translateNotes' ? <AiWait busy={busy} what="translating" /> : null}
       {translation?.capped ? (
         <Text size="small" color="color.text.subtle">
           {translation.capped}
@@ -337,6 +357,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
         <Text size="small" color="color.text.subtle">
           Ask Vicis writes it from this shift's Jira work. You check it before it's posted.
         </Text>
+        {busy === 'draftHandover' ? <AiWait busy={busy} /> : null}
       </Inline>
     );
   }
@@ -347,6 +368,11 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
           <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
           <Lozenge appearance="inprogress">Not posted yet</Lozenge>
         </Inline>
+        {draft.replaces ? (
+          <Text size="small" color="color.text.subtle">
+            {`Your ${plural(draft.replaces, 'earlier note')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any note it still contains word for word, so the next shift reads each thing once.`}
+          </Text>
+        ) : null}
         <Text size="small" color="color.text.subtle">
           {draft.capped ?? (draft.by === 'ai' ? "Written by AI from this shift's Jira work. Check every line." : 'Written by the fixed rules.')}
         </Text>
@@ -436,6 +462,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
           key={`note-${formKey}-${tidy?.at ?? 0}`}
           id="vicis-note"
           maxLength={500}
+          minimumRows={4}
           defaultValue={tidy?.text}
           placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
@@ -464,6 +491,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
             Leave note
           </LoadingButton>
         </Inline>
+        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" /> : null}
         {tidy ? (
           <Text size="small" color="color.text.subtle">
             {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
@@ -496,11 +524,7 @@ function SoFarRow({ issue }) {
           </Button>
         ) : null}
       </Inline>
-      {open && issue.lastComment ? (
-        <Text size="small">
-          <Strong>Latest note:</Strong> {issue.lastComment}
-        </Text>
-      ) : null}
+      {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -881,7 +905,7 @@ const boardCard = xcss({
 });
 
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
-function BoardCard({ issue }) {
+function BoardCard({ issue, live = false }) {
   const urgent = URGENT.has(issue.category);
   return (
     <Box xcss={boardCard}>
@@ -892,7 +916,7 @@ function BoardCard({ issue }) {
         </Inline>
         <Text>{issue.summary}</Text>
         <Text size="small" color="color.text.subtle">
-          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && 'no update last shift']
+          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -1034,7 +1058,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, onAdd }) {
+function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
   const loose = items.filter((i) => !i.line);
@@ -1057,7 +1081,7 @@ function LineBoard({ lines, items, machines = {}, onAdd }) {
               </Text>
             ) : null}
             {c.items.length ? (
-              c.items.map((i) => <BoardCard key={i.key} issue={i} />)
+              c.items.map((i) => <BoardCard key={i.key} issue={i} live={live} />)
             ) : (
               <Text size="small" color="color.text.subtle">
                 Nothing open.
@@ -1077,6 +1101,8 @@ function LineBoard({ lines, items, machines = {}, onAdd }) {
 
 function App({ onAskVicis }) {
   const [data, setData] = useState(null);
+  // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
+  const [watchNotesUntil, setWatchNotesUntil] = useState(0);
   const [error, setError] = useState(null); // { message, retry }
   const [busy, setBusy] = useState(null); // name of the call in flight
   const [rovoReady, setRovoReady] = useState(null); // null until known
@@ -1193,6 +1219,7 @@ function App({ onAskVicis }) {
     }
     const ask = async () => {
       try {
+        setWatchNotesUntil(Date.now() + 15 * 60 * 1000);
         await rovo.open({ ...VICIS, prompt: `Brief me on the ${shiftName.toLowerCase()} shift that just ended.` });
       } catch (err) {
         console.error('Vicis Works: opening Rovo failed', err);
@@ -1201,6 +1228,34 @@ function App({ onAskVicis }) {
     };
     onAskVicis(() => ask);
   }, [rovoReady, shiftName]);
+
+  // A reader who picked a language sees the notes in it without pressing Translate each visit.
+  // Once per shift and language the server asks the AI; after that it comes from its cache.
+  const [autoTranslated, setAutoTranslated] = useState(false);
+  const needsTranslation = !!(data?.myLanguage && data?.brief?.notes?.length && !data?.translation);
+  useEffect(() => {
+    if (!needsTranslation || autoTranslated || busy) return;
+    setAutoTranslated(true);
+    invoke('translateNotes', { language: data.myLanguage })
+      .then((r) => r && setData((d) => ({ ...d, translation: r.translation, ai: r.ai ?? d.ai })))
+      .catch(() => {});
+  }, [needsTranslation, autoTranslated, busy]);
+
+  // Read the notes again every 15 seconds while Rovo may be writing one. Quiet: no spinner, no error.
+  const readNotes = () =>
+    invoke('myNotes')
+      .then((r) => r?.myNotes && setData((d) => (d ? { ...d, myNotes: r.myNotes } : d)))
+      .catch(() => {});
+  useEffect(() => {
+    if (!watchNotesUntil) return undefined;
+    const timer = setInterval(() => {
+      if (Date.now() > watchNotesUntil) {
+        clearInterval(timer);
+        setWatchNotesUntil(0);
+      } else readNotes();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [watchNotesUntil]);
 
   useEffect(() => {
     load();
@@ -1427,11 +1482,7 @@ function App({ onAskVicis }) {
                     <IssueLink issueKey={i.key} url={i.url} />
                     <Text>{i.summary}</Text>
                   </Inline>
-                  {i.lastComment ? (
-                    <Text size="small">
-                      <Strong>How:</Strong> {i.lastComment}
-                    </Text>
-                  ) : null}
+                  {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
                 </Stack>
               ))}
             </Section>
@@ -1472,7 +1523,7 @@ function App({ onAskVicis }) {
               </Text>
             </SectionMessage>
           ) : null}
-          <LineBoard lines={lineStatus} items={lineItems} machines={machines} onAdd={(line) => openAdd(line)} />
+          <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
         </Stack>
       ),
     },
@@ -1596,6 +1647,8 @@ function App({ onAskVicis }) {
         onChange={(index) => {
           // End of shift and Lines both show this shift so far: load it without another click.
           if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
+          // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
+          if (tabs[index]?.id === 'end') readNotes();
           // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
           if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
             invoke('setupStatus')

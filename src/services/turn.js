@@ -5,11 +5,11 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, addReads, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { addNote, addReads, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
-import { withoutTag } from '../lib/noteFormat.js';
+import { tidyNote, withoutTag } from '../lib/noteFormat.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -127,6 +127,10 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   // note written then goes with the handover that was just given, not the next one.
   const shift = noteShift(now);
   const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
+  // A posted draft that still contains this person's earlier notes replaces them, so the next shift
+  // reads each thing once (#131). Notes it left out stay. Comments already on Jira issues stay.
+  const sameRules = (t) => tidyNote(t, { projectKey: CONFIG.projectKey });
+  const replaced = drafted ? await removeOwnNotes(shift.key, accountId, saved, sameRules) : 0;
   await addNote(shift.key, note);
-  return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note };
+  return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note, ...(replaced ? { replaced } : {}) };
 }

@@ -15,7 +15,7 @@ import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
 import { draftHandover } from '../services/draft.js';
-import { getLanguage, setLanguage, tidyMyNote, translateNotes } from '../services/notes.js';
+import { cachedTranslation, getLanguage, setLanguage, tidyMyNote, translateNotes } from '../services/notes.js';
 import { aiUsage } from '../services/ai.js';
 import { LANGUAGES } from '../lib/noteFormat.js';
 
@@ -95,8 +95,14 @@ define('getBoard', async ({ context }) => {
   // In the last hour of a shift, whoever opens the board is most likely leaving: open on End of
   // shift for them (#89). The rest of the time the incoming side comes first.
   const focus = current.end.getTime() - now.getTime() <= ENDING_SOON_MS ? 'end' : 'start';
+  // The reader's language, if this shift's notes were already translated into it (no AI here).
+  const notes = brief.notes ?? [];
+  const cached = myLanguage && notes.length ? await cachedTranslation(shift.key, myLanguage, notes.map((n) => n.text)).catch(() => null) : null;
+  const translation = cached
+    ? { language: myLanguage, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, cached[i]])) }
+    : null;
   console.log(`getBoard ${Date.now() - now.getTime()} ms${stored ? '' : ' (built the handover)'}`);
-  return { ...base, brief, stale, focus, setup, myNotes, myReads, notesFor: shiftLabel(readers) };
+  return { ...base, brief, stale, focus, setup, myNotes, myReads, translation, notesFor: shiftLabel(readers) };
 });
 
 /** For Settings: how many demo issues exist, so Reset demo story shows only where there is one. */
@@ -224,11 +230,17 @@ define('leaveNote', async ({ payload, context }) => {
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
 });
 
+/** The notes this shift has left so far: the board reads them again after Rovo may have added one. */
+define('myNotes', async ({ context }) => {
+  await requireBrowse(context.accountId);
+  return { myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
 /** Draft the handover from this shift's Jira work (#106). Saves nothing: the person edits and posts it. */
 define('draftHandover', async ({ context }) => {
   await requireBrowse(context.accountId);
-  const { draft, draftedBy, shift, capped } = await draftHandover();
-  return { draft: { text: draft, by: draftedBy, shift, capped }, ai: await aiUsage() };
+  const { draft, draftedBy, shift, capped, replaces } = await draftHandover({ accountId: context.accountId });
+  return { draft: { text: draft, by: draftedBy, shift, capped, replaces }, ai: await aiUsage() };
 });
 
 /** Tidy my note (#130): the note in the Vicis format. Saves nothing. */
@@ -246,7 +258,7 @@ define('translateNotes', async ({ payload, context }) => {
   const brief = await getBrief(shift.key);
   const notes = brief?.notes ?? [];
   if (!language) return { translation: null, myLanguage: null };
-  const { translations, capped } = await translateNotes({ texts: notes.map((n) => n.text), language });
+  const { translations, capped } = await translateNotes({ texts: notes.map((n) => n.text), language, cacheKey: shift.key });
   return {
     translation: { language, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, translations[i]])), capped },
     myLanguage: language,

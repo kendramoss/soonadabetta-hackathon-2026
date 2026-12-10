@@ -53,6 +53,23 @@ export async function addNote(shiftKey, note) {
   return getNotes(shiftKey);
 }
 
+/**
+ * Remove one person's own (not drafted) notes from a shift that a posted draft contains word for
+ * word, and their earlier draft: the new draft replaces them. A note it left out or reworded stays.
+ */
+export async function removeOwnNotes(shiftKey, accountId, draftText, normalize = (t) => t) {
+  if (!accountId || !draftText) return 0;
+  // Both sides through the same rules, so a note saved before a rule changed still matches.
+  const squash = (t) => String(normalize(String(t ?? ''))).replace(/\s+/g, ' ').trim().toLowerCase();
+  const posted = squash(draftText);
+  // Their earlier posted draft goes too: one handover per person per shift, the latest.
+  const inDraft = (n) =>
+    n?.accountId === accountId && (n.drafted || (squash(n.text) && posted.includes(squash(n.text))));
+  const entries = (await noteEntries(shiftKey)).filter((e) => inDraft(e.value));
+  await Promise.all(entries.map((e) => kvs.delete(e.key)));
+  return entries.length;
+}
+
 /** Replace a shift's notes (used by the demo reset). */
 export async function setNotes(shiftKey, notes) {
   const old = await noteEntries(shiftKey);

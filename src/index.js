@@ -94,8 +94,8 @@ export const actionLeaveNote = safe(async (payload, accountId, access) =>
 // Draft the handover at shift end (#106). Read-only: it returns a draft and saves nothing.
 // The agent is an AI itself, so this uses the fixed rules and the agent writes the words: it costs
 // the site none of its built-in AI uses (#130).
-export const actionDraftHandover = safe(async () => {
-  const result = await draftHandover({ useAi: false });
+export const actionDraftHandover = safe(async (_payload, accountId) => {
+  const result = await draftHandover({ useAi: false, accountId });
   return {
     ...result,
     format: NOTE_FORMAT,
@@ -103,7 +103,8 @@ export const actionDraftHandover = safe(async () => {
       'This is the rule-based draft in the Vicis note format. You may reword it in plainer English following format, ' +
       'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
       'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
-      'text as note and draftedByVicis true.',
+      'text as note and draftedByVicis true. Posting it replaces their earlier notes for this shift (replaces says how ' +
+      'many); they are in the draft as "Note:" lines, so tell the person.',
   };
 });
 
