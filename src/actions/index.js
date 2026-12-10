@@ -1,6 +1,6 @@
 // Rovo actions. The same functions back the Rovo agent and the MCP tools.
 import { CONFIG } from '../lib/config.js';
-import { normaliseIssue, summariseForAgent, CATEGORY_LABEL } from '../lib/brief.js';
+import { normaliseIssue, summariseForAgent, trimNote, CATEGORY_LABEL } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
 import { freshBrief, previewHandover, similarPast } from '../services/handover.js';
 import { getSiteUrl, searchIssues } from '../services/jira.js';
@@ -66,6 +66,7 @@ export async function carryOvers(payload = {}) {
     now: formatLocal(new Date()),
     line,
     total: items.length,
+    ...(brief.storedTrim?.dropped ? { leftOut: trimNote(brief.storedTrim.dropped) } : {}),
     carriedOver: items.filter((i) => i.isNew === false || i.shiftsOpen > 1).length,
     openItems: items.map((i) => ({
       key: i.key,

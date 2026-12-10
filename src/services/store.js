@@ -1,5 +1,6 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
+import { packBrief, unpackBrief } from '../lib/storedBrief.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
 // handovers, notes or turn records.
@@ -8,14 +9,17 @@ const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
 const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 export async function saveBrief(brief) {
-  await kvs.set(briefKey(brief.shift.key), brief);
+  // Stored compactly so a busy plant's handover still fits one storage value (#115).
+  const stored = packBrief(brief);
+  if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
+  await kvs.set(briefKey(brief.shift.key), stored);
   const latest = await kvs.get(latestKey());
   // Only move "latest" forward, so regenerating an old shift doesn't hide the newest one.
   if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
 }
 
 export async function getBrief(shiftKey) {
-  const brief = await kvs.get(briefKey(shiftKey));
+  const brief = unpackBrief(await kvs.get(briefKey(shiftKey)));
   if (!brief) return null;
   const [acknowledgement, notes] = await Promise.all([kvs.get(ackKey(shiftKey)), getNotes(shiftKey)]);
   return { ...brief, acknowledgement: acknowledgement ?? null, notes };
