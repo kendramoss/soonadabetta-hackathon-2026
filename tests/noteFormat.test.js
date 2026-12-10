@@ -44,3 +44,11 @@ test('checkTranslations: keeps keys and numbers, else falls back per note', () =
   assert.deepEqual(bad, [null, null]);
   assert.deepEqual(checkTranslations('not json', sources), [null, null]);
 });
+
+test('withoutTag: the comment on the issue drops a leading tag and its own key only', async () => {
+  const { withoutTag } = await import('../src/lib/noteFormat.js');
+  assert.equal(withoutTag('Breakdown: PLANT-217 Ahmad checked TC-3.', 'PLANT-217'), 'Ahmad checked TC-3.');
+  assert.equal(withoutTag('PLANT-217: keep at 80%.', 'PLANT-217'), 'Keep at 80%.');
+  assert.equal(withoutTag('Chase PLANT-220 stores.', 'PLANT-220'), 'Chase PLANT-220 stores.');
+  assert.equal(withoutTag('Safety: PLANT-1 x.', 'PLANT-2'), 'Safety: PLANT-1 x.');
+});

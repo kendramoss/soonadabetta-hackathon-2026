@@ -91,6 +91,8 @@ const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
     minute: '2-digit',
   });
 
+// A machine label as the plant writes it: moulder-07 → Moulder-07.
+const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
@@ -147,7 +149,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
   const meta = [
     !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'),
     issue.line,
-    issue.machine,
+    cap(issue.machine),
     showAge && issue.shiftsOpen != null ? ageText(issue) : null,
     issue.assignee && `owner ${issue.assignee}`,
     issue.quiet && quietText.toLowerCase(),
@@ -187,7 +189,7 @@ function SeenBefore({ memory, machine }) {
     <Box xcss={memoryBox}>
       <Stack space="space.050">
         <Text size="small">
-          <Strong>Happened before:</Strong> {machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
+          <Strong>Happened before:</Strong> {cap(machine)} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
           time:{' '}
           <IssueLink issueKey={last.key} url={last.url} />{' '}
           {last.summary}.
@@ -375,7 +377,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
 }
 
 /** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
-function LeftForNext({ notes }) {
+function LeftForNext({ notes, timeZone }) {
   const list = notes ?? [];
   return (
     <Section title="Already left for the next shift" count={String(list.length)}>
@@ -385,7 +387,7 @@ function LeftForNext({ notes }) {
             <Stack space="space.050">
               <NoteText note={n} />
               <Text size="small" color="color.text.subtle">
-                {[noteBy(n), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
               </Text>
             </Stack>
           </Box>
@@ -890,7 +892,7 @@ function BoardCard({ issue }) {
         </Inline>
         <Text>{issue.summary}</Text>
         <Text size="small" color="color.text.subtle">
-          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), issue.machine, issue.shiftsOpen != null && ageText(issue), issue.quiet && 'no update last shift']
+          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && 'no update last shift']
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -906,7 +908,6 @@ function BoardCard({ issue }) {
   );
 }
 
-const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 
 /**
  * Add an item from the board. A template is required: it sets the kind of item and asks the
@@ -1307,6 +1308,8 @@ function App({ onAskVicis }) {
   const saveNote = async (note) => {
     const result = await run('leaveNote', note, 'saving the note');
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
+    // The note is now the latest update on that issue, so "This shift so far" changes.
+    if (result && note.issueKey) loadCurrent();
     return !!result;
   };
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
@@ -1479,7 +1482,7 @@ function App({ onAskVicis }) {
       panel: (
         <Stack space="space.300">
           <Text color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
-          <LeftForNext notes={data.myNotes} />
+          <LeftForNext notes={data.myNotes} timeZone={tz} />
           <WriteHandover
             onSave={saveNote}
             onTidy={tidyNote}

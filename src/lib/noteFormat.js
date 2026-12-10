@@ -46,6 +46,7 @@ const SHORTHAND = [
   [/\bthx\b/gi, 'thanks'],
   [/\b(?:coz|cuz)\b/gi, 'because'],
   [/\bnxt\b/gi, 'next'],
+  [/\btill\b/gi, 'until'],
   [/\bshft\b/gi, 'shift'],
   [/\bmgr\b/gi, 'manager'],
   [/\bsupv\b/gi, 'supervisor'],
@@ -69,6 +70,13 @@ function times(text) {
 }
 
 /** A machine label as Jira shows it on the board: "moulder-07" → "Moulder-07". */
+/** The note without a leading "Tag: KEY " for that key: on the issue itself it says nothing new. */
+export function withoutTag(text, key) {
+  if (!key) return text;
+  const t = String(text ?? '').replace(new RegExp(`^(?:(?:${TAG_ORDER.join('|')}):\\s*)?${escape(key)}\\b[\\s:,.-]*`, 'i'), '');
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : text;
+}
+
 export const machineName = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

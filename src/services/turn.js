@@ -9,6 +9,7 @@ import { addNote, addReads, clearAcknowledgement, getBrief, saveAcknowledgement 
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
+import { withoutTag } from '../lib/noteFormat.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -114,7 +115,7 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   // On the issue itself the tag and key would repeat what the issue says, so the comment has neither.
   const fit = (t) => (t && t.length <= max ? t : clean);
   const saved = fit(await standardNote(clean, { issueKey: key, now }).catch(() => clean));
-  const onIssue = key ? fit(await standardNote(clean, { now }).catch(() => clean)) : null;
+  const onIssue = key ? fit(withoutTag(await standardNote(clean, { now }).catch(() => clean), key)) : null;
 
   if (key) await requireComment(accountId, access);
 
