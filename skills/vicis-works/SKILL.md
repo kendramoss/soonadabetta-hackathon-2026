@@ -1,11 +1,11 @@
 ---
 name: vicis-works
-description: Run a factory shift handover with the Vicis Works MCP tools. Brief a supervisor on the last shift, list what is still open, check whether a machine has failed before and how it was fixed, leave a note for the next shift, write up rough notes as a clear report, and record that the incoming supervisor has taken over. Tools are get-shift-brief, get-carry-overs, get-line-history, leave-handover-note, write-up-report and take-the-turn. Use for "what happened on night shift", "what's still open", "has Moulder-07 overheated before", "tell the next shift…", "write up my notes" and "I'm taking over".
+description: Run a factory shift handover with the Vicis Works MCP tools. Brief a supervisor on the last shift, list what is still open, check whether a machine has failed before and how it was fixed, draft the outgoing supervisor's handover, leave a note for the next shift, write up rough notes as a clear report, and record that the incoming supervisor has taken over. Tools are get-shift-brief, get-carry-overs, get-line-history, draft-handover, leave-handover-note, write-up-report and take-the-turn. Use for "what happened on night shift", "what's still open", "has Moulder-07 overheated before", "draft my handover", "tell the next shift…", "write up my notes" and "I'm taking over".
 ---
 
 # Vicis Works: shift handover skill
 
-Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes six MCP tools through `rovo:mcp`: three that read and three that write. This skill tells any agent how to use them well.
+Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes seven MCP tools through `rovo:mcp`: four that read and three that write. This skill tells any agent how to use them well.
 
 ## Tools
 
@@ -14,7 +14,8 @@ Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` 
 | `get-shift-brief` | "What happened?", "Brief me", "Any safety issues?", vague questions | `shift`: `latest` (default, the shift that just ended), `current` (in progress), or a key like `2026-12-07-C`. `language` (optional, e.g. `Spanish`): also returns `translation`; answer from `translation.sections` in that language, start with its `label` ("Translated by Ask Vicis"), and link `translation.original.url`. The English brief stays the record that is signed. If `translation.done` is false, give the brief in English and say so |
 | `get-carry-overs` | "What's still open?", "What's overdue?", "What's been open longest?" | `line` (optional): `Line 3`, `L3` or `3` |
 | `get-line-history` | "Has this happened before?", "Who fixed it?" | `line` and/or `machine` (`moulder-07`, `Moulder 7`, or a family such as `conveyor`), `days` (default 120) |
-| `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…" | `note` (the user's words, under 500 characters), `issueKey` (optional) |
+| `draft-handover` | "Draft my handover", "Write up my shift" | None. Returns a draft of the outgoing supervisor's note from this shift's Jira work, and `draftedBy` (`ai` or `rules`). Saves nothing |
+| `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…", posting an approved draft | `note` (the user's words, under 500 characters; an approved draft under 1500), `issueKey` (optional), `draftedByVicis` (true only when posting a draft from `draft-handover` that the person read and said to post) |
 | `write-up-report` (writes) | "Write up my notes", or rough notes pasted in | `roughNote` (the person's words, unchanged), `template` (`safety`, `line-down`, `quality-hold`, `breakdown`, `task`), `title`, `line`, `machine`, `answers` (JSON keyed by question id), `confirmed`. Without `confirmed: true` it only previews |
 | `take-the-turn` (writes) | "I'm taking over", "Take the turn" | `mustKnowRead` (optional): Must know keys the person confirmed reading. If any are missing, nothing is recorded and `mustKnowToConfirm` lists them |
 
@@ -32,9 +33,10 @@ Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shi
 8. **Shift in progress:** if `inProgress` is true, first say what was raised this shift (`newThisShift`, or "nothing new yet"), then what is still open from earlier shifts.
 9. **Read and sign before taking over.** If `take-the-turn` returns `mustKnowToConfirm`, show each item (key and summary) and ask the person to confirm they have read it. Call again with their confirmed keys in `mustKnowRead`. Never confirm for them.
 10. **Rough notes: write up, don't add.** Answer the template's questions from the note only: never add a time, number, name, cause or fix. Question ids: safety `hazard, where, safe, next`; line-down `what, cause (optional), done, next`; quality-hold `product, held, defect, next`; breakdown `wrong, running` ("Running normally", "Running at reduced speed" or "Stopped") `, done, next`; task `what, why (optional), next`. If a required answer isn't in the note, ask. Show the preview with the original note, and call again with `confirmed: true` only after the person says yes.
-11. **Write only when asked.** Call `leave-handover-note` or `take-the-turn` only when the user asks for it, with the user's own words. Afterwards say exactly what was recorded.
-12. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, or an `error`, say so plainly. Never invent keys, people or fixes.
-13. **Be short.** Supervisors read this on the floor: one line per item, plain words.
+11. **Drafts are drafts.** Show what `draft-handover` returns as it came back, say it is a draft and nothing is saved, and ask the person to change it or say post. Apply their changes word for word and add nothing. Only when they say to post it, call `leave-handover-note` with the final text and `draftedByVicis: true`.
+12. **Write only when asked.** Call `leave-handover-note` or `take-the-turn` only when the user asks for it, with the user's own words. Afterwards say exactly what was recorded.
+13. **Don't guess.** If a tool returns a `note` that a line or machine doesn't exist, or an `error`, say so plainly. Never invent keys, people or fixes.
+14. **Be short.** Supervisors read this on the floor: one line per item, plain words.
 
 ## Example
 
