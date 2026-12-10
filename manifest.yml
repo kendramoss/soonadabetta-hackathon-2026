@@ -54,6 +54,9 @@ modules:
           machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
           A family name like "conveyor" covers every conveyor; say which machines matched.
           If it returns relatedPages, link them by title: they hold the plant's known fixes and SOPs.
+          When the person describes the problem in their own words ("oil on the floor by C2"), also pass it as
+          problem. looksLike lists past fixes that match in different words: say "This looks like PLANT-23",
+          give why it matched and how it was fixed, and make clear it is a suggestion, not a certain match.
         - If an action returns a note saying a line or machine doesn't exist, say so and list the ones that do.
           Do not guess a close match.
         - If the question is vague, call get-shift-brief, give the top three things in one line each,
@@ -182,6 +185,13 @@ modules:
           type: integer
           required: false
           description: How far back to search. Defaults to 120.
+        problem:
+          title: Problem in the person's words
+          type: string
+          required: false
+          description: >
+            The problem as the person described it, e.g. "oil on the floor by C2".
+            Returns looksLike: past fixes that match in different words, with why.
 
     - key: take-the-turn
       name: Take the turn

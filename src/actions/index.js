@@ -2,7 +2,7 @@
 import { CONFIG } from '../lib/config.js';
 import { normaliseIssue, summariseForAgent, CATEGORY_LABEL } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
-import { freshBrief, previewHandover } from '../services/handover.js';
+import { freshBrief, previewHandover, similarPast } from '../services/handover.js';
 import { getSiteUrl, searchIssues } from '../services/jira.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
@@ -86,8 +86,19 @@ export async function carryOvers(payload = {}) {
 export async function lineHistory(payload = {}) {
   const askedLine = clean(payload.line);
   const askedMachine = clean(payload.machine);
+  const problem = clean(payload.problem).slice(0, 300);
   const days = Number.isInteger(payload.days) && payload.days > 0 ? Math.min(payload.days, 365) : 120;
-  if (!askedLine && !askedMachine) return { error: 'Tell me a line (e.g. "Line 3") or a machine (e.g. "moulder-07").' };
+  if (!askedLine && !askedMachine && !problem) {
+    return { error: 'Tell me a line (e.g. "Line 3"), a machine (e.g. "moulder-07") or the problem in a few words.' };
+  }
+  // Only the problem in the person's words: past fixes that look like it anywhere in the plant (#107).
+  if (!askedLine && !askedMachine) {
+    return {
+      query: { problem },
+      note: 'Suggestions by matching words and machine names, not certain matches. Say why each one matched.',
+      looksLike: await similarPast({ key: null, summary: problem, line: null, machine: null, openedAt: null }),
+    };
+  }
 
   // JQL narrows to issues with a machine or line label inside the window; names are then matched
   // in code, so "conveyor", "Moulder 7" or "L3" still work. (created is never earlier than the
@@ -120,7 +131,13 @@ export async function lineHistory(payload = {}) {
     .filter((i) => !i.openedAt || new Date(i.openedAt).getTime() >= cutoff)
     .sort((a, b) => new Date(b.openedAt) - new Date(a.openedAt));
 
-  const relatedPages = await findPlantMemory({ machines, line });
+  const shown = new Set(issues.map((i) => i.key));
+  const [relatedPages, looksLike] = await Promise.all([
+    findPlantMemory({ machines, line }),
+    problem
+      ? similarPast({ key: null, summary: problem, line, machine: machines[0] ?? null, openedAt: null }, { siteUrl, exclude: [...shown] })
+      : [],
+  ]);
 
   const now = Date.now();
   return {
@@ -129,6 +146,7 @@ export async function lineHistory(payload = {}) {
     total: issues.length,
     resolvedBefore: issues.filter((i) => i.done).length,
     relatedPages,
+    ...(problem ? { looksLike } : {}),
     history: issues.map((i) => ({
       key: i.key,
       summary: i.summary,

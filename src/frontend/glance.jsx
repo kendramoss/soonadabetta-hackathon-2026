@@ -25,28 +25,39 @@ function Glance() {
   if (error) return <Text>{error}</Text>;
   if (!data) return <Spinner size="small" />;
   if (!data.inPlant) return <Text>Vicis Works keeps plant memory for {data.projectKey} issues only.</Text>;
-  if (!data.machine) {
-    return (
-      <Text>
-        This issue has no machine label. Add one like machine-moulder-07, and Vicis Works will show how the same problem
-        on that machine was fixed before.
-      </Text>
-    );
-  }
-  if (data.lookupFailed) return <Text>Couldn't search earlier fixes for {data.machine} just now.</Text>;
-  if (!data.memory) return <Text>No earlier problem like this on {data.machine} in the last 120 days.</Text>;
 
-  const { count, days, last } = data.memory;
+  const similar = data.similar ?? [];
+  const rule = data.memory ? <RuleMemory machine={data.machine} memory={data.memory} /> : null;
+  let none = null;
+  if (!rule && !similar.length) {
+    if (!data.machine) none = 'No earlier problem like this. Add a machine label like machine-moulder-07 to match by machine too.';
+    else if (data.lookupFailed) none = `Couldn't search earlier fixes for ${data.machine} just now.`;
+    else none = `No earlier problem like this on ${data.machine} in the last 120 days.`;
+  }
+  return (
+    <Stack space="space.150">
+      {rule}
+      {similar.length ? <LooksLike items={similar} /> : null}
+      {none ? <Text>{none}</Text> : null}
+    </Stack>
+  );
+}
+
+const openIssue = (item) => router.navigate({ target: 'issue', issueKey: item.key }).catch(() => router.open(item.url));
+
+/** The fixed rule: same machine, same kind of problem. */
+function RuleMemory({ machine, memory }) {
+  const { count, days, last } = memory;
   return (
     <Box xcss={memoryBox}>
       <Stack space="space.100">
         <Text>
-          <Strong>Happened before:</Strong> {data.machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days}{' '}
+          <Strong>Happened before:</Strong> {machine} had this {count === 1 ? 'once' : `${count} times`} in the last {days}{' '}
           days.
         </Text>
         <Text>
           Last time:{' '}
-          <Button appearance="link" spacing="none" onClick={() => router.navigate({ target: 'issue', issueKey: last.key }).catch(() => router.open(last.url))}>
+          <Button appearance="link" spacing="none" onClick={() => openIssue(last)}>
             {last.key}
           </Button>{' '}
           {last.summary}
@@ -58,6 +69,31 @@ function Glance() {
         ) : null}
       </Stack>
     </Box>
+  );
+}
+
+/** Similar past problems in other words (#107): a suggestion the person can ignore. */
+function LooksLike({ items }) {
+  return (
+    <Stack space="space.100">
+      <Text>
+        <Strong>Looks like:</Strong>
+      </Text>
+      {items.map((item) => (
+        <Stack key={item.key} space="space.025">
+          <Text>
+            <Button appearance="link" spacing="none" onClick={() => openIssue(item)}>
+              {item.key}
+            </Button>{' '}
+            {item.summary}
+          </Text>
+          <Text size="small" color="color.text.subtle">
+            {item.why}
+          </Text>
+          {item.fix ? <Text size="small">Fixed: {item.fix}</Text> : null}
+        </Stack>
+      ))}
+    </Stack>
   );
 }
 

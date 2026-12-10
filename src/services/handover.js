@@ -5,6 +5,7 @@ import { getPreviousShift } from '../lib/shifts.js';
 import { addComment, getSiteUrl, projectExists, searchIssues } from './jira.js';
 import { getBrief, saveBrief } from './store.js';
 import { publishHandoverPage } from './confluence.js';
+import { findSimilar } from '../lib/similar.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
 function handoverJql() {
@@ -66,15 +67,45 @@ export function memoryFor(issue, past, now) {
   };
 }
 
+/** Every fixed plant issue in the history window, for "looks like" matching (null if Jira fails). */
+async function allPastFixes(siteUrl) {
+  try {
+    const raw = await searchIssues(
+      `project = "${CONFIG.projectKey}" AND statusCategory = Done AND resolved >= -${HISTORY_DAYS}d ORDER BY resolved DESC`,
+      { max: 300 },
+    );
+    return raw.map((r) => normaliseIssue(r, siteUrl));
+  } catch (err) {
+    console.warn('Past fixes lookup failed', err);
+    return null;
+  }
+}
+
+/**
+ * Past fixed issues that look like this one in different words (#107), leaving out the ones the
+ * fixed rule (same machine, same kind) already shows. Only a suggestion, never used for ranking.
+ */
+export async function similarPast(issue, { siteUrl, exclude = [] } = {}) {
+  const past = await allPastFixes(siteUrl ?? (await getSiteUrl()));
+  if (!past) return [];
+  const machines = [...new Set(past.map((p) => p.machine).filter(Boolean))];
+  return findSimilar(issue, past, { machines, exclude });
+}
+
 /** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
 export async function issueMemory(issueKey, { now = new Date() } = {}) {
   const siteUrl = await getSiteUrl();
   const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
   if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
   const issue = normaliseIssue(raw[0], siteUrl);
-  if (!issue.machine) return { inPlant: true, machine: null };
-  const past = await pastFixes([issue.machine], siteUrl);
-  return { inPlant: true, machine: issue.machine, memory: past ? memoryFor(issue, past, now) : null, lookupFailed: !past };
+  const past = issue.machine ? await pastFixes([issue.machine], siteUrl) : [];
+  const memory = issue.machine && past ? memoryFor(issue, past, now) : null;
+  // Rule matches are shown already: "looks like" adds only the others.
+  const ruleKeys = issue.machine && past
+    ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
+    : [];
+  const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
+  return { inPlant: true, machine: issue.machine, memory, lookupFailed: !past, similar };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
