@@ -79,7 +79,7 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
-const { getNotes, addNote, setNotes } = await import('../src/services/store.js');
+const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
 
@@ -534,4 +534,15 @@ test('a posted draft replaces only the own notes it still contains (#131)', asyn
   await leaveNote('acc-1', { text: `${draft}\n- Note: Call Ahmad about TC-3.`, drafted: true, now: new Date(NOW.getTime() + 4000) });
   const after = (await getNotes(getShiftAt(NOW).key)).map((n) => `${n.accountId}:${n.drafted ? 'draft' : n.text}`);
   assert.deepEqual(after, ['acc-2:Stores promised PP by 16:00.', 'acc-1:draft']);
+});
+
+test('sign-off history: one entry per sign-off and give-back, never changed (#124)', async () => {
+  const shift = getPreviousShift(NOW);
+  store.set(`brief:PLANT:${shift.key}`, { shift: { key: shift.key, label: 'Night shift' }, open: [], mustKnow: [{ key: 'PLANT-1', summary: 'Oil leak', category: 'safety' }], carryOvers: [], newThisShift: [], resolvedThisShift: [], counts: {} });
+  await takeTurn('acc-1', { shiftKey: shift.key, via: 'agent', now: NOW });
+  await takeTurn('acc-2', { shiftKey: shift.key, now: NOW }); // already taken: no new entry
+  await giveBackTurn('acc-1', { shiftKey: shift.key, now: new Date(NOW.getTime() + 60000) });
+  const log = await getSignoffs({ since: new Date(NOW.getTime() - 3600000) });
+  assert.deepEqual(log.map((e) => `${e.event}:${e.accountId}:${e.via}`), ['given back:acc-1:board', 'signed:acc-1:agent']);
+  assert.deepEqual(log[1].confirmed.map((i) => i.key), ['PLANT-1']);
 });

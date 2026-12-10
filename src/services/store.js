@@ -138,3 +138,28 @@ export async function saveAcknowledgement(shiftKey, ack) {
     throw err;
   }
 }
+
+// Sign-off history (#124): one entry per sign-off or give-back, written once and never edited,
+// so an auditor can see who signed each handover, when, what they confirmed, and from where.
+const signoffPrefix = () => `signoff:${CONFIG.projectKey}:`;
+
+export async function addSignoff(entry) {
+  const at = entry.at ?? new Date().toISOString();
+  const key = `${signoffPrefix()}${at}-${Math.random().toString(36).slice(2, 8)}`;
+  await kvs.set(key, { ...entry, at }, { keyPolicy: 'FAIL_IF_EXISTS' });
+}
+
+/** Sign-offs since a time, newest first. */
+export async function getSignoffs({ since = new Date(Date.now() - 30 * 24 * 3600 * 1000), max = 500 } = {}) {
+  const from = `${signoffPrefix()}${since.toISOString()}`;
+  const out = [];
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(signoffPrefix())).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    out.push(...page.results.filter((e) => e.key >= from).map((e) => e.value));
+    cursor = page.nextCursor;
+  } while (cursor && out.length < max);
+  return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, max);
+}

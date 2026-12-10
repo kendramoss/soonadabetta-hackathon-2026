@@ -66,7 +66,7 @@ const keyList = (value) =>
 
 export const actionTakeTurn = safe(async (payload, accountId) => {
   // Same read-and-sign rule as the board: the person confirms each Must know item first.
-  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead) });
+  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead), via: 'agent' });
   if (ack.needsRead) {
     return {
       done: false,

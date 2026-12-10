@@ -4,9 +4,10 @@ import ResolverModule from '@forge/resolver';
 // whole module object instead of the class, so take .default when it is there.
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
-import { getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
+import { formatLocal, getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
 import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
-import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, setNotes, setRead } from '../services/store.js';
+import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
+import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
@@ -103,6 +104,13 @@ define('getBoard', async ({ context }) => {
     : null;
   console.log(`getBoard ${Date.now() - now.getTime()} ms${stored ? '' : ' (built the handover)'}`);
   return { ...base, brief, stale, focus, setup, myNotes, myReads, translation, notesFor: shiftLabel(readers) };
+});
+
+/** Sign-off history (#124): who signed each handover in the last 30 days. Jira admins only. */
+define('signoffs', async ({ context }) => {
+  await requireAdmin(context.accountId);
+  const signoffs = await getSignoffs();
+  return { signoffs, csv: signoffsCsv(signoffs, (iso) => formatLocal(iso).replace(/^\w+ /, '')) };
 });
 
 /** For Settings: how many demo issues exist, so Reset demo story shows only where there is one. */

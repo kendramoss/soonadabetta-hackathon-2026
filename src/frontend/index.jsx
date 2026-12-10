@@ -693,6 +693,75 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
   );
 }
 
+/** Sign-off history (#124): who signed each handover, when, and what they confirmed. Admins only. */
+function SignoffHistory({ timeZone }) {
+  const [state, setState] = useState(null); // null, 'loading', { signoffs, csv }, { error }
+  const [showCsv, setShowCsv] = useState(false);
+  const load = () => {
+    setState('loading');
+    invoke('signoffs')
+      .then((r) => setState(r))
+      .catch((err) => setState({ error: userMessage(err?.message ?? String(err)) }));
+  };
+  const list = state?.signoffs ?? [];
+  return (
+    <Section title="Sign-off history">
+      <Text size="small" color="color.text.subtle">
+        Who signed each handover in the last 30 days. Each sign-off is written once and never changed.
+      </Text>
+      {!state || state === 'loading' ? (
+        <Inline>
+          <LoadingButton onClick={load} isLoading={state === 'loading'}>
+            Show sign-off history
+          </LoadingButton>
+        </Inline>
+      ) : state.error ? (
+        <Text color="color.text.danger">{state.error}</Text>
+      ) : (
+        <Stack space="space.100">
+          {list.length ? (
+            list.slice(0, 30).map((e) => (
+              <Stack key={`${e.at}-${e.accountId}`} space="space.025">
+                <Text>
+                  <Strong>{e.shift}</Strong>
+                  {` · ${e.event === 'signed' ? 'signed by' : 'given back by'} ${e.displayName} · ${formatTime(e.at, timeZone)}`}
+                </Text>
+                <Text size="small" color="color.text.subtle">
+                  {[
+                    e.via === 'agent' ? 'From Ask Vicis (Rovo or MCP)' : 'From the Shift Board',
+                    e.confirmed?.length ? `Confirmed ${e.confirmed.map((i) => i.key).join(', ')}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </Stack>
+            ))
+          ) : (
+            <Text color="color.text.subtle">Nobody has signed a handover in the last 30 days.</Text>
+          )}
+          {list.length > 30 ? <Text size="small" color="color.text.subtle">{`Showing the latest 30 of ${list.length}. The spreadsheet has them all.`}</Text> : null}
+          {list.length ? (
+            <Inline space="space.100">
+              <Button onClick={() => setShowCsv((v) => !v)}>{showCsv ? 'Hide spreadsheet text' : 'Copy as spreadsheet (CSV)'}</Button>
+              <Button appearance="subtle" onClick={load}>
+                Refresh
+              </Button>
+            </Inline>
+          ) : null}
+          {showCsv ? (
+            <Stack space="space.050">
+              <Text size="small" color="color.text.subtle">
+                Select all in the box, copy, and paste into Excel or Google Sheets.
+              </Text>
+              <TextArea id="vicis-signoff-csv" isReadOnly minimumRows={6} defaultValue={state.csv} />
+            </Stack>
+          ) : null}
+        </Stack>
+      )}
+    </Section>
+  );
+}
+
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
 
 /** The help panel: what each of the two supervisors does here, and what the board shows. */
@@ -1580,6 +1649,7 @@ function App({ onAskVicis }) {
               </LoadingButton>
             </Inline>
           </Section>
+          {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
           <Section title="Saved copies of past handovers">
             <Text>
               When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
