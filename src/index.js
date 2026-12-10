@@ -5,6 +5,7 @@ import { loadSettings } from './services/settings.js';
 import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { writeUpReport } from './services/report.js';
+import { draftHandover } from './services/draft.js';
 import { CONFIG } from './lib/config.js';
 import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
@@ -80,8 +81,24 @@ export const actionTakeTurn = safe(async (payload, accountId) => {
 }, { write: true });
 
 export const actionLeaveNote = safe(async (payload, accountId, access) =>
-  leaveNote(accountId, { text: payload.note, issueKey: payload.issueKey || undefined, access }),
+  leaveNote(accountId, {
+    text: payload.note,
+    issueKey: payload.issueKey || undefined,
+    drafted: payload.draftedByVicis === true || payload.draftedByVicis === 'true',
+    access,
+  }),
 { write: true });
+
+// Draft the handover at shift end (#106). Read-only: it returns a draft and saves nothing.
+export const actionDraftHandover = safe(async () => {
+  const result = await draftHandover();
+  return {
+    ...result,
+    message:
+      'Show the person this draft and ask them to edit or confirm it. Nothing is saved yet. Only when they say to ' +
+      'post it, call leave-handover-note with their final text as note and draftedByVicis true.',
+  };
+});
 
 // Rough notes into a clear report (#109). Saves only with confirmed true, after the person has read it.
 export const actionWriteUpReport = safe(async (payload, accountId) => writeUpReport(accountId, payload), { write: true });

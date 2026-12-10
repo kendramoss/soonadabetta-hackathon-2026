@@ -227,6 +227,20 @@ function Section({ title, count, children }) {
   );
 }
 
+/** A note's text: a drafted handover keeps its lines (#106). */
+function NoteText({ note }) {
+  if (!note.drafted) return <Text>{note.text}</Text>;
+  return (
+    <Stack space="space.025">
+      {note.text.split('\n').map((line, i) => (
+        <Text key={i}>{line}</Text>
+      ))}
+    </Stack>
+  );
+}
+
+const noteBy = (n) => (n.drafted ? `Drafted by Ask Vicis, checked by ${n.by}` : n.by);
+
 /** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
 function HandoverNotes({ notes, timeZone }) {
   if (!notes?.length) return null;
@@ -234,9 +248,9 @@ function HandoverNotes({ notes, timeZone }) {
     <Section title="From the outgoing supervisor" count={notes.length}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
-          <Text>{n.text}</Text>
+          <NoteText note={n} />
           <Text size="small" color="color.text.subtle">
-            {[n.by, formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+            {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
           </Text>
         </Stack>
       ))}
@@ -244,8 +258,55 @@ function HandoverNotes({ notes, timeZone }) {
   );
 }
 
+/**
+ * Draft handover (#106): Ask Vicis drafts the note from this shift's Jira work; the person edits
+ * it and posts it. Nothing is saved until they press Post.
+ */
+function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
+  const [text, setText] = useState(draft?.text ?? '');
+  useEffect(() => setText(draft?.text ?? ''), [draft]);
+  if (!draft) {
+    return (
+      <Inline space="space.100" alignBlock="center">
+        <LoadingButton onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
+          Draft handover
+        </LoadingButton>
+        <Text size="small" color="color.text.subtle">
+          Ask Vicis writes it from this shift's Jira work. You check it before it's posted.
+        </Text>
+      </Inline>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
+      <TextArea
+        key={`draft-${draft.at}`}
+        id="vicis-draft"
+        maxLength={1500}
+        minimumRows={8}
+        defaultValue={draft.text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <Inline space="space.100">
+        <LoadingButton
+          appearance="primary"
+          onClick={() => onPost(text)}
+          isLoading={busy === 'leaveNote'}
+          isDisabled={!!busy || !text.trim()}
+        >
+          Post handover
+        </LoadingButton>
+        <Button appearance="subtle" onClick={onDiscard} isDisabled={!!busy}>
+          Discard draft
+        </Button>
+      </Inline>
+    </Stack>
+  );
+}
+
 /** The outgoing side of the handover: notes for the shift that comes next. */
-function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
+function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [], draft }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -265,12 +326,22 @@ function LeaveNote({ notesFor, myNotes, onSave, busy, soFar, issues = [] }) {
         Your notes go with the handover for the {notesFor}. Pick an open item to also post the note on that issue,
         signed with your name.
       </Text>
-      {(myNotes ?? []).map((n) => (
-        <Text key={n.at} size="small">
-          <Strong>{n.by}:</Strong> {n.text}
-          {n.issueKey ? ` (on ${n.issueKey})` : ''}
-        </Text>
-      ))}
+      {(myNotes ?? []).map((n) =>
+        n.drafted ? (
+          <Stack key={n.at} space="space.025">
+            <Text size="small">
+              <Strong>{noteBy(n)}:</Strong>
+            </Text>
+            <NoteText note={n} />
+          </Stack>
+        ) : (
+          <Text key={n.at} size="small">
+            <Strong>{n.by}:</Strong> {n.text}
+            {n.issueKey ? ` (on ${n.issueKey})` : ''}
+          </Text>
+        ),
+      )}
+      {draft}
       {soFar}
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
@@ -1076,9 +1147,16 @@ function App({ onAskVicis }) {
   const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
   const saveNote = async (note) => {
     const result = await run('leaveNote', note, 'saving the note');
-    if (result) setData((d) => ({ ...d, myNotes: result.myNotes }));
+    if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
     return !!result;
   };
+  // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
+  const draftNote = () =>
+    run('draftHandover', undefined, 'drafting the handover').then((result) =>
+      apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() } }),
+    );
+  const postDraft = (text) => saveNote({ text, drafted: true });
+  const discardDraft = () => setData((d) => ({ ...d, draft: null }));
   const createItem = async (item) => {
     const result = await run('createItem', item, 'adding the item');
     if (!result) return;
@@ -1229,6 +1307,9 @@ function App({ onAskVicis }) {
           busy={busy}
           soFar={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} timeZone={tz} />}
           issues={brief.open ?? []}
+          draft={
+            <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
+          }
         />
       ),
     },

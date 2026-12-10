@@ -91,17 +91,24 @@ modules:
           number, name, cause or fix they did not write. If a required answer is missing, ask them for it.
           The first call returns a preview and saves nothing: show it with their original note and ask them
           to confirm or correct it. Only when they say yes, call again with confirmed true. Never confirm for them.
+        - Drafting the handover: "draft my handover", "write up my shift": call draft-handover. Show the draft
+          as it came back, say it is a draft and nothing is saved yet, and ask them to change anything or say post.
+          Apply their changes word for word; add nothing that is not in the draft or in what they said. Only when
+          they say to post it, call leave-handover-note with the final text and draftedByVicis true.
+          Never post it for them.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
         - What did the last shift leave without an update?
         - Write up my rough notes as a report
+        - Draft my handover for the next shift
       actions:
         - get-shift-brief
         - get-carry-overs
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - draft-handover
         - write-up-report
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
@@ -114,6 +121,7 @@ modules:
         - get-line-history
         - take-the-turn
         - leave-handover-note
+        - draft-handover
         - write-up-report
 
   action:
@@ -202,12 +210,27 @@ modules:
           title: Note
           type: string
           required: true
-          description: The note in the user's own words, under 500 characters.
+          description: >
+            The note in the user's own words, under 500 characters. For a drafted
+            handover, the final text the person approved, under 1500 characters.
         issueKey:
           title: Issue key
           type: string
           required: false
           description: Optional Jira issue the note is about, e.g. PLANT-12.
+        draftedByVicis:
+          title: Drafted by Vicis
+          type: boolean
+          required: false
+          description: True only when posting a handover from draft-handover that the person read, edited if needed, and said to post.
+    - key: draft-handover
+      name: Draft the handover
+      function: actionDraftHandover
+      actionVerb: GET
+      description: >
+        Drafts the outgoing supervisor's handover note from this shift's Jira work:
+        what was raised, what was fixed and what is still open, citing each issue.
+        Saves nothing. Use when the person asks to draft or write up their handover.
     - key: write-up-report
       name: Write up rough notes as a report
       function: actionWriteUpReport
@@ -256,6 +279,8 @@ modules:
           description: True only after the person has read the preview and said yes.
 
   function:
+    - key: actionDraftHandover
+      handler: index.actionDraftHandover
     - key: resolver
       handler: index.resolverHandler
     - key: scheduler

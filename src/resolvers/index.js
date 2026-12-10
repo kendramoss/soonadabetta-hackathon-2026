@@ -14,6 +14,7 @@ import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.j
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
+import { draftHandover } from '../services/draft.js';
 
 const resolver = new Resolver();
 
@@ -201,8 +202,20 @@ define('giveBackTurn', async ({ payload, context }) => {
 /** The outgoing supervisor leaves a note for the next shift (optionally on an issue). */
 define('leaveNote', async ({ payload, context }) => {
   const access = await requireBrowse(context.accountId, { write: true });
-  const result = await leaveNote(context.accountId, { text: payload?.text, issueKey: payload?.issueKey || undefined, access });
+  const result = await leaveNote(context.accountId, {
+    text: payload?.text,
+    issueKey: payload?.issueKey || undefined,
+    drafted: payload?.drafted === true,
+    access,
+  });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
+/** Draft the handover from this shift's Jira work (#106). Saves nothing: the person edits and posts it. */
+define('draftHandover', async ({ context }) => {
+  await requireBrowse(context.accountId);
+  const { draft, draftedBy, shift } = await draftHandover();
+  return { draft: { text: draft, by: draftedBy, shift } };
 });
 
 /**

@@ -122,6 +122,17 @@ test('leaveNote: signed comment on the issue, and stored for the next shift', as
   );
 });
 
+test('leaveNote drafted: keeps line breaks, allows a longer note, never on an issue (#106)', async () => {
+  const text = `Night shift handover.\n- PLANT-50   leak\n\n- PLANT-51 hold\n${'x'.repeat(600)}`;
+  const result = await leaveNote('acc-1', { text, issueKey: 'PLANT-4', drafted: true, now: NOW });
+  assert.equal(result.note.drafted, true);
+  assert.equal(result.note.issueKey, null);
+  assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak\n- PLANT-51 hold\n'));
+  assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'not posted on the issue');
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(600), now: NOW }), /under 500/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(1600), drafted: true, now: NOW }), /under 1500/);
+});
+
 test('notes saved at the same moment are both kept (#91)', async () => {
   const shiftKey = getShiftAt(NOW).key;
   const at = NOW.toISOString();

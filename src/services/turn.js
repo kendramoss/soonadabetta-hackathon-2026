@@ -7,6 +7,7 @@ import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
 import { addNote, addReads, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
+import { MAX_DRAFT } from '../lib/draft.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -90,10 +91,18 @@ async function commentOnIssue(issueKey, text) {
  * Leave a note for the next shift. With an issue key it also becomes a signed Jira comment on
  * that issue, so it shows up as the issue's latest note in the next handover.
  */
-export async function leaveNote(accountId, { text, issueKey, access, now = new Date() } = {}) {
-  const clean = String(text ?? '').trim().replace(/\s+/g, ' ');
+/**
+ * With drafted, the note is a handover Ask Vicis drafted and the person checked and posted (#106):
+ * it keeps its line breaks, may be longer, and is labelled as drafted. It is never put on an issue.
+ */
+export async function leaveNote(accountId, { text, issueKey, access, drafted = false, now = new Date() } = {}) {
+  const clean = drafted
+    ? String(text ?? '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')
+    : String(text ?? '').trim().replace(/\s+/g, ' ');
   if (!clean) throw new Error('The note is empty.');
-  if (clean.length > MAX_NOTE) throw new Error(`Keep the note under ${MAX_NOTE} characters.`);
+  const max = drafted ? MAX_DRAFT : MAX_NOTE;
+  if (clean.length > max) throw new Error(`Keep the note under ${max} characters.`);
+  if (drafted) issueKey = null;
   const key = issueKey ? String(issueKey).trim().toUpperCase() : null;
   if (key && !ISSUE_KEY.test(key)) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
   if (key && !key.startsWith(`${CONFIG.projectKey}-`)) {
@@ -109,7 +118,7 @@ export async function leaveNote(accountId, { text, issueKey, access, now = new D
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
   // note written then goes with the handover that was just given, not the next one.
   const shift = noteShift(now);
-  const note = { text: clean, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key };
+  const note = { text: clean, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
   await addNote(shift.key, note);
   return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note };
 }

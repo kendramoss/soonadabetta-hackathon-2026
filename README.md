@@ -93,6 +93,7 @@ Vicis Works is built to be run by agents as well as people. Its six actions are 
 | `get-line-history` | Past incidents for a line or machine, how they were fixed, and related Confluence pages |
 | `take-the-turn` | Takes the turn, only after the person confirms each Must know item |
 | `leave-handover-note` | Saves a note for the next shift, optionally as a signed comment on the issue |
+| `draft-handover` | Drafts the outgoing supervisor's handover from this shift's Jira work, citing each issue. Saves nothing: the person edits it and posts it with `leave-handover-note` |
 | `write-up-report` | Turns rough notes into a templated Jira item, previewed first and saved only once the person confirms |
 
 Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. An open skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:

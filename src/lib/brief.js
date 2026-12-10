@@ -253,7 +253,13 @@ export function summariseForAgent(brief) {
     // Open items nobody updated during the shift: ask whether to leave a note on them.
     gaps: brief.gaps ?? [],
     // Written by the outgoing supervisor for this handover (board or Vicis).
-    handoverNotes: (brief.notes ?? []).map((n) => ({ by: n.by, at: n.at, text: n.text, issueKey: n.issueKey })),
+    handoverNotes: (brief.notes ?? []).map((n) => ({
+      by: n.by,
+      at: n.at,
+      text: n.text,
+      issueKey: n.issueKey,
+      ...(n.drafted ? { draftedByVicis: true } : {}),
+    })),
   };
 }
 
