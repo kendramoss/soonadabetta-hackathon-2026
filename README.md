@@ -248,7 +248,22 @@ The project and space scopes are used only when a Jira admin clicks **Set up dem
 
 ## Using it with your own Jira labels
 
-Vicis Works reads four categories from labels or issue types: `safety`, `line-down`, `quality-hold` and `breakdown`. A plant that already uses other labels maps them in **Plant settings > Your own labels**, for example `safety: hse, near-miss; line-down: stoppage`. Machines are labels starting with `machine-`, and production lines are Jira components. Jira admins also set the plant's time zone, project, Confluence space and lines there.
+Vicis Works reads four categories from labels or issue types: `safety`, `line-down`, `quality-hold` and `breakdown`. A plant that already uses other labels maps them in **Plant settings > Your own labels**, for example `safety: hse, near-miss; line-down: stoppage`. Machines are labels starting with `machine-`, and production lines are Jira components. Jira admins also set the plant's time zone, project, Confluence space and lines there, and what counts as Must know: the top items by rank, the kinds that always go in (safety always does), and how many shifts open an item can stay before it joins.
+
+## Checks in your own Jira workflow
+
+Vicis Works adds two checks a Jira admin can put on a transition (company-managed projects):
+
+- **Vicis: how it was fixed.** A breakdown or line-down issue can't close without a comment on how it was fixed. Each fix then shows up as *Happened before* the next time that machine has the same problem.
+- **Vicis: handover signed.** A safety issue that is in the latest handover can't close until that handover has been read and signed.
+
+To add them:
+
+1. In Jira, go to **Settings > Issues > Workflows** and edit the workflow your plant project uses.
+2. Select the transition into Done, then **Rules > Add rule > Validate details**, and pick a Vicis check.
+3. Save the workflow. When a check stops a transition, Jira shows one short line saying what to do.
+
+If Vicis can't reach Jira, the check lets the transition through: Vicis never stops a plant closing its own issues because of an outage.
 
 ## Status
 
