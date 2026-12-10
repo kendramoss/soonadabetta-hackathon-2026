@@ -321,10 +321,16 @@ modules:
       name: 'Vicis: how it was fixed'
       description: A breakdown or line-down issue can't close without a comment on how it was fixed.
       function: validateFixRequired
+      projectTypes:
+        - company-managed
+        - team-managed
     - key: vicis-signed-before-close
       name: 'Vicis: handover signed'
       description: A safety issue in a handover can't close until that handover is read and signed.
       function: validateSigned
+      projectTypes:
+        - company-managed
+        - team-managed
   function:
     - key: validateFixRequired
       handler: index.validateFixRequired

@@ -15,7 +15,7 @@ test('signed before close: a safety item in an unsigned handover is stopped', ()
   const brief = { shift: { label: 'Morning shift' }, mustKnow: [{ key: 'PLANT-1' }] };
   const r = signedBeforeClose({ key: 'PLANT-1', category: 'safety' }, brief);
   assert.equal(r.result, false);
-  assert.match(r.errorMessage, /Morning shift handover/);
+  assert.match(r.errorMessage, /handover for the Morning shift/);
   assert.equal(signedBeforeClose({ key: 'PLANT-1', category: 'safety' }, { ...brief, acknowledgement: { at: 'x' } }).result, true);
   assert.equal(signedBeforeClose({ key: 'PLANT-9', category: 'safety' }, brief).result, true, 'not in the handover');
   assert.equal(signedBeforeClose({ key: 'PLANT-1', category: 'breakdown' }, brief).result, true);

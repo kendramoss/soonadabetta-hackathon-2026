@@ -26,7 +26,7 @@ export function signedBeforeClose(issue, brief) {
   if (!inHandover || brief.acknowledgement) return { result: true };
   return {
     result: false,
-    errorMessage: `This safety item is in the ${brief.shift?.label ?? 'last'} handover, which nobody has signed yet. Take the turn on the Shift Board first.`,
+    errorMessage: `This safety item is in the handover for the ${brief.shift?.label ?? 'last shift'}, which nobody has signed yet. Take the turn on the Shift Board first.`,
   };
 }
 

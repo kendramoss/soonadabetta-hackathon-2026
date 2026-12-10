@@ -252,14 +252,14 @@ Vicis Works reads four categories from labels or issue types: `safety`, `line-do
 
 ## Checks in your own Jira workflow
 
-Vicis Works adds two checks a Jira admin can put on a transition (company-managed projects):
+Vicis Works adds two checks a Jira admin can put on a transition, in company-managed and team-managed projects:
 
 - **Vicis: how it was fixed.** A breakdown or line-down issue can't close without a comment on how it was fixed. Each fix then shows up as *Happened before* the next time that machine has the same problem.
 - **Vicis: handover signed.** A safety issue that is in the latest handover can't close until that handover has been read and signed.
 
 To add them:
 
-1. In Jira, go to **Settings > Issues > Workflows** and edit the workflow your plant project uses.
+1. Open the workflow your plant project uses: **Settings > Issues > Workflows** (company-managed), or **Space settings > Work types > Edit workflow** (team-managed).
 2. Select the transition into Done, then **Rules > Add rule > Validate details**, and pick a Vicis check.
 3. Save the workflow. When a check stops a transition, Jira shows one short line saying what to do.
 
