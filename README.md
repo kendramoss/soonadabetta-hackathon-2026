@@ -261,7 +261,7 @@ forge install --site <your-site>.atlassian.net --product confluence   # for hand
 
 ```bash
 cp .env.example .env             # fill in site URL, email and API token
-npm run seed -- --clean          # wipe earlier seed issues, then create the demo story around the shift that just ended
+npm run seed                     # wipe earlier seed issues, then create the demo story around the shift that just ended
 ```
 
 Then open **Settings** on the Shift Board and click **Check Jira again**. Seed issues carry their real-world timestamps in an issue property (`vicis`), because Jira won't let you back-date `created`. With `CONFLUENCE_SPACE_KEY` set, the seed also creates the two known-fix pages, labelled like the Jira issues (`machine-moulder-07`, `line-3`), so `get-line-history` returns them as `relatedPages`.

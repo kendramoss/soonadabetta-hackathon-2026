@@ -3,8 +3,8 @@
 // The story is anchored on the shift that most recently ended, so the Shift Board
 // always has something to show, whenever you run it.
 //
-//   npm run seed            # create the demo data
-//   npm run seed -- --clean # delete previously seeded issues first
+//   npm run seed           # delete earlier seed issues, then create the demo story
+//   npm run seed -- --keep # add a story without deleting the earlier one (leaves two)
 //
 // Reads JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, PROJECT_KEY, ISSUE_TYPE and
 // CONFLUENCE_SPACE_KEY from the environment or a .env file (see .env.example).
@@ -62,14 +62,22 @@ const STORY = demoStory(shift);
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 async function clean() {
-  const found = await call('POST', '/rest/api/3/search/jql', {
-    jql: `project = "${PROJECT}" AND labels = "${SEED_LABEL}"`,
-    fields: ['summary'],
-    maxResults: 100,
-  });
-  for (const issue of found.issues ?? []) {
-    await call('DELETE', `/rest/api/3/issue/${issue.key}`);
-    console.log(`  deleted ${issue.key}`);
+  // Search again after each batch until none are left, so a big leftover pile is cleared too.
+  // Search can lag behind deletes, so stop once a batch holds only issues already deleted.
+  const deleted = new Set();
+  for (;;) {
+    const found = await call('POST', '/rest/api/3/search/jql', {
+      jql: `project = "${PROJECT}" AND labels = "${SEED_LABEL}"`,
+      fields: ['summary'],
+      maxResults: 100,
+    });
+    const issues = (found.issues ?? []).filter((i) => !deleted.has(i.key));
+    if (!issues.length) return;
+    for (const issue of issues) {
+      await call('DELETE', `/rest/api/3/issue/${issue.key}`);
+      deleted.add(issue.key);
+      console.log(`  deleted ${issue.key}`);
+    }
   }
 }
 
@@ -139,7 +147,10 @@ async function confluencePages() {
 console.log(`Seeding ${PROJECT} on ${BASE}`);
 console.log(`Story anchored on: ${shiftLabel(shift)} (${shift.key})`);
 
-if (process.argv.includes('--clean')) {
+// Clean by default: running the seed twice must still leave one demo story (#90).
+if (process.argv.includes('--keep')) {
+  console.log('Keeping earlier seed data (--keep): the site may now show the story twice.');
+} else {
   console.log('Removing previous seed data…');
   await clean();
 }
