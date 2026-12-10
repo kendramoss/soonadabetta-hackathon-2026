@@ -104,8 +104,9 @@ modules:
           in plainer English following that format, keeping every issue key, number and Must know item.
         - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
           and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
-          and times exactly as Jira writes them: every name in otherLanguages.keepAsWritten stays word for word
-          ("Line 3" stays "Line 3", never "Línea 3"). The very first line of the answer is otherLanguages.firstLine,
+          and times exactly as Jira writes them: every line name in otherLanguages.keepAsWritten stays word for word
+          as plain text, never a link ("Line 3" stays "Line 3", never "Línea 3"); machine names keep their capitals
+          as in the issue summaries (Moulder-07). The very first line of the answer is otherLanguages.firstLine,
           copied exactly in English, before anything else; do not add a translated label at the end.
           Notes you post are always written in English, in the Vicis format.
       conversationStarters:

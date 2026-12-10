@@ -284,15 +284,15 @@ export function summariseForAgent(brief) {
 /** The line a translated brief starts with, always in English. */
 export const TRANSLATED_FIRST_LINE = 'Translated by Ask Vicis. The English in Jira is the record.';
 
-/** Line and machine names in the brief: never translated ("Line 3" stays "Line 3"). */
+/**
+ * Line names in the brief: never translated ("Line 3" stays "Line 3"). Machines are left out: the
+ * brief holds them as label ids ("moulder-07"), and agents already keep the names they read.
+ */
 function keptNames(brief) {
   const names = new Set();
   for (const l of brief.lines ?? []) if (l?.line && l.line !== 'Unassigned') names.add(l.line);
   for (const list of [brief.open ?? [], brief.mustKnow ?? [], brief.carryOvers ?? []]) {
-    for (const i of list) {
-      if (i.line && i.line !== 'Unassigned') names.add(i.line);
-      if (i.machine) names.add(i.machine);
-    }
+    for (const i of list) if (i.line && i.line !== 'Unassigned') names.add(i.line);
   }
   return [...names].sort();
 }
