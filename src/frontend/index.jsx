@@ -234,13 +234,14 @@ function LineTag({ line }) {
   );
 }
 
-function Section({ title, count, children }) {
+function Section({ title, count, countNoun = ['item', 'items'], children }) {
   return (
     <Box xcss={card}>
       <Stack space="space.200">
         <Inline space="space.100" alignBlock="center">
           <Heading size="medium">{title}</Heading>
-          {count ? <Lozenge>{String(count)}</Lozenge> : null}
+          {/* A word with the number, so it isn't read out as a bare figure (#117). */}
+          {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
         </Inline>
         {children}
       </Stack>
@@ -269,7 +270,7 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
   const options = languages.map((l) => ({ label: l, value: l }));
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="From the outgoing supervisor" count={notes.length}>
+    <Section title="From the outgoing supervisor" count={notes.length} countNoun={['note', 'notes']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
@@ -406,7 +407,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
 function LeftForNext({ notes, timeZone }) {
   const list = notes ?? [];
   return (
-    <Section title="Already left for the next shift" count={String(list.length)}>
+    <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
       {list.length ? (
         list.map((n) => (
           <Box key={n.at} xcss={noteCard}>
@@ -702,7 +703,7 @@ function HelpContent() {
         <Stack space="space.050">
           <Strong>Starting your shift?</Strong>
           <Text>Open the Start of shift tab.</Text>
-          <Text>1. Read each Must know item and tick "I've read this".</Text>
+          <Text>1. Read each Must know item and tick "I've read" under it.</Text>
           <Text>2. Ask Vicis about anything that isn't clear.</Text>
           <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
         </Stack>
@@ -854,9 +855,10 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
     <Box xcss={checked ? todoDone : todo}>
       <Stack space="space.150">
         <IssueRow issue={issue} rank={rank} />
+        {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
         <Checkbox
           id={`read-${issue.key}`}
-          label="I've read this"
+          label={`I've read ${issue.key}`}
           isChecked={checked}
           onChange={(e) => onToggle(issue.key, e.target.checked)}
         />
