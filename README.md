@@ -14,7 +14,7 @@ Vicis Works turns each shift's Jira activity into a handover the next shift can'
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
 
-**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** six tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
+**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** eight tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
 
 **Trying it?** Start with [Try it in five minutes](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis: the Shift Board, the read-and-sign check and the Confluence pages work without it. [Status](#status) lists what works today.
 
@@ -119,7 +119,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
-- **MCP tools.** The same seven actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
+- **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
 ## Designed for the floor
@@ -134,7 +134,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 ## The handover for any agent (MCP)
 
-Vicis Works is built to be run by agents as well as people. Its seven actions are MCP tools through `rovo:mcp`, and the read-and-sign rule holds there too:
+Vicis Works is built to be run by agents as well as people. Its eight actions are MCP tools through `rovo:mcp`, and the read-and-sign rule holds there too:
 
 | Tool | Does |
 |---|---|
