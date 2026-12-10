@@ -216,6 +216,7 @@ Vicis Works reads four categories from labels or issue types: `safety`, `line-do
 
 - Vicis Works reads a plant's work from Jira. A plant that logs breakdowns only in a separate CMMS needs those issues in Jira first.
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
+- Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - Nobody outside the team has used it in a real plant yet.
 - Next: Ask Vicis drafts the handover at the end of a shift, finds past failures described in different words, and gives the brief in the reader's language; a handover per line; an import from common CMMS exports.
