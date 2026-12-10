@@ -343,7 +343,7 @@ app:
   # Required for rovo:mcp from 5 Jan 2027 (#17). Limits: tag 8, description 100, keywords 50 chars combined.
   rovo:
     tag: vicis
-    description: Factory shift handovers, open items and machine history from Jira and Confluence
+    description: Shift handover for factory lines. The next supervisor reads and signs before taking over.
     keywords:
       - shift-handover
       - factory
