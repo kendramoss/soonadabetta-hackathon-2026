@@ -1,22 +1,21 @@
 # Vicis Works
 
-**Shift handover for factory lines. The next supervisor reads and signs before taking over.** *Your turn, fully briefed.*
+**Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-Vicis Works turns each shift's Jira activity into a handover the next shift can't miss. The incoming supervisor sees the three things they must know, confirms each one as read, and takes the turn. The outgoing supervisor leaves a note on the issue it concerns, or types rough notes and lets Ask Vicis write them up. When a machine fails the way it failed before, Vicis shows how it was fixed last time. The same handover is on a Jira board, in Rovo chat, in Confluence, and in any MCP agent. It runs entirely on Atlassian, with no outside servers, so plant data never leaves the site.
+When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor reads the few things they must know, ticks each one as read, and then takes over. Nothing important gets lost between shifts.
 
-*Vicis* is Latin for "a turn". Every shift is a turn, and no turn should start blind. To *take the turn* is to accept the shift handover and take charge of the shift.
+- **Read and sign.** Nobody can take over until they have confirmed each Must know item, and every open safety issue is always on that list.
+- **Help with writing.** Ask Vicis, in Rovo chat, turns rough notes into a clear report and answers questions about past problems. Fixed rules, not AI, decide what is Must know, so the board still works with AI turned off.
+- **Remembers past fixes.** When a machine breaks the same way again, the board shows how it was fixed last time.
+- **Where your team already works.** The same handover is on a Jira board, in Rovo chat, in Confluence, and in any AI agent that connects over MCP.
 
-**What's different:** electronic logbooks such as Shiftconnector and j5, and CMMS apps such as MaintainX, are separate systems from Jira, so a team that logs its work in Jira would have to enter it twice. Handover apps for Jira mostly build a brief for someone going on leave, or a summary for any team. Vicis Works is built for the shift change on a production line, and makes sure the handover was read:
+It runs entirely on Atlassian, so plant data never leaves your site. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
-1. **The next shift reads and signs before taking over.** The turn can't be taken until each Must know item is confirmed as read, and every open safety issue is on that list. The same check holds on the Shift Board, in Rovo and over MCP: an agent can brief you, but it can't sign for you.
-2. **AI writes, rules decide.** Ask Vicis briefs the incoming shift, answers questions about past failures, and turns a supervisor's rough notes into a clear report. Plain rules, not a model, decide what is a must-know, so the answer is the same every time and the board works with AI switched off.
-3. **Plant memory at the moment of failure.** When a machine fails the same way again, the fix from last time appears on the board, on the Jira issue and in Vicis's answer, without anyone searching.
+**How it differs:** plant logbooks and maintenance apps (Shiftconnector, j5, MaintainX) sit outside Jira, so teams type everything twice. Other Jira handover apps are made for someone going on leave. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
 
-**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** eight tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
-
-**Trying it?** Start with [Try it in five minutes](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis: the Shift Board, the read-and-sign check and the Confluence pages work without it. [Status](#status) lists what works today.
+**Try it:** [five-minute guide](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
 
 | Looking for | Section |
 |---|---|
