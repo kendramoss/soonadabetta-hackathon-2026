@@ -10,7 +10,20 @@ mock.module('@forge/kvs', {
       get: async (k) => (store.has(k) ? structuredClone(store.get(k)) : undefined),
       set: async (k, v) => void store.set(k, structuredClone(v)),
       delete: async (k) => void store.delete(k),
+      query: () => {
+        let prefix = '';
+        const builder = {
+          where: (_p, cond) => ((prefix = cond.value), builder),
+          limit: () => builder,
+          cursor: () => builder,
+          getMany: async () => ({
+            results: [...store.keys()].filter((k) => k.startsWith(prefix)).sort().map((key) => ({ key, value: store.get(key) })),
+          }),
+        };
+        return builder;
+      },
     },
+    WhereConditions: { beginsWith: (value) => ({ condition: 'BEGINS_WITH', value }) },
   },
 });
 const calls = [];

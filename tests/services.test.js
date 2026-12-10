@@ -14,7 +14,24 @@ mock.module('@forge/kvs', {
         store.set(k, structuredClone(v));
       },
       delete: async (k) => void store.delete(k),
+      // Prefix query, keys in order, in pages of `limit` (like Forge KVS).
+      query: () => {
+        const q = { prefix: '', size: 100, from: 0 };
+        const builder = {
+          where: (_p, cond) => ((q.prefix = cond.value), builder),
+          limit: (n) => ((q.size = n), builder),
+          cursor: (c) => ((q.from = Number(c)), builder),
+          getMany: async () => {
+            const keys = [...store.keys()].filter((k) => k.startsWith(q.prefix)).sort();
+            const page = keys.slice(q.from, q.from + q.size);
+            const next = q.from + q.size < keys.length ? String(q.from + q.size) : undefined;
+            return { results: page.map((key) => ({ key, value: structuredClone(store.get(key)) })), nextCursor: next };
+          },
+        };
+        return builder;
+      },
     },
+    WhereConditions: { beginsWith: (value) => ({ condition: 'BEGINS_WITH', value }) },
   },
 });
 
@@ -60,6 +77,7 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
+const { getNotes, addNote, setNotes } = await import('../src/services/store.js');
 
 const NOW = new Date('2026-12-08T03:00:00Z'); // 11:00 MYT, morning shift
 
@@ -99,9 +117,29 @@ test('leaveNote: signed comment on the issue, and stored for the next shift', as
   assert.equal(comment.body.body.content[0].content[0].text, 'Siti Rahman (handover note): Chase stores for the PP top-up.');
   assert.equal(result.note.issueKey, 'PLANT-4');
   assert.deepEqual(
-    store.get(`notes:PLANT:${getShiftAt(NOW).key}`).map((n) => n.text),
+    (await getNotes(getShiftAt(NOW).key)).map((n) => n.text),
     ['Chase stores for the PP top-up.'],
   );
+});
+
+test('notes saved at the same moment are both kept (#91)', async () => {
+  const shiftKey = getShiftAt(NOW).key;
+  const at = NOW.toISOString();
+  await Promise.all([addNote(shiftKey, { text: 'first', at }), addNote(shiftKey, { text: 'second', at })]);
+  assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text).sort(), ['first', 'second']);
+});
+
+test('notes: older list still read, newest 20 kept, setNotes replaces both', async () => {
+  const shiftKey = getShiftAt(NOW).key;
+  store.set(`notes:PLANT:${shiftKey}`, [{ text: 'old list', at: '2026-01-01T00:00:00.000Z' }]);
+  for (let i = 0; i < 25; i++) await addNote(shiftKey, { text: `n${i}`, at: new Date(NOW.getTime() + i * 1000).toISOString() });
+  const notes = await getNotes(shiftKey);
+  assert.equal(notes.length, 20);
+  assert.equal(notes.at(-1).text, 'n24');
+  const at = NOW.toISOString();
+  await setNotes(shiftKey, [{ text: 'a', at }, { text: 'b', at }]);
+  assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text), ['a', 'b']);
+  assert.equal(store.has(`notes:PLANT:${shiftKey}`), false);
 });
 
 test('leaveNote refuses empty notes, bad keys and other projects', async () => {

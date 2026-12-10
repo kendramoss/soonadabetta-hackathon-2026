@@ -1,4 +1,4 @@
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
@@ -22,22 +22,46 @@ export async function getBrief(shiftKey) {
 }
 
 // Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
-const notesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
+// Each note has its own key, so two notes saved at the same moment can't overwrite each other (#91).
+// Keys sort by time, so a prefix query returns them oldest first.
+const noteKeyPrefix = (shiftKey) => `note:${CONFIG.projectKey}:${shiftKey}:`;
+const noteKey = (shiftKey, at) => `${noteKeyPrefix(shiftKey)}${at}-${Math.random().toString(36).slice(2, 10)}`;
+// Before #91 a shift's notes were one list under this key; it is still read so older notes show.
+const legacyNotesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
 const MAX_NOTES = 20;
 
+async function noteEntries(shiftKey) {
+  const entries = [];
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(noteKeyPrefix(shiftKey))).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    entries.push(...page.results);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return entries;
+}
+
 export async function getNotes(shiftKey) {
-  return (await kvs.get(notesKey(shiftKey))) ?? [];
+  const [legacy, entries] = await Promise.all([kvs.get(legacyNotesKey(shiftKey)), noteEntries(shiftKey)]);
+  return [...(legacy ?? []), ...entries.map((e) => e.value)].slice(-MAX_NOTES);
 }
 
 export async function addNote(shiftKey, note) {
-  const notes = [...(await getNotes(shiftKey)), note].slice(-MAX_NOTES);
-  await kvs.set(notesKey(shiftKey), notes);
-  return notes;
+  await kvs.set(noteKey(shiftKey, note.at ?? new Date().toISOString()), note);
+  return getNotes(shiftKey);
 }
 
 /** Replace a shift's notes (used by the demo reset). */
 export async function setNotes(shiftKey, notes) {
-  await kvs.set(notesKey(shiftKey), notes.slice(-MAX_NOTES));
+  const old = await noteEntries(shiftKey);
+  await Promise.all([kvs.delete(legacyNotesKey(shiftKey)), ...old.map((e) => kvs.delete(e.key))]);
+  // Written one after another so each gets its own time-ordered key in the given order.
+  for (const [i, note] of notes.slice(-MAX_NOTES).entries()) {
+    const at = note.at ?? new Date().toISOString();
+    await kvs.set(`${noteKeyPrefix(shiftKey)}${at}-${String(i).padStart(2, '0')}`, note);
+  }
 }
 
 export async function clearAcknowledgement(shiftKey) {
