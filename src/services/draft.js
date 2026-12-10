@@ -7,39 +7,12 @@ import { DRAFT_SYSTEM, checkAiDraft, draftFacts, ruleDraft } from '../lib/draft.
 import { formatLocal, shiftLabel } from '../lib/shifts.js';
 import { freshBrief, previewHandover } from './handover.js';
 import { noteShift } from './turn.js';
-
-// Loaded only when a draft is asked for: the SDK reaches for the Forge runtime as soon as it loads.
-let llmModule;
-const loadLlm = async () => (llmModule ??= await import('@forge/llm'));
-
-let modelId;
-/** The newest active Claude Sonnet model Forge offers, else any active model. */
-async function pickModel() {
-  if (modelId) return modelId;
-  const llm = await loadLlm();
-  const { models = [] } = await llm.list();
-  const active = models.filter((m) => m.status === 'active').map((m) => m.model).sort().reverse();
-  modelId = active.find((m) => /sonnet/i.test(m)) ?? active.find((m) => /claude/i.test(m)) ?? active[0];
-  return modelId;
-}
-
-const textOf = (content) =>
-  typeof content === 'string' ? content : (content ?? []).filter((p) => p.type === 'text').map((p) => p.text).join('');
+import { chatText } from './llm.js';
 
 async function aiDraft(facts) {
-  const model = await pickModel();
-  if (!model) return null;
-  const llm = await loadLlm();
-  const response = await llm.chat({
-    model,
-    messages: [
-      { role: 'system', content: [{ type: 'text', text: DRAFT_SYSTEM }] },
-      { role: 'user', content: [{ type: 'text', text: JSON.stringify(facts) }] },
-    ],
-    temperature: 0.2,
-    max_completion_tokens: 600,
-  });
-  return checkAiDraft(textOf(response?.choices?.[0]?.message?.content), facts, CONFIG.projectKey);
+  const text = await chatText(DRAFT_SYSTEM, JSON.stringify(facts), { temperature: 0.2, maxTokens: 600 });
+  if (text == null) return null;
+  return checkAiDraft(text, facts, CONFIG.projectKey);
 }
 
 /**

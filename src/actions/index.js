@@ -6,6 +6,8 @@ import { freshBrief, previewHandover, similarPast } from '../services/handover.j
 import { getSiteUrl, searchIssues } from '../services/jira.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
+import { normaliseLanguage } from '../lib/translate.js';
+import { translateBrief } from '../services/translate.js';
 
 /** "41 days ago", "6 hours ago" — so the agent states dates plainly. */
 export function ago(iso, now = Date.now()) {
@@ -23,6 +25,12 @@ const jqlString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
 export async function shiftBrief(payload = {}) {
   const now = new Date();
+  let language;
+  try {
+    language = normaliseLanguage(payload.language);
+  } catch (err) {
+    return { error: err.message };
+  }
   const shift = resolveShift(clean(payload.shift), now);
   if (!shift) {
     return { error: `I don't recognise the shift "${payload.shift}". Use "latest", "current", or a key like 2026-12-07-C.` };
@@ -39,7 +47,10 @@ export async function shiftBrief(payload = {}) {
     : ack
       ? { taken: true, by: ack.displayName, at: formatLocal(ack.at) }
       : { taken: false, note: 'Nobody has taken the turn for this handover yet.' };
-  return { ...summariseForAgent(brief), turn, inProgress, now: formatLocal(now) };
+  const summary = summariseForAgent(brief);
+  // In the reader's language (#108): returned beside the English brief, never stored.
+  const translation = language ? await translateBrief(summary, language, { originalUrl: brief.confluenceUrl ?? null }) : undefined;
+  return { ...summary, turn, inProgress, now: formatLocal(now), ...(translation ? { translation } : {}) };
 }
 
 const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== 'Unassigned');
