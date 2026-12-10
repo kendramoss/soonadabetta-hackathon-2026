@@ -108,6 +108,10 @@ test('agent summary is compact', () => {
   const s = summariseForAgent(buildBrief({ issues: scenario(), shift }));
   assert.equal(s.mustKnow[0].category, 'Safety');
   assert.ok(!('score' in s.mustKnow[0]));
+  // Another language (#108): a fixed English first line, and the names that are never translated.
+  assert.equal(s.otherLanguages.firstLine, 'Translated by Ask Vicis. The English in Jira is the record.');
+  assert.ok(s.otherLanguages.keepAsWritten.some((n) => /^Line /.test(n)), 'line names kept');
+  assert.ok(s.otherLanguages.keepAsWritten.every((n) => typeof n === 'string' && n !== 'Unassigned'));
 });
 
 test('adfToText handles plain strings and nested docs', () => {

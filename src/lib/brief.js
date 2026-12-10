@@ -273,7 +273,28 @@ export function summariseForAgent(brief) {
       issueKey: n.issueKey,
       ...(n.drafted ? { draftedByVicis: true } : {}),
     })),
+    // For a reader in another language (#108): the agent translates, but these stay exactly as written.
+    otherLanguages: {
+      firstLine: TRANSLATED_FIRST_LINE,
+      keepAsWritten: keptNames(brief),
+    },
   };
+}
+
+/** The line a translated brief starts with, always in English. */
+export const TRANSLATED_FIRST_LINE = 'Translated by Ask Vicis. The English in Jira is the record.';
+
+/** Line and machine names in the brief: never translated ("Line 3" stays "Line 3"). */
+function keptNames(brief) {
+  const names = new Set();
+  for (const l of brief.lines ?? []) if (l?.line && l.line !== 'Unassigned') names.add(l.line);
+  for (const list of [brief.open ?? [], brief.mustKnow ?? [], brief.carryOvers ?? []]) {
+    for (const i of list) {
+      if (i.line && i.line !== 'Unassigned') names.add(i.line);
+      if (i.machine) names.add(i.machine);
+    }
+  }
+  return [...names].sort();
 }
 
 export { CATEGORY_LABEL };
