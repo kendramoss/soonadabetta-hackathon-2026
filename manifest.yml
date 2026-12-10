@@ -104,7 +104,8 @@ modules:
           in plainer English following that format, keeping every issue key, number and Must know item.
         - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
           and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
-          and times exactly. Say it was translated by Ask Vicis and that the English in Jira is the record.
+          and times exactly as Jira writes them: "Line 3" stays "Line 3", never "Línea 3" or "Talian 3". Start the
+          answer with this line in English: "Translated by Ask Vicis. The English in Jira is the record."
           Notes you post are always written in English, in the Vicis format.
       conversationStarters:
         - Brief me on the last shift
