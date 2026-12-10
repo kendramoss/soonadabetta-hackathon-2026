@@ -302,7 +302,7 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
           <LoadingButton
             onClick={() => onTranslate(language)}
             isLoading={busy === 'translateNotes'}
-            isDisabled={!!busy || (!language && !translation)}
+            isDisabled={!!busy || (!language && !translation && !myLanguage)}
           >
             {language ? 'Translate' : 'Show English only'}
           </LoadingButton>
