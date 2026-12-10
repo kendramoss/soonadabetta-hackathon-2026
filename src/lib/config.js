@@ -37,10 +37,14 @@ export const CONFIG = {
   // (fixes, SOPs) labelled with a machine or line. Needs the Confluence scopes in manifest.yml.
   publishToConfluence: true,
   confluenceSpaceKey: 'PLANT',
+
+  // Built-in AI calls per site per day (#130). Forge's LLM is billed to the app developer with no
+  // free quota; past this the fixed rules do the work. 0 turns the built-in AI off.
+  aiDailyLimit: 20,
 };
 
 // What a site may override from Plant settings, and the defaults to fall back to.
-export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels'];
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels', 'aiDailyLimit'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
 
 /**

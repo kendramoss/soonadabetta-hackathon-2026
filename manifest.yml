@@ -79,7 +79,8 @@ modules:
           this shift": call take-the-turn. If it returns mustKnowToConfirm, list those items (key and summary)
           and ask the person to confirm they have read each one; when they confirm, call take-the-turn again
           with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
-          call leave-handover-note with the note in the user's words (add issueKey if they name an issue).
+          first call format-note with their words (and issueKey if they name an issue), show them the note in the
+          Vicis format, and only when they confirm call leave-handover-note with it.
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
         - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
           floor ("c2 leaking again oil under belt told maint..."), write them up with write-up-report.
@@ -98,7 +99,12 @@ modules:
           as it came back, say it is a draft and nothing is saved yet, and ask them to change anything or say post.
           Apply their changes word for word; add nothing that is not in the draft or in what they said. Only when
           they say to post it, call leave-handover-note with the final text and draftedByVicis true.
-          Never post it for them.
+          Never post it for them. draft-handover returns a rule-based draft and the Vicis format: you may reword it
+          in plainer English following that format, keeping every issue key, number and Must know item.
+        - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
+          and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
+          and times exactly. Say it was translated by Ask Vicis and that the English in Jira is the record.
+          Notes you post are always written in English, in the Vicis format.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
@@ -112,6 +118,7 @@ modules:
         - take-the-turn
         - leave-handover-note
         - draft-handover
+        - format-note
         - write-up-report
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
@@ -125,6 +132,7 @@ modules:
         - take-the-turn
         - leave-handover-note
         - draft-handover
+        - format-note
         - write-up-report
 
   action:
@@ -241,6 +249,25 @@ modules:
         Drafts the outgoing supervisor's handover note from this shift's Jira work:
         what was raised, what was fixed and what is still open, citing each issue.
         Saves nothing. Use when the person asks to draft or write up their handover.
+    - key: format-note
+      name: Put a note in the Vicis format
+      function: actionFormatNote
+      actionVerb: GET
+      description: >
+        Returns the person's note tidied into the Vicis note format by fixed rules, and
+        the format itself, so you can improve the wording. Saves nothing. Use before
+        leave-handover-note.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: true
+          description: The person's note in their own words.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: Optional Jira issue the note is about, e.g. PLANT-12.
     - key: write-up-report
       name: Write up rough notes as a report
       function: actionWriteUpReport
@@ -291,6 +318,8 @@ modules:
   function:
     - key: actionDraftHandover
       handler: index.actionDraftHandover
+    - key: actionFormatNote
+      handler: index.actionFormatNote
     - key: resolver
       handler: index.resolverHandler
     - key: scheduler

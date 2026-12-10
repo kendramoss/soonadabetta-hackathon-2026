@@ -2,6 +2,7 @@
 // the shift's own Jira work, chosen by the same fixed rules as the brief, and nothing is posted
 // until the outgoing supervisor has read and edited it.
 import { CATEGORY_LABEL } from './brief.js';
+import { NOTE_FORMAT, machineName, tagOf, tagRank } from './noteFormat.js';
 
 export const MAX_DRAFT = 1500;
 const MAX_ITEMS = 6;
@@ -23,6 +24,7 @@ export function draftFacts(brief) {
       line: i.line ?? null,
       machine: i.machine ?? null,
       category: CATEGORY_LABEL[i.category] ?? null,
+      tag: tagOf(i.category),
       ...(noUpdate ? { noUpdateThisShift: true } : { latestNote: i.lastComment ? oneLine(i.lastComment, 120) : null }),
     };
   };
@@ -31,6 +33,11 @@ export function draftFacts(brief) {
   const open = brief.open ?? brief.carryOvers ?? [];
   return {
     shift: brief.shift?.label ?? '',
+    counts: {
+      raised: (brief.newThisShift ?? []).length,
+      fixed: (brief.resolvedThisShift ?? []).length,
+      stillOpen: (brief.open ?? brief.carryOvers ?? []).length,
+    },
     mustKnow: (brief.mustKnow ?? []).slice(0, MAX_ITEMS).map(item),
     // Raised this shift and not already in Must know, so nothing is said twice.
     raised: (brief.newThisShift ?? [])
@@ -49,19 +56,35 @@ export function factKeys(facts) {
   );
 }
 
-const where = (i) => [i.line, i.machine].filter(Boolean).join(', ');
-const row = (i, extra) => `- ${i.key} ${i.summary}${where(i) ? ` (${where(i)})` : ''}${extra ? `. ${extra}` : ''}`;
-const status = (i) => (i.noUpdateThisShift ? 'No update this shift.' : i.latestNote ? `Latest: ${i.latestNote}` : '');
+const where = (i) => [i.line, machineName(i.machine)].filter(Boolean).join(', ');
+const end = (t) => (/[.!?…]$/.test(t) ? t : `${t}.`);
+const line = (tag, i, ...status) =>
+  `- ${tag}: ${i.key} ${end(`${i.summary}${where(i) ? ` (${where(i)})` : ''}`)}${status.filter(Boolean).map((x) => ` ${end(x)}`).join('')}`;
+const latest = (i) => (i.noUpdateThisShift ? 'No update this shift' : i.latestNote ? `Latest: ${i.latestNote}` : '');
 
-/** The draft without AI: the same facts, as short plain lines. Also the fallback when AI fails. */
+/** The first line of a handover in the Vicis format (#130). */
+export const headline = (facts) => {
+  const c = facts.counts ?? { raised: facts.raised.length, fixed: facts.fixed.length, stillOpen: facts.stillOpen.length };
+  return `${facts.shift}: ${c.raised} raised, ${c.fixed} fixed, ${c.stillOpen} still open.`;
+};
+
+/**
+ * The draft without AI, in the Vicis note format: one headline, then one line per item, Must know
+ * first, then by tag (safety first, fixed last). Also the fallback when AI fails or is capped.
+ */
 export function ruleDraft(facts) {
-  const parts = [`${facts.shift} handover.`];
-  if (facts.mustKnow.length) parts.push('Must know:', ...facts.mustKnow.map((i) => row(i, status(i))));
-  if (facts.raised.length) parts.push('Raised this shift:', ...facts.raised.map((i) => row(i, i.done ? 'Fixed.' : 'Still open.')));
-  if (facts.fixed.length) parts.push('Fixed this shift:', ...facts.fixed.map((i) => row(i, i.latestNote ?? '')));
-  if (facts.stillOpen.length) parts.push('Also still open:', ...facts.stillOpen.map((i) => row(i, status(i))));
-  if (parts.length === 1) parts.push('Nothing new was logged in Jira this shift, and nothing is open.');
-  return fitDraft(parts.join('\n'));
+  const rest = [
+    ...facts.raised.map((i) => (i.done ? { tag: 'Fixed', i, status: ['Raised and fixed this shift'] } : { tag: i.tag, i, status: ['Raised this shift', i.latestNote && `Latest: ${i.latestNote}`] })),
+    ...facts.fixed.map((i) => ({ tag: 'Fixed', i, status: [i.latestNote && `Latest: ${i.latestNote}`] })),
+    ...facts.stillOpen.map((i) => ({ tag: i.tag, i, status: [latest(i)] })),
+  ].sort((a, b) => tagRank(a.tag) - tagRank(b.tag));
+  const lines = [
+    headline(facts),
+    ...facts.mustKnow.map((i) => line(i.tag, i, latest(i))),
+    ...rest.map((r) => line(r.tag, r.i, ...r.status)),
+  ];
+  if (lines.length === 1) lines.push('Nothing new was logged in Jira this shift, and nothing is open.');
+  return fitDraft(lines.join('\n'));
 }
 
 /** Keep a draft under the note limit, cutting at a line break. */
@@ -74,11 +97,11 @@ export function fitDraft(text) {
 
 export const DRAFT_SYSTEM = [
   'You write the shift handover note a factory supervisor leaves for the next shift.',
+  NOTE_FORMAT,
   'Use only the facts in the JSON you are given. Never add a time, number, name, cause or fix that is not in it.',
-  'Cite every item by its issue key, e.g. PLANT-12. Use no other issue keys.',
-  'Plain, short English for readers whose first language may not be English. No jargon, no jokes, no filler.',
-  'Order: safety first, then lines that are down, then quality holds, then the rest.',
-  'Format: one first line naming the shift, then short lines starting with "- ". No headings, no markdown, no bold.',
+  'Start with the headline given in the JSON, word for word. Then the Must know items first, then the rest by tag.',
+  'Cite every item by its issue key. Use no other issue keys. Say each item once.',
+  'Only say "No update this shift" or a latest note where the facts give one; do not repeat "still open" on every line.',
   `Stay under ${MAX_DRAFT - 300} characters. If there is nothing to report, say so in one line.`,
 ].join('\n');
 

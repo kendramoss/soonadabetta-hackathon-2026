@@ -15,6 +15,9 @@ import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
 import { draftHandover } from '../services/draft.js';
+import { getLanguage, setLanguage, tidyMyNote, translateNotes } from '../services/notes.js';
+import { aiUsage } from '../services/ai.js';
+import { LANGUAGES } from '../lib/noteFormat.js';
 
 const resolver = new Resolver();
 
@@ -50,13 +53,23 @@ define('getBoard', async ({ context }) => {
   const shift = getPreviousShift(now);
   const writing = noteShift(now);
   // Independent reads together (#86). The brief is only returned once access is confirmed.
-  const [access, stored, myNotes, myReads] = await Promise.all([
+  const [access, stored, myNotes, myReads, ai, myLanguage] = await Promise.all([
     checkAccess(context.accountId),
     getBrief(shift.key),
     getNotes(writing.key),
     getReads(shift.key, context.accountId),
+    aiUsage(now).catch(() => null),
+    getLanguage(context.accountId).catch(() => null),
   ]);
-  const base = { clock: clock(now), access: { admin: access.admin }, settings: currentSettings(), me: context.accountId };
+  const base = {
+    clock: clock(now),
+    access: { admin: access.admin },
+    settings: currentSettings(),
+    me: context.accountId,
+    ai,
+    languages: LANGUAGES,
+    myLanguage,
+  };
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
 
   let brief = stored;
@@ -214,8 +227,31 @@ define('leaveNote', async ({ payload, context }) => {
 /** Draft the handover from this shift's Jira work (#106). Saves nothing: the person edits and posts it. */
 define('draftHandover', async ({ context }) => {
   await requireBrowse(context.accountId);
-  const { draft, draftedBy, shift } = await draftHandover();
-  return { draft: { text: draft, by: draftedBy, shift } };
+  const { draft, draftedBy, shift, capped } = await draftHandover();
+  return { draft: { text: draft, by: draftedBy, shift, capped }, ai: await aiUsage() };
+});
+
+/** Tidy my note (#130): the note in the Vicis format. Saves nothing. */
+define('tidyNote', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  const result = await tidyMyNote({ text: payload?.text, issueKey: payload?.issueKey || null });
+  return { tidy: { ...result, at: Date.now() }, ai: await aiUsage() };
+});
+
+/** Read the handover notes in another language (#108). Nothing is stored but the person's pick. */
+define('translateNotes', async ({ payload, context }) => {
+  await requireBrowse(context.accountId);
+  const language = await setLanguage(context.accountId, payload?.language);
+  const shift = getPreviousShift(new Date());
+  const brief = await getBrief(shift.key);
+  const notes = brief?.notes ?? [];
+  if (!language) return { translation: null, myLanguage: null };
+  const { translations, capped } = await translateNotes({ texts: notes.map((n) => n.text), language });
+  return {
+    translation: { language, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, translations[i]])), capped },
+    myLanguage: language,
+    ai: await aiUsage(),
+  };
 });
 
 /**

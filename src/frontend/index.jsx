@@ -242,18 +242,59 @@ function NoteText({ note }) {
 const noteBy = (n) => (n.drafted ? `Drafted by Ask Vicis, checked by ${n.by}` : n.by);
 
 /** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
-function HandoverNotes({ notes, timeZone }) {
+function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translation, onTranslate, busy }) {
+  const [language, setLanguage] = useState(myLanguage ?? null);
   if (!notes?.length) return null;
+  const options = languages.map((l) => ({ label: l, value: l }));
+  const shown = translation?.byAt ?? {};
   return (
     <Section title="From the outgoing supervisor" count={notes.length}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
+          {shown[n.at] ? (
+            <Box xcss={translatedBox}>
+              <Stack space="space.025">
+                <NoteText note={{ ...n, text: shown[n.at] }} />
+                <Text size="small" color="color.text.subtle">{`Translated by Ask Vicis into ${translation.language}`}</Text>
+              </Stack>
+            </Box>
+          ) : null}
           <Text size="small" color="color.text.subtle">
             {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
           </Text>
         </Stack>
       ))}
+      {options.length ? (
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Box xcss={{ minWidth: '240px' }}>
+            <Select
+              inputId="vicis-language"
+              placeholder="Read in another language"
+              isClearable
+              options={options}
+              defaultValue={options.find((o) => o.value === myLanguage)}
+              onChange={(o) => setLanguage(o?.value ?? null)}
+            />
+          </Box>
+          <LoadingButton
+            onClick={() => onTranslate(language)}
+            isLoading={busy === 'translateNotes'}
+            isDisabled={!!busy || (!language && !translation)}
+          >
+            {language ? 'Translate' : 'Show English only'}
+          </LoadingButton>
+        </Inline>
+      ) : null}
+      {translation?.capped ? (
+        <Text size="small" color="color.text.subtle">
+          {translation.capped}
+        </Text>
+      ) : translation && Object.values(shown).some((t) => !t) ? (
+        <Text size="small" color="color.text.subtle">
+          Some notes stay in English: their translation changed an issue key or a number.
+        </Text>
+      ) : null}
     </Section>
   );
 }
@@ -265,6 +306,12 @@ const draftBox = xcss({
   borderStyle: 'solid',
   borderColor: 'color.border.brand',
   backgroundColor: 'color.background.accent.blue.subtlest',
+});
+const translatedBox = xcss({
+  paddingInlineStart: 'space.150',
+  borderInlineStartWidth: 'border.width.outline',
+  borderInlineStartStyle: 'solid',
+  borderInlineStartColor: 'color.border.brand',
 });
 const noteCard = xcss({
   padding: 'space.150',
@@ -298,6 +345,9 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
           <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
           <Lozenge appearance="inprogress">Not posted yet</Lozenge>
         </Inline>
+        <Text size="small" color="color.text.subtle">
+          {draft.capped ?? (draft.by === 'ai' ? "Written by AI from this shift's Jira work. Check every line." : 'Written by the fixed rules.')}
+        </Text>
         <TextArea
           key={`draft-${draft.at}`}
           id="vicis-draft"
@@ -348,18 +398,28 @@ function LeftForNext({ notes }) {
 }
 
 /** Write the handover: Draft handover first, then a note of your own. Both are always there. */
-function WriteHandover({ onSave, busy, issues = [], draft }) {
+function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
   const [issueKey, setIssueKey] = useState('');
   const [formKey, setFormKey] = useState(0);
+  const [tidy, setTidy] = useState(null);
   const save = async () => {
     const ok = await onSave({ text, issueKey: issueKey.trim() || undefined });
     if (ok) {
       setText('');
       setIssueKey('');
+      setTidy(null);
       setFormKey((k) => k + 1);
+    }
+  };
+  // Tidy my note (#130): the note comes back in the Vicis format; the box restarts from it.
+  const tidyUp = async () => {
+    const result = await onTidy({ text, issueKey: issueKey.trim() || undefined });
+    if (result) {
+      setTidy(result);
+      setText(result.text);
     }
   };
   return (
@@ -371,9 +431,10 @@ function WriteHandover({ onSave, busy, issues = [], draft }) {
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
         <TextArea
-          key={`note-${formKey}`}
+          key={`note-${formKey}-${tidy?.at ?? 0}`}
           id="vicis-note"
           maxLength={500}
+          defaultValue={tidy?.text}
           placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
@@ -389,10 +450,23 @@ function WriteHandover({ onSave, busy, issues = [], draft }) {
               onChange={(o) => setIssueKey(o?.value ?? '')}
             />
           </Box>
-          <LoadingButton onClick={save} isLoading={busy === 'leaveNote'} isDisabled={!!busy || !text.trim()}>
+          <LoadingButton onClick={tidyUp} isLoading={busy === 'tidyNote'} isDisabled={!!busy || !text.trim()}>
+            Tidy my note
+          </LoadingButton>
+          <LoadingButton
+            appearance="primary"
+            onClick={save}
+            isLoading={busy === 'leaveNote'}
+            isDisabled={!!busy || !text.trim()}
+          >
             Leave note
           </LoadingButton>
         </Inline>
+        {tidy ? (
+          <Text size="small" color="color.text.subtle">
+            {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
+          </Text>
+        ) : null}
       </Stack>
     </Section>
   );
@@ -489,7 +563,7 @@ function zoneOptions(current) {
   return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
 }
 
-function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, progress }) {
+function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -498,6 +572,7 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
   const [pattern, setPattern] = useState(settings.shiftPattern ?? '3x8');
   const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
   const [ownLabels, setOwnLabels] = useState(settings.categoryLabels ?? '');
+  const [aiLimit, setAiLimit] = useState(String(settings.aiDailyLimit ?? 20));
   const patternOptions = [
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
@@ -547,10 +622,26 @@ function PlantSettings({ settings, clock, seedCount, onSave, onReset, busy, prog
           Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
           the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
         </Text>
+        <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
+        <Box xcss={{ maxWidth: '120px' }}>
+          <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
+        </Box>
+        <Text size="small" color="color.text.subtle">
+          {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
+        </Text>
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
             onClick={() =>
-              onSave({ timeZone, projectKey, confluenceSpaceKey: spaceKey, lines, shiftPattern: pattern, firstShiftStart: firstStart, categoryLabels: ownLabels })
+              onSave({
+                timeZone,
+                projectKey,
+                confluenceSpaceKey: spaceKey,
+                lines,
+                shiftPattern: pattern,
+                firstShiftStart: firstStart,
+                categoryLabels: ownLabels,
+                aiDailyLimit: Number(aiLimit),
+              })
             }
             isLoading={busy === 'saveSettings'}
             isDisabled={!!busy}
@@ -591,7 +682,7 @@ function HelpContent() {
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab. Press Draft handover and Ask Vicis writes it from this shift's Jira work; change anything, then post it. Or write a note yourself, and pick an open item to post it on that issue too, signed with your name.</Text>
+          <Text>Open the End of shift tab. Press Draft handover and Ask Vicis writes it from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
@@ -1221,9 +1312,19 @@ function App({ onAskVicis }) {
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
   const draftNote = () =>
     run('draftHandover', undefined, 'drafting the handover').then((result) =>
-      apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() } }),
+      apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() }, ai: result.ai }),
     );
   const postDraft = (text) => saveNote({ text, drafted: true });
+  const tidyNote = async (note) => {
+    const result = await run('tidyNote', note, 'tidying the note');
+    if (!result) return null;
+    setData((d) => ({ ...d, ai: result.ai }));
+    return result.tidy;
+  };
+  const translate = async (language) => {
+    const result = await run('translateNotes', { language }, 'translating the notes');
+    if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
+  };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
   const createItem = async (item) => {
     const result = await run('createItem', item, 'adding the item');
@@ -1292,7 +1393,15 @@ function App({ onAskVicis }) {
       panel: (
         <Stack space="space.300">
           <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
-          <HandoverNotes notes={brief.notes} timeZone={tz} />
+          <HandoverNotes
+            notes={brief.notes}
+            timeZone={tz}
+            languages={data.languages}
+            myLanguage={data.myLanguage}
+            translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
+            onTranslate={translate}
+            busy={busy}
+          />
           <Stack space="space.150">
             <Heading size="medium">Must know</Heading>
             {mustKnow.length ? (
@@ -1373,6 +1482,7 @@ function App({ onAskVicis }) {
           <LeftForNext notes={data.myNotes} />
           <WriteHandover
             onSave={saveNote}
+            onTidy={tidyNote}
             busy={busy}
             issues={brief.open ?? []}
             draft={
@@ -1434,6 +1544,7 @@ function App({ onAskVicis }) {
             <PlantSettings
               settings={data.settings}
               clock={clock}
+              ai={data.ai}
               seedCount={data.setup?.seedCount ?? 0}
               onSave={saveSettings}
               onReset={setupDemo}

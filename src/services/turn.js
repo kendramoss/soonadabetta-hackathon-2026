@@ -8,6 +8,7 @@ import { getDisplayName } from './jira.js';
 import { addNote, addReads, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
+import { standardNote } from './notes.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -108,17 +109,23 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   if (key && !key.startsWith(`${CONFIG.projectKey}-`)) {
     throw new Error(`Vicis only adds notes to ${CONFIG.projectKey} issues.`);
   }
+  // Every note in the Vicis format (#130), whoever wrote it: the fixed rules, free and always on.
+  // Spelled-out shorthand can make it longer; then the person's own text is kept.
+  // On the issue itself the tag and key would repeat what the issue says, so the comment has neither.
+  const fit = (t) => (t && t.length <= max ? t : clean);
+  const saved = fit(await standardNote(clean, { issueKey: key, now }).catch(() => clean));
+  const onIssue = key ? fit(await standardNote(clean, { now }).catch(() => clean)) : null;
 
   if (key) await requireComment(accountId, access);
 
   const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
-  if (key) await commentOnIssue(key, `${by} (handover note): ${clean}`);
+  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
 
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
   // note written then goes with the handover that was just given, not the next one.
   const shift = noteShift(now);
-  const note = { text: clean, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
+  const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
   await addNote(shift.key, note);
   return { saved: true, shift: shiftLabel(shift), forNextShiftAt: formatLocal(shift.end), note };
 }

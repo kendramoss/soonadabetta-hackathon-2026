@@ -6,6 +6,8 @@ import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { writeUpReport } from './services/report.js';
 import { draftHandover } from './services/draft.js';
+import { standardNote } from './services/notes.js';
+import { NOTE_FORMAT } from './lib/noteFormat.js';
 import { CONFIG } from './lib/config.js';
 import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
@@ -90,13 +92,33 @@ export const actionLeaveNote = safe(async (payload, accountId, access) =>
 { write: true });
 
 // Draft the handover at shift end (#106). Read-only: it returns a draft and saves nothing.
+// The agent is an AI itself, so this uses the fixed rules and the agent writes the words: it costs
+// the site none of its built-in AI uses (#130).
 export const actionDraftHandover = safe(async () => {
-  const result = await draftHandover();
+  const result = await draftHandover({ useAi: false });
   return {
     ...result,
+    format: NOTE_FORMAT,
     message:
-      'Show the person this draft and ask them to edit or confirm it. Nothing is saved yet. Only when they say to ' +
-      'post it, call leave-handover-note with their final text as note and draftedByVicis true.',
+      'This is the rule-based draft in the Vicis note format. You may reword it in plainer English following format, ' +
+      'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
+      'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
+      'text as note and draftedByVicis true.',
+  };
+});
+
+// Put a note in the Vicis format (#130). Read-only; the agent rewrites with its own AI.
+export const actionFormatNote = safe(async (payload) => {
+  const note = String(payload.note ?? '').trim();
+  if (!note) return { error: 'Give the note to format.' };
+  const key = payload.issueKey ? String(payload.issueKey).trim().toUpperCase() : null;
+  return {
+    ruleVersion: await standardNote(note, { issueKey: key }),
+    format: NOTE_FORMAT,
+    message:
+      'ruleVersion is the note tidied by fixed rules. Improve its wording if it helps, following format: keep every ' +
+      'fact, issue key, number, time and machine, and add nothing. Write it in English. Show it to the person; only ' +
+      'when they confirm, call leave-handover-note with it.',
   };
 });
 

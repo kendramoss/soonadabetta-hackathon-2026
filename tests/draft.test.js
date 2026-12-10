@@ -33,9 +33,11 @@ test('draftFacts: Must know first, each item once, only this shift\'s updates', 
 test('ruleDraft: every item cited by key, in plain lines, under the limit', () => {
   const text = ruleDraft(draftFacts(brief));
   for (const k of ['PLANT-50', 'PLANT-51', 'PLANT-58', 'PLANT-55']) assert.match(text, new RegExp(k));
-  assert.match(text, /^Night shift .* handover\./);
-  assert.match(text, /PLANT-58 Dryer 2 alarm\. Fixed\./);
-  assert.match(text, /PLANT-55 Replace worn belt guard \(Line 2\)\. No update this shift\./);
+  assert.match(text, /^Night shift \(Wed 9 Dec, 23:00–07:00\): 2 raised, 1 fixed, 3 still open\.\n/);
+  assert.match(text, /\n- Fixed: PLANT-58 Dryer 2 alarm\. Raised and fixed this shift\.$/);
+  assert.match(text, /\n- Open: PLANT-55 Replace worn belt guard \(Line 2\)\. No update this shift\./);
+  assert.match(text, /\n- Safety: PLANT-50 [^\n]*\n- Quality hold: PLANT-51/, 'Must know first, safety on top');
+  assert.doesNotMatch(text, /Still open/, 'no "still open" on each line');
   assert.match(text, /PLANT-50 .*Latest: Taped off, absorbent down\./);
   assert.ok(text.length <= MAX_DRAFT);
 });

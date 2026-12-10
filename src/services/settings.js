@@ -54,6 +54,11 @@ export async function saveSettings(input = {}) {
     parseCategoryLabels(text); // throws a readable error on a bad entry
     next.categoryLabels = text;
   }
+  if (input.aiDailyLimit !== undefined) {
+    const n = Number(input.aiDailyLimit);
+    if (!Number.isInteger(n) || n < 0 || n > 500) throw new Error('AI uses per day must be a whole number from 0 to 500.');
+    next.aiDailyLimit = n;
+  }
   await kvs.set(KEY, next);
   applySettings(next);
   return currentSettings();

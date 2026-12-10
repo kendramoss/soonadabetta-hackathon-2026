@@ -73,6 +73,8 @@ mock.module('@forge/resolver', {
 const { leaveNote, takeTurn, giveBackTurn, noteShift } = await import('../src/services/turn.js');
 const { checkAccess } = await import('../src/services/permissions.js');
 const { saveSettings, loadSettings } = await import('../src/services/settings.js');
+const { aiChat, aiUsage } = await import('../src/services/ai.js');
+const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
@@ -118,7 +120,8 @@ test('leaveNote: signed comment on the issue, and stored for the next shift', as
   assert.equal(result.note.issueKey, 'PLANT-4');
   assert.deepEqual(
     (await getNotes(getShiftAt(NOW).key)).map((n) => n.text),
-    ['Chase stores for the PP top-up.'],
+    ['Open: PLANT-4 Chase stores for the PP top-up.'],
+    'stored in the Vicis format: tag and key first (#130)',
   );
 });
 
@@ -127,7 +130,7 @@ test('leaveNote drafted: keeps line breaks, allows a longer note, never on an is
   const result = await leaveNote('acc-1', { text, issueKey: 'PLANT-4', drafted: true, now: NOW });
   assert.equal(result.note.drafted, true);
   assert.equal(result.note.issueKey, null);
-  assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak\n- PLANT-51 hold\n'));
+  assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak.\n- PLANT-51 hold.\n'));
   assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'not posted on the issue');
   await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(600), now: NOW }), /under 500/);
   await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(1600), drafted: true, now: NOW }), /under 1500/);
@@ -496,4 +499,15 @@ test('getBoard builds a missing handover without publishing it, and skips the de
   const again = await resolvers.getBoard({ context });
   assert.equal(again.setup, null);
   assert.equal(calls.filter((c) => c.path.includes('approximate-count') || c.path === '/rest/api/3/project/PLANT').length, 0);
+});
+
+test('built-in AI: a daily limit per site; past it the rules do the work (#130)', async () => {
+  await saveSettings({ aiDailyLimit: 0 });
+  assert.deepEqual(await aiChat({ system: 's', user: 'u', now: NOW }), { capped: true, limit: 0 });
+  const tidy = await tidyMyNote({ text: 'chk m7 b4 4pm', now: NOW });
+  assert.equal(tidy.by, 'rules');
+  assert.equal(tidy.text, 'Check m7 before 16:00.');
+  assert.match(tidy.capped, /turned off in Plant settings/);
+  assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
+  await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);
 });

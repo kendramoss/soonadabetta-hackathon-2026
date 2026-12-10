@@ -1,0 +1,46 @@
+// One format and language for every note (#130), and translation checks (#108).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkTidy, checkTranslations, tidyNote } from '../src/lib/noteFormat.js';
+
+const machines = ['moulder-07', 'conveyor-2'];
+
+test('tidyNote: shorthand, times, machines and lines in the standard form', () => {
+  const out = tidyNote('oil still dripping near c2 , chk b4 4pm w/ maint pls\nline3 m7 temp ok', { machines });
+  assert.equal(out, 'Oil still dripping near Conveyor-2, check before 16:00 with maintenance please.\nLine 3 Moulder-07 temperature OK.');
+});
+
+test('tidyNote: the same text twice gives the same note', () => {
+  const once = tidyNote('m7 alarm again at 7.30am, plant-12 still u/s', { machines });
+  assert.equal(once, 'Moulder-07 alarm again at 07:30, PLANT-12 still out of service.');
+  assert.equal(tidyNote(once, { machines }), once);
+});
+
+test('tidyNote: a note about one item starts with its tag and key', () => {
+  const issue = { key: 'PLANT-218', category: 'safety' };
+  assert.equal(tidyNote('taped off, absorbent down', { issue }), 'Safety: PLANT-218 Taped off, absorbent down.');
+  assert.equal(tidyNote('PLANT-218 taped off', { issue }), 'PLANT-218 taped off.', 'key already there: no prefix');
+  assert.equal(tidyNote('waiting on parts', { issue: { key: 'PLANT-9' } }), 'Open: PLANT-9 Waiting on parts.');
+});
+
+test('tidyNote: two machines with the same short form are left alone', () => {
+  assert.equal(tidyNote('c2 noisy', { machines: ['conveyor-2', 'cooler-2'] }), 'C2 noisy.');
+});
+
+test('checkTidy: refuses invented keys and numbers, and dropped keys', () => {
+  const input = 'm7 hot again, see PLANT-12, back by 4pm';
+  assert.ok(checkTidy('Breakdown: PLANT-12 Moulder-07 is hot again. Back by 16:00.', input, { issue: { machine: 'moulder-07' } }));
+  assert.equal(checkTidy('PLANT-12 and PLANT-13: Moulder-07 hot.', input), null, 'invented key');
+  assert.equal(checkTidy('PLANT-12 Moulder-07 hot at 95 degrees.', input, { issue: { machine: 'moulder-07' } }), null, 'invented number');
+  assert.equal(checkTidy('Moulder-07 is hot again.', input, { issue: { machine: 'moulder-07' } }), null, 'dropped key');
+  assert.equal(checkTidy('', input), null);
+});
+
+test('checkTranslations: keeps keys and numbers, else falls back per note', () => {
+  const sources = ['Safety: PLANT-218 Oil leak on Line 1.', 'Check Dryer 2 before 16:00.'];
+  const ok = checkTranslations(JSON.stringify(['Keselamatan: PLANT-218 Kebocoran minyak di Line 1.', 'Periksa Dryer 2 sebelum 16:00.']), sources);
+  assert.deepEqual(ok.map(Boolean), [true, true]);
+  const bad = checkTranslations(JSON.stringify(['Kebocoran minyak di Line 1.', 'Periksa Dryer 2 sebelum 17:00.']), sources);
+  assert.deepEqual(bad, [null, null]);
+  assert.deepEqual(checkTranslations('not json', sources), [null, null]);
+});
