@@ -14,7 +14,7 @@ Vicis Works turns each shift's Jira activity into a handover the next shift can'
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
 
-**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** six tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
+**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** seven tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
 
 **Trying it?** Start with [Try it in five minutes](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis: the Shift Board, the read-and-sign check and the Confluence pages work without it. [Status](#status) lists what works today.
 
@@ -167,7 +167,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | `jira:issueGlance` | *Happened before?* on each plant issue |
 | `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence |
 | `rovo:agent` + 6 `action`s | Vicis: three read actions and three write actions; Rovo asks the person to confirm each write |
-| `rovo:mcp` | The same six actions as MCP tools, with an open `SKILL.md` |
+| `rovo:mcp` | The same seven actions as MCP tools, with an open `SKILL.md` |
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
 | Forge storage (KVS) | Handovers, notes, read ticks, the turn record, Plant settings |
 
@@ -257,9 +257,10 @@ Vicis Works reads four categories from labels or issue types: `safety`, `line-do
 | Read and sign before taking the turn (board, Rovo, MCP) | Works, deployed |
 | Automatic handover and Confluence pages | Works, deployed |
 | Plant memory (board, issue glance, Ask Vicis) | Works, deployed |
-| Ask Vicis and the six MCP tools | Works, deployed |
+| Ask Vicis and the seven MCP tools | Works, deployed |
 | Rough notes into a clear report | New: deployed and tested offline, not yet tried by a plant |
-| Mobile, voice, more languages | Not yet |
+| Brief in the reader's language (Rovo, MCP) | New: in code and tested offline, not yet deployed |
+| Mobile, voice, a language picker on the board | Not yet |
 
 ## Limits and what's next
 
@@ -268,7 +269,7 @@ Vicis Works reads four categories from labels or issue types: `safety`, `line-do
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - Nobody outside the team has used it in a real plant yet.
-- Next: Ask Vicis drafts the handover at the end of a shift, finds past failures described in different words, and gives the brief in the reader's language; a handover per line; an import from common CMMS exports.
+- Next: a language picker on the board, a handover per line, and an import from common CMMS exports.
 
 ## Why we built it
 
