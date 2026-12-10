@@ -306,6 +306,11 @@ test('read-and-sign: the board takes the turn only after every Must know item is
   });
   const context = { accountId: 'acc-1' };
   await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: shift.key }, context }), /PLANT-26, PLANT-27/);
+  // No shift named, or one with no handover: refused, never a turn without the reads (#114).
+  await assert.rejects(resolvers.acknowledge({ payload: {}, context }), /tick each Must know item/);
+  await assert.rejects(resolvers.acknowledge({ payload: undefined, context }), /tick each Must know item/);
+  await assert.rejects(resolvers.acknowledge({ payload: { shiftKey: '2020-01-01-A' }, context }), /Unknown shift/);
+  assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
 
   await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-26', read: true }, context });
   const { myReads } = await resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-27', read: true }, context });
