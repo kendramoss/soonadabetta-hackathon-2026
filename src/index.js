@@ -118,8 +118,9 @@ export const actionFormatNote = safe(async (payload) => {
     format: NOTE_FORMAT,
     message:
       'ruleVersion is the note tidied by fixed rules. Improve its wording if it helps, following format: keep every ' +
-      'fact, issue key, number, time and machine, and add nothing. Write it in English. Show it to the person; only ' +
-      'when they confirm, call leave-handover-note with it.',
+      'fact, issue key, number, time and machine, and add nothing. ' +
+      (key ? '' : 'No issue was named, so add no issue key and no tag (Safety, Breakdown...), and post it without issueKey. ') +
+      'Write it in English. Show it to the person; only when they confirm, call leave-handover-note with it.',
   };
 });
 

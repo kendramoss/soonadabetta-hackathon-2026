@@ -79,8 +79,9 @@ modules:
           this shift": call take-the-turn. If it returns mustKnowToConfirm, list those items (key and summary)
           and ask the person to confirm they have read each one; when they confirm, call take-the-turn again
           with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
-          first call format-note with their words (and issueKey if they name an issue), show them the note in the
-          Vicis format, and only when they confirm call leave-handover-note with it.
+          first call format-note with their words (and issueKey only if they name the issue key themselves), show
+          them the note in the Vicis format, and only when they confirm call leave-handover-note with it. Never pick
+          an issue for them, and never add a tag (Safety, Breakdown...) to a note that is not about a named issue.
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
         - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
           floor ("c2 leaking again oil under belt told maint..."), write them up with write-up-report.
