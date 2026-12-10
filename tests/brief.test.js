@@ -201,3 +201,14 @@ test('every open safety and line-down item is on the Must know checklist, even p
   assert.equal(brief.mustKnow.length, 5);
   assert.ok(!brief.mustKnow.some((i) => i.category === 'breakdown'));
 });
+
+test('Must know follows the plant\'s rules; safety stays in whatever they say (#127)', async () => {
+  const { CONFIG } = await import('../src/lib/config.js');
+  const cfg = (o) => ({ ...CONFIG, ...o });
+  const keys = (o) => buildBrief({ issues: scenario(), shift, cfg: cfg(o) }).mustKnow.map((i) => i.category);
+  assert.deepEqual(keys({ mustKnowTop: 1, mustKnowAlways: [] }), ['safety'], 'top 1 is safety; nothing else is always in');
+  assert.deepEqual(keys({ mustKnowTop: 1, mustKnowAlways: ['line-down'] }), ['safety', 'line-down']);
+  const longOpen = buildBrief({ issues: scenario(), shift, cfg: cfg({ mustKnowTop: 1, mustKnowAlways: [], mustKnowAfterShifts: 3 }) });
+  assert.ok(longOpen.mustKnow.some((i) => i.shiftsOpen >= 3), 'an item open 3 shifts joins');
+  assert.equal(longOpen.mustKnow.filter((i) => i.category !== 'safety').every((i) => i.shiftsOpen >= 3), true);
+});

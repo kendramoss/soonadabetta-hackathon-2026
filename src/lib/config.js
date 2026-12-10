@@ -41,10 +41,17 @@ export const CONFIG = {
   // Built-in AI calls per site per day (#130). Forge's LLM is billed to the app developer with no
   // free quota; past this the fixed rules do the work. 0 turns the built-in AI off.
   aiDailyLimit: 20,
+
+  // What goes to Must know (#127), set in Plant settings. Fixed rules: the same answer every time.
+  // The top N by rank, plus every open item in these categories (safety always), plus any item
+  // open for at least this many shifts (0 = off).
+  mustKnowTop: 3,
+  mustKnowAlways: ['safety', 'line-down'],
+  mustKnowAfterShifts: 0,
 };
 
 // What a site may override from Plant settings, and the defaults to fall back to.
-export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels', 'aiDailyLimit'];
+export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels', 'aiDailyLimit', 'mustKnowTop', 'mustKnowAlways', 'mustKnowAfterShifts'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));
 
 /**

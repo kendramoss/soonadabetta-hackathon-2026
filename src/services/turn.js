@@ -5,7 +5,7 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, addReads, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { addNote, addReads, addSignoff, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -23,7 +23,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
  * Must know item must be confirmed as read first, or nothing is recorded and the unread items
  * come back as needsRead for the agent to show.
  */
-export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, now = new Date() } = {}) {
+export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, via = 'board', now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -55,6 +55,19 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
     at: now.toISOString(),
   });
+  if (saved) {
+    // The sign-off history (#124). A failure here must not undo a turn already taken.
+    await addSignoff({
+      event: 'signed',
+      shiftKey: brief.shift.key,
+      shift: brief.shift.label,
+      accountId,
+      displayName: ack.displayName,
+      at: ack.at,
+      via,
+      confirmed: (brief.mustKnow ?? []).map((i) => ({ key: i.key, summary: i.summary, category: i.category ?? null })),
+    }).catch((err) => console.error('Sign-off history: not written', err?.message ?? err));
+  }
   return { ...ack, shift: brief.shift.label, alreadyTaken: !saved };
 }
 
@@ -67,6 +80,17 @@ export async function giveBackTurn(accountId, { shiftKey, now = new Date() } = {
     throw new Error(`Only ${brief.acknowledgement.displayName} can give back the turn they took.`);
   }
   await clearAcknowledgement(key);
+  // Giving back is part of the record too: the earlier sign-off stays in the history.
+  await addSignoff({
+    event: 'given back',
+    shiftKey: key,
+    shift: brief.shift?.label ?? key,
+    accountId,
+    displayName: brief.acknowledgement.displayName,
+    at: now.toISOString(),
+    via: 'board',
+    confirmed: [],
+  }).catch((err) => console.error('Sign-off history: not written', err?.message ?? err));
   return { undone: true };
 }
 

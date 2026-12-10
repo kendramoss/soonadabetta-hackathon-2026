@@ -11,6 +11,7 @@ import { NOTE_FORMAT } from './lib/noteFormat.js';
 import { CONFIG } from './lib/config.js';
 import { formatLocal } from './lib/shifts.js';
 import { shiftBrief, carryOvers, lineHistory } from './actions/index.js';
+import { checkFixRequired, checkSignedBeforeClose } from './services/workflowChecks.js';
 
 export { resolverHandler };
 
@@ -66,7 +67,7 @@ const keyList = (value) =>
 
 export const actionTakeTurn = safe(async (payload, accountId) => {
   // Same read-and-sign rule as the board: the person confirms each Must know item first.
-  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead) });
+  const ack = await takeTurn(accountId, { confirmedRead: keyList(payload.mustKnowRead), via: 'agent' });
   if (ack.needsRead) {
     return {
       done: false,
@@ -126,3 +127,14 @@ export const actionFormatNote = safe(async (payload) => {
 
 // Rough notes into a clear report (#109). Saves only with confirmed true, after the person has read it.
 export const actionWriteUpReport = safe(async (payload, accountId) => writeUpReport(accountId, payload), { write: true });
+
+// Workflow checks (#123): settings load first so the project key and own labels apply.
+export async function validateFixRequired(args) {
+  await loadSettings();
+  return checkFixRequired(args);
+}
+
+export async function validateSignedBeforeClose(args) {
+  await loadSettings();
+  return checkSignedBeforeClose(args);
+}

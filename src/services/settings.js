@@ -1,6 +1,6 @@
 // Per-site plant settings (time zone, project, Confluence space, lines), kept in Forge storage.
 import { kvs } from '@forge/kvs';
-import { SHIFT_PATTERNS, applySettings, currentSettings, parseCategoryLabels } from '../lib/config.js';
+import { CATEGORIES, SHIFT_PATTERNS, applySettings, currentSettings, parseCategoryLabels } from '../lib/config.js';
 import { isValidTimeZone } from '../lib/shifts.js';
 
 const KEY = 'settings';
@@ -58,6 +58,24 @@ export async function saveSettings(input = {}) {
     const n = Number(input.aiDailyLimit);
     if (!Number.isInteger(n) || n < 0 || n > 500) throw new Error('AI uses per day must be a whole number from 0 to 500.');
     next.aiDailyLimit = n;
+  }
+  if (input.mustKnowTop !== undefined) {
+    const n = Number(input.mustKnowTop);
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error('Must know: the top items must be a whole number from 1 to 10.');
+    next.mustKnowTop = n;
+  }
+  if (input.mustKnowAlways !== undefined) {
+    const list = (Array.isArray(input.mustKnowAlways) ? input.mustKnowAlways : String(input.mustKnowAlways).split(','))
+      .map((c) => String(c).trim())
+      .filter(Boolean);
+    const bad = list.find((c) => !CATEGORIES.includes(c));
+    if (bad) throw new Error(`"${bad}" is not a category. Use ${CATEGORIES.join(', ')}.`);
+    next.mustKnowAlways = [...new Set(['safety', ...list])];
+  }
+  if (input.mustKnowAfterShifts !== undefined) {
+    const n = Number(input.mustKnowAfterShifts);
+    if (!Number.isInteger(n) || n < 0 || n > 30) throw new Error('Must know: the number of shifts must be from 0 (off) to 30.');
+    next.mustKnowAfterShifts = n;
   }
   await kvs.set(KEY, next);
   applySettings(next);

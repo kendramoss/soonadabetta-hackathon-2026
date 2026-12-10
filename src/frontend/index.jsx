@@ -302,7 +302,7 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
           <LoadingButton
             onClick={() => onTranslate(language)}
             isLoading={busy === 'translateNotes'}
-            isDisabled={!!busy || (!language && !translation)}
+            isDisabled={!!busy || (!language && !translation && !myLanguage)}
           >
             {language ? 'Translate' : 'Show English only'}
           </LoadingButton>
@@ -600,6 +600,18 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
   const [firstStart, setFirstStart] = useState(settings.firstShiftStart ?? 7);
   const [ownLabels, setOwnLabels] = useState(settings.categoryLabels ?? '');
   const [aiLimit, setAiLimit] = useState(String(settings.aiDailyLimit ?? 20));
+  const [mkTop, setMkTop] = useState(settings.mustKnowTop ?? 3);
+  const [mkAlways, setMkAlways] = useState(new Set(settings.mustKnowAlways ?? ['safety', 'line-down']));
+  const [mkAfter, setMkAfter] = useState(settings.mustKnowAfterShifts ?? 0);
+  const topOptions = Array.from({ length: 10 }, (_, i) => ({ label: String(i + 1), value: i + 1 }));
+  const afterOptions = [0, 2, 3, 4, 6, 9, 12].map((n) => ({ label: n ? `${n} shifts` : 'Off', value: n }));
+  const toggleAlways = (cat, on) =>
+    setMkAlways((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(cat);
+      else next.delete(cat);
+      return next;
+    });
   const patternOptions = [
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
@@ -649,6 +661,48 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
           the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
         </Text>
+        <Heading size="small">Must know</Heading>
+        <Text size="small" color="color.text.subtle">
+          What the next supervisor must read and sign. Fixed rules: the same answer every time, never decided by AI.
+        </Text>
+        <Label labelFor="vicis-mk-top">Top items by rank</Label>
+        <Box xcss={{ maxWidth: '160px' }}>
+          <Select
+            inputId="vicis-mk-top"
+            options={topOptions}
+            defaultValue={topOptions.find((o) => o.value === mkTop)}
+            onChange={(o) => setMkTop(o?.value ?? 3)}
+          />
+        </Box>
+        <Text size="small">Plus every open item that is:</Text>
+        <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
+        <Checkbox
+          id="vicis-mk-line-down"
+          label="Line down"
+          isChecked={mkAlways.has('line-down')}
+          onChange={(e) => toggleAlways('line-down', e.target.checked)}
+        />
+        <Checkbox
+          id="vicis-mk-quality"
+          label="Quality hold"
+          isChecked={mkAlways.has('quality-hold')}
+          onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
+        />
+        <Checkbox
+          id="vicis-mk-breakdown"
+          label="Breakdown"
+          isChecked={mkAlways.has('breakdown')}
+          onChange={(e) => toggleAlways('breakdown', e.target.checked)}
+        />
+        <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
+        <Box xcss={{ maxWidth: '160px' }}>
+          <Select
+            inputId="vicis-mk-after"
+            options={afterOptions}
+            defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
+            onChange={(o) => setMkAfter(o?.value ?? 0)}
+          />
+        </Box>
         <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
         <Box xcss={{ maxWidth: '120px' }}>
           <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
@@ -668,6 +722,9 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
                 firstShiftStart: firstStart,
                 categoryLabels: ownLabels,
                 aiDailyLimit: Number(aiLimit),
+                mustKnowTop: mkTop,
+                mustKnowAlways: [...mkAlways],
+                mustKnowAfterShifts: mkAfter,
               })
             }
             isLoading={busy === 'saveSettings'}
@@ -689,6 +746,75 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           </Text>
         ) : null}
       </Stack>
+    </Section>
+  );
+}
+
+/** Sign-off history (#124): who signed each handover, when, and what they confirmed. Admins only. */
+function SignoffHistory({ timeZone }) {
+  const [state, setState] = useState(null); // null, 'loading', { signoffs, csv }, { error }
+  const [showCsv, setShowCsv] = useState(false);
+  const load = () => {
+    setState('loading');
+    invoke('signoffs')
+      .then((r) => setState(r))
+      .catch((err) => setState({ error: userMessage(err?.message ?? String(err)) }));
+  };
+  const list = state?.signoffs ?? [];
+  return (
+    <Section title="Sign-off history">
+      <Text size="small" color="color.text.subtle">
+        Who signed each handover in the last 30 days. Each sign-off is written once and never changed.
+      </Text>
+      {!state || state === 'loading' ? (
+        <Inline>
+          <LoadingButton onClick={load} isLoading={state === 'loading'}>
+            Show sign-off history
+          </LoadingButton>
+        </Inline>
+      ) : state.error ? (
+        <Text color="color.text.danger">{state.error}</Text>
+      ) : (
+        <Stack space="space.100">
+          {list.length ? (
+            list.slice(0, 30).map((e) => (
+              <Stack key={`${e.at}-${e.accountId}`} space="space.025">
+                <Text>
+                  <Strong>{e.shift}</Strong>
+                  {` · ${e.event === 'signed' ? 'signed by' : 'given back by'} ${e.displayName} · ${formatTime(e.at, timeZone)}`}
+                </Text>
+                <Text size="small" color="color.text.subtle">
+                  {[
+                    e.via === 'agent' ? 'From Ask Vicis (Rovo or MCP)' : 'From the Shift Board',
+                    e.confirmed?.length ? `Confirmed ${e.confirmed.map((i) => i.key).join(', ')}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </Stack>
+            ))
+          ) : (
+            <Text color="color.text.subtle">Nobody has signed a handover in the last 30 days.</Text>
+          )}
+          {list.length > 30 ? <Text size="small" color="color.text.subtle">{`Showing the latest 30 of ${list.length}. The spreadsheet has them all.`}</Text> : null}
+          {list.length ? (
+            <Inline space="space.100">
+              <Button onClick={() => setShowCsv((v) => !v)}>{showCsv ? 'Hide spreadsheet text' : 'Copy as spreadsheet (CSV)'}</Button>
+              <Button appearance="subtle" onClick={load}>
+                Refresh
+              </Button>
+            </Inline>
+          ) : null}
+          {showCsv ? (
+            <Stack space="space.050">
+              <Text size="small" color="color.text.subtle">
+                Select all in the box, copy, and paste into Excel or Google Sheets.
+              </Text>
+              <TextArea id="vicis-signoff-csv" isReadOnly minimumRows={6} defaultValue={state.csv} />
+            </Stack>
+          ) : null}
+        </Stack>
+      )}
     </Section>
   );
 }
@@ -718,6 +844,7 @@ function HelpContent() {
           <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
           <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
+          <Text>Must know: the top items by rank, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
           <Text>Settings: check Jira again, and find the saved copies of past handovers.</Text>
         </Stack>
@@ -1580,6 +1707,7 @@ function App({ onAskVicis }) {
               </LoadingButton>
             </Inline>
           </Section>
+          {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
           <Section title="Saved copies of past handovers">
             <Text>
               When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
