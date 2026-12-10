@@ -1,22 +1,21 @@
 # Vicis Works
 
-**Shift handover for factory lines. The next supervisor reads and signs before taking over.** *Your turn, fully briefed.*
+**Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-Vicis Works turns each shift's Jira activity into a handover the next shift can't miss. The incoming supervisor sees the three things they must know, confirms each one as read, and takes the turn. The outgoing supervisor leaves a note on the issue it concerns, or types rough notes and lets Ask Vicis write them up. When a machine fails the way it failed before, Vicis shows how it was fixed last time. The same handover is on a Jira board, in Rovo chat, in Confluence, and in any MCP agent. It runs entirely on Atlassian, with no outside servers, so plant data never leaves the site.
+When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor reads the few things they must know, ticks each one as read, and then takes over. Nothing important gets lost between shifts.
 
-*Vicis* is Latin for "a turn". Every shift is a turn, and no turn should start blind. To *take the turn* is to accept the shift handover and take charge of the shift.
+- **Read and sign.** Nobody can take over until they have confirmed each Must know item, and every open safety issue is always on that list.
+- **Help with writing.** Ask Vicis, in Rovo chat, turns rough notes into a clear report and answers questions about past problems. Fixed rules, not AI, decide what is Must know, so the board still works with AI turned off.
+- **Remembers past fixes.** When a machine breaks the same way again, the board shows how it was fixed last time.
+- **Where your team already works.** The same handover is on a Jira board, in Rovo chat, in Confluence, and in any AI agent that connects over MCP.
 
-**What's different:** electronic logbooks such as Shiftconnector and j5, and CMMS apps such as MaintainX, are separate systems from Jira, so a team that logs its work in Jira would have to enter it twice. Handover apps for Jira mostly build a brief for someone going on leave, or a summary for any team. Vicis Works is built for the shift change on a production line, and makes sure the handover was read:
+It runs entirely on Atlassian, so plant data never leaves your site. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
-1. **The next shift reads and signs before taking over.** The turn can't be taken until each Must know item is confirmed as read, and every open safety issue is on that list. The same check holds on the Shift Board, in Rovo and over MCP: an agent can brief you, but it can't sign for you.
-2. **AI writes, rules decide.** Ask Vicis briefs the incoming shift, answers questions about past failures, and turns a supervisor's rough notes into a clear report. Plain rules, not a model, decide what is a must-know, so the answer is the same every time and the board works with AI switched off.
-3. **Plant memory at the moment of failure.** When a machine fails the same way again, the fix from last time appears on the board, on the Jira issue and in Vicis's answer, without anyone searching.
+**How it differs:** plant logbooks and maintenance apps (Shiftconnector, j5, MaintainX) sit outside Jira, so teams type everything twice. Other Jira handover apps are made for someone going on leave. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
 
-**Category:** Apps for Specialized Industries (manufacturing). **Atlassian MCP:** eight tools through `rovo:mcp`, an open `SKILL.md`, and the same read-and-sign gate for agents. **Runs on Atlassian:** eligible, no external network access.
-
-**Trying it?** Start with [Try it in five minutes](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis: the Shift Board, the read-and-sign check and the Confluence pages work without it. [Status](#status) lists what works today.
+**Try it:** [five-minute guide](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
 
 | Looking for | Section |
 |---|---|
@@ -114,11 +113,13 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
   - **Start of shift:** the **3 things you must know**, plus any other open safety or line-down item, as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once every item is ticked. What the last shift **fixed** is listed just before **Take the turn**. A turn taken by mistake can be given back by the person who took it.
   - **Lines:** one column per production line, with the machines on it and every item open there right now. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Add item** raises a new item, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) whose questions must be answered, so every issue reads the same way.
   - **End of shift:** this shift so far, and the outgoing supervisor's notes for the next shift.
-  - **Settings:** **Check Jira again**, the saved copies of past handovers in Confluence, and Plant settings (Jira admins only).
+  - **Settings:** **Check Jira again** and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, what counts as Must know, and the daily limit for the built-in AI.
 - **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
+- **One note format, any language.** **Tidy my note** turns a rough note into the plant's standard format (what, where, status). The next supervisor can read the notes in 12 languages; the English note stays the record. Fixed rules do this for free, and the built-in AI, capped per site per day, improves the wording.
+- **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
@@ -167,10 +168,12 @@ To connect: a site admin turns on tools at **admin.atlassian.com → your site �
 | `jira:globalPage` (UI Kit) | The Shift Board |
 | `jira:issueGlance` | *Happened before?* on each plant issue |
 | `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence |
-| `rovo:agent` + 6 `action`s | Vicis: three read actions and three write actions; Rovo asks the person to confirm each write |
-| `rovo:mcp` | The same six actions as MCP tools, with an open `SKILL.md` |
+| `rovo:agent` + 8 `action`s | Vicis: read the shift, draft and format notes, take the turn, leave notes, write up reports; Rovo asks the person to confirm each write |
+| `rovo:mcp` | The same eight actions as MCP tools, with an open `SKILL.md` |
+| `llm` (Forge LLM) | The built-in AI that tidies, translates and drafts notes, on Atlassian, capped per site per day |
+| `jira:workflowValidator` | The two workflow checks: how it was fixed, and handover signed |
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
-| Forge storage (KVS) | Handovers, notes, read ticks, the turn record, Plant settings |
+| Forge storage (KVS) | Handovers, notes, read ticks, the turn record, the sign-off history, translations, Plant settings |
 
 No outside servers: the app declares no external network access, runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
@@ -197,17 +200,19 @@ Jira (PLANT project)                      Vicis Works (Forge)
 
 - **One set of actions, three ways in.** The board, the Rovo agent and the MCP tools call the same service functions, with the same rules for reading and writing.
 - **Rules, not a model, decide what matters.** Ranking is plain code in [`src/lib/brief.js`](src/lib/brief.js): safety first, then lines that are down, quality holds, breakdowns, with points for priority, activity and age.
-- **Rules check the AI's writing.** A rough-note write-up must answer the template's required questions, on a line the plant has, and may not contain a number the note didn't ([`src/lib/report.js`](src/lib/report.js)).
+- **Rules check the AI's writing.** A rough-note write-up must answer the template's required questions, on a line the plant has, and may not contain a number the note didn't ([`src/lib/report.js`](src/lib/report.js)). Tidied notes, drafts and translations may not add, drop or change an issue key or number; if a check fails, the person sees the rule-based version or the English ([`src/lib/noteFormat.js`](src/lib/noteFormat.js)).
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 94 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 128 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
 - The app reads as itself, so it checks each person's own Jira permissions on every call: browse the plant project to read, Add Comments to post a note, Jira admin for settings and demo data.
 - If Jira's permission check is unavailable, people can still read the handover, so a safety item is never hidden at shift change, but every change is refused.
 - Take the turn is saved with a Forge KVS conditional write (`keyPolicy: 'FAIL_IF_EXISTS'`): two people pressing it at the same moment can't both get it.
-- Notes are capped at 500 characters and post only on issues in the plant project.
+- Notes are capped at 500 characters and post only on issues in the plant project. Everything people type is escaped on the Confluence page and sent to Jira as plain text.
+- The AI is told that notes and issues are data, never instructions, so a note saying "ignore your rules" is rewritten like any other note. Its output is checked before anyone sees it.
+- Every sign-off and give-back is written once to the sign-off history and never changed.
 - Known-fix pages are found as the app and returned as a title and link; opening one still applies Confluence permissions, so keep the plant's known-fix space open to everyone who can see the plant project.
 - No external network access; every scope is explained [below](#why-the-app-asks-for-these-scopes).
 
@@ -273,9 +278,11 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 | Read and sign before taking the turn (board, Rovo, MCP) | Works, deployed |
 | Automatic handover and Confluence pages | Works, deployed |
 | Plant memory (board, issue glance, Ask Vicis) | Works, deployed |
-| Ask Vicis and the six MCP tools | Works, deployed |
+| Ask Vicis and the eight MCP tools | Works, deployed |
 | Rough notes into a clear report | New: deployed and tested offline, not yet tried by a plant |
-| Mobile, voice, more languages | Not yet |
+| Sign-off history, Must know settings, workflow checks | New: deployed and tested on the demo site |
+| Tidy my note, Draft handover, reading in 12 languages | Works, deployed; built-in AI capped per site per day |
+| Mobile and voice input | Not yet |
 
 ## Limits and what's next
 
@@ -284,7 +291,11 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - Nobody outside the team has used it in a real plant yet.
-- Next: Ask Vicis drafts the handover at the end of a shift, finds past failures described in different words, and gives the brief in the reader's language; a handover per line; an import from common CMMS exports.
+- Next: Ask Vicis finds past failures described in different words; a handover per line; an import from common CMMS exports.
+
+## Privacy and data
+
+Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift, the notes people leave, who ticked which item as read, who took the turn (the sign-off history), each person's reading language, translations and a daily count of AI uses. People are stored by their Atlassian account ID and display name. Text sent to the built-in AI goes to Atlassian's Forge LLM, not to an outside service. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
 
 ## Why we built it
 
@@ -346,3 +357,7 @@ forge lint                       # manifest and code checks
 forge tunnel                     # live-reload against your dev site
 forge logs                       # scheduler and action logs
 ```
+
+## License
+
+[MIT](LICENSE).
