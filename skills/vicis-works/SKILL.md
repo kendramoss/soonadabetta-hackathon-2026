@@ -11,7 +11,7 @@ Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` 
 
 | Tool | Use it for | Inputs |
 |---|---|---|
-| `get-shift-brief` | "What happened?", "Brief me", "Any safety issues?", vague questions | `shift`: `latest` (default, the shift that just ended), `current` (in progress), or a key like `2026-12-07-C` |
+| `get-shift-brief` | "What happened?", "Brief me", "Any safety issues?", vague questions | `shift`: `latest` (default, the shift that just ended), `current` (in progress), or a key like `2026-12-07-C`. `language` (optional, e.g. `Spanish`): also returns `translation`; answer from `translation.sections` in that language, start with its `label` ("Translated by Ask Vicis"), and link `translation.original.url`. The English brief stays the record that is signed. If `translation.done` is false, give the brief in English and say so |
 | `get-carry-overs` | "What's still open?", "What's overdue?", "What's been open longest?" | `line` (optional): `Line 3`, `L3` or `3` |
 | `get-line-history` | "Has this happened before?", "Who fixed it?" | `line` and/or `machine` (`moulder-07`, `Moulder 7`, or a family such as `conveyor`), `days` (default 120) |
 | `leave-handover-note` (writes) | "Tell the next shift…", "Leave a note on PLANT-12…" | `note` (the user's words, under 500 characters), `issueKey` (optional) |
