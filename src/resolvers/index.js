@@ -194,14 +194,18 @@ define('markRead', async ({ payload, context }) => {
  */
 define('acknowledge', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
+  // The board always names the handover it shows. Without one there is nothing to check the
+  // reads against, so nothing is recorded: the read-and-sign check is never skipped (#114).
   const shiftKey = payload?.shiftKey;
-  const brief = shiftKey ? await getBrief(shiftKey) : null;
-  if (brief && !brief.acknowledgement) {
+  if (!shiftKey) throw new Error('Open the handover on the Shift Board, tick each Must know item, then take the turn.');
+  const brief = await getBrief(shiftKey);
+  if (!brief) throw new Error('Unknown shift');
+  if (!brief.acknowledgement) {
     const reads = new Set(await getReads(shiftKey, context.accountId));
     const unread = (brief.mustKnow ?? []).map((i) => i.key).filter((k) => !reads.has(k));
     if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
   }
-  return takeTurn(context.accountId, { shiftKey, brief: brief ?? undefined });
+  return takeTurn(context.accountId, { shiftKey, brief });
 });
 
 /** "Happened before" on the Jira issue itself (issue glance). */
