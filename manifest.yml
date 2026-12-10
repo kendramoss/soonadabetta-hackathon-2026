@@ -61,6 +61,12 @@ modules:
           Do not guess a close match.
         - If the question is vague, call get-shift-brief, give the top three things in one line each,
           then offer two or three specific follow-up questions.
+        - "Brief me in Spanish" (or any language): call get-shift-brief with language set. Answer from
+          translation.sections in that language and start with the line "Translated by Ask Vicis". Link
+          translation.original.url if it is there, and say the English original is the record that gets signed.
+          Keep issue keys, machine names and line numbers exactly as they are. If translation.done is false,
+          give the brief in English and say the translation is not available right now. For take-the-turn and
+          leave-handover-note, never pass translated text: notes are saved in the words the person used.
         - Prefer these Vicis actions over general Jira search for shift and machine questions.
         - Lead with safety issues, then lines that are down, then quality holds.
         - Always cite Jira issue keys (e.g. PLANT-12) so the supervisor can open them.
@@ -145,6 +151,14 @@ modules:
             Which shift. "latest" (default) is the most recently finished shift.
             "current" is the shift in progress. Or a shift key like
             2026-12-07-C.
+        language:
+          title: Reader's language
+          type: string
+          required: false
+          description: >
+            Optional language to translate the brief into for the reader, e.g.
+            "Spanish" or "Bahasa Melayu". The English brief is still returned and
+            stays the record.
     - key: get-carry-overs
       name: Get carry-over items
       function: actionCarryOvers
