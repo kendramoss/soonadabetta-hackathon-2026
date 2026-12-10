@@ -18,7 +18,8 @@ async function pickModel() {
   if (modelId) return modelId;
   const llm = await loadLlm();
   const { models = [] } = await llm.list();
-  const active = models.filter((m) => m.status === 'active').map((m) => m.model).sort().reverse();
+  const active = models.filter((m) => String(m.status ?? 'active').toLowerCase() === 'active').map((m) => m.model).sort().reverse();
+  if (!active.length) console.warn('Draft handover: no active LLM model', JSON.stringify(models).slice(0, 300));
   modelId = active.find((m) => /sonnet/i.test(m)) ?? active.find((m) => /claude/i.test(m)) ?? active[0];
   return modelId;
 }
@@ -37,9 +38,14 @@ async function aiDraft(facts) {
       { role: 'user', content: [{ type: 'text', text: JSON.stringify(facts) }] },
     ],
     temperature: 0.2,
-    max_completion_tokens: 600,
+    // Newer models use part of the budget before they write: 600 stopped one after 90 characters.
+    max_completion_tokens: 4000,
   });
-  return checkAiDraft(textOf(response?.choices?.[0]?.message?.content), facts, CONFIG.projectKey);
+  const text = textOf(response?.choices?.[0]?.message?.content);
+  const checked = checkAiDraft(text, facts, CONFIG.projectKey);
+  // A refused draft is logged (without the text) so a pattern of refusals can be fixed.
+  if (!checked) console.warn(`Draft handover: AI draft refused (model ${model}, ${text.length} chars, finish ${response?.choices?.[0]?.finish_reason})`);
+  return checked;
 }
 
 /**
