@@ -289,10 +289,12 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
       ))}
       {options.length ? (
         <Inline space="space.100" alignBlock="center" shouldWrap>
+          {/* A label, not only a placeholder, so a screen reader names the box after a pick (#151). */}
+          <Label labelFor="vicis-language">Read in another language</Label>
           <Box xcss={{ minWidth: '240px' }}>
             <Select
               inputId="vicis-language"
-              placeholder="Read in another language"
+              placeholder="Pick a language"
               isClearable
               options={options}
               defaultValue={options.find((o) => o.value === myLanguage)}
@@ -807,9 +809,7 @@ function SignoffHistory({ timeZone }) {
           ) : null}
           {showCsv ? (
             <Stack space="space.050">
-              <Text size="small" color="color.text.subtle">
-                Select all in the box, copy, and paste into Excel or Google Sheets.
-              </Text>
+              <Label labelFor="vicis-signoff-csv">Select all in the box, copy, and paste into Excel or Google Sheets.</Label>
               <TextArea id="vicis-signoff-csv" isReadOnly minimumRows={6} defaultValue={state.csv} />
             </Stack>
           ) : null}

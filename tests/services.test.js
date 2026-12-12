@@ -35,6 +35,15 @@ mock.module('@forge/kvs', {
   },
 });
 
+// ── Forge LLM: answers at once, counting calls ──
+let llmCalls = 0;
+mock.module('@forge/llm', {
+  namedExports: {
+    list: async () => ({ models: [{ model: 'claude-sonnet-test', status: 'active' }] }),
+    chat: async () => ((llmCalls += 1), { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+  },
+});
+
 // ── Fake Jira: each test sets `jira` to answer requests ──
 let jira = () => ({ status: 404, body: {} });
 const calls = [];
@@ -143,12 +152,14 @@ test('notes saved at the same moment are both kept (#91)', async () => {
   assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text).sort(), ['first', 'second']);
 });
 
-test('notes: older list still read, newest 20 kept, setNotes replaces both', async () => {
+test('notes: older list still read, none hidden, setNotes replaces both', async () => {
   const shiftKey = getShiftAt(NOW).key;
   store.set(`notes:PLANT:${shiftKey}`, [{ text: 'old list', at: '2026-01-01T00:00:00.000Z' }]);
   for (let i = 0; i < 25; i++) await addNote(shiftKey, { text: `n${i}`, at: new Date(NOW.getTime() + i * 1000).toISOString() });
   const notes = await getNotes(shiftKey);
-  assert.equal(notes.length, 20);
+  // leaveNote refuses past 20 (#146); getNotes itself never hides one.
+  assert.equal(notes.length, 26);
+  assert.equal(notes[0].text, 'old list');
   assert.equal(notes.at(-1).text, 'n24');
   const at = NOW.toISOString();
   await setNotes(shiftKey, [{ text: 'a', at }, { text: 'b', at }]);
@@ -515,6 +526,32 @@ test('built-in AI: a daily limit per site; past it the rules do the work (#130)'
   assert.match(tidy.capped, /turned off in Plant settings/);
   assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
   await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);
+});
+
+test('built-in AI: many calls at once still stop at the daily limit (#146)', async () => {
+  await saveSettings({ aiDailyLimit: 3 });
+  llmCalls = 0;
+  const results = await Promise.all(Array.from({ length: 10 }, () => aiChat({ system: 's', user: 'u', now: NOW })));
+  assert.equal(results.filter((r) => !r.capped).length, 3);
+  assert.equal(llmCalls, 3, 'the model was called only within the limit');
+  assert.equal((await aiUsage(NOW)).left, 0);
+});
+
+test('leaveNote: the 21st note in a shift is refused, not hidden (#146)', async () => {
+  for (let i = 0; i < 20; i += 1) {
+    await leaveNote('acc-1', { text: `Note number ${i}.`, now: new Date(NOW.getTime() + i * 1000) });
+  }
+  await assert.rejects(
+    leaveNote('acc-1', { text: 'One more.', issueKey: 'PLANT-4', now: new Date(NOW.getTime() + 30000) }),
+    /already has 20 notes/,
+  );
+  assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'nothing posted on the issue');
+  const notes = await getNotes(getShiftAt(NOW).key);
+  assert.equal(notes.length, 20);
+  assert.equal(notes[0].text, 'Note number 0.', 'the oldest note still shows');
+  // A posted draft is still allowed: it replaces the writer's own notes.
+  const done = await leaveNote('acc-1', { text: 'Morning shift handover.\n- Note: Note number 0.', drafted: true, now: new Date(NOW.getTime() + 40000) });
+  assert.equal(done.saved, true);
 });
 
 test('a posted draft replaces only the own notes it still contains (#131)', async () => {
