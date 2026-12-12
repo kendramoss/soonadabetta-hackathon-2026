@@ -96,7 +96,22 @@ export function normaliseIssue(raw, siteUrl = '') {
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    photos: photosOf(f.attachment),
   };
+}
+
+/** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
+export const MAX_PHOTOS = 4;
+/**
+ * Image attachments, newest first: only ids and names are kept. The board loads each picture
+ * through the person's own Jira session, so Jira's permissions apply to it (#169).
+ */
+export function photosOf(attachments) {
+  return (attachments ?? [])
+    .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
+    .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
+    .slice(0, MAX_PHOTOS)
+    .map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);

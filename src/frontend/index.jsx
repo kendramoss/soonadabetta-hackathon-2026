@@ -3,7 +3,9 @@ import ForgeReconciler, {
   Box,
   Button,
   Checkbox,
+  FilePicker,
   Heading,
+  Image,
   Label,
   Inline,
   LinkButton,
@@ -16,6 +18,7 @@ import ForgeReconciler, {
   ModalTitle,
   ModalTransition,
   Popup,
+  Pressable,
   ProgressTracker,
   RadioGroup,
   SectionMessage,
@@ -34,7 +37,7 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, rovo, router } from '@forge/bridge';
+import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 
 const CATEGORY_LABEL = {
@@ -48,14 +51,13 @@ const CATEGORY_LABEL = {
 // The only categories that get a coloured tag on the board.
 const URGENT = new Set(['safety', 'line-down']);
 
-// The board reads in one column: wider than this and the eye has to travel across the screen.
-// Centred in Jira's content area, which narrows when the sidebar or Rovo panel opens, so the
-// column moves with them.
-// The basic layout has no page margin of its own, so the column brings its own top and bottom space.
+// Two panels side by side (#169), centred in Jira's content area, which narrows when the sidebar
+// or Rovo panel opens. The basic layout has no page margin of its own, so the page brings its own
+// top and bottom space.
 // Space between a tab's name and what it shows.
 const tabBody = xcss({ paddingBlockStart: 'space.200', width: '100%' });
 
-const page = xcss({ width: '100%', maxWidth: '760px', paddingBlock: 'space.400' });
+const page = xcss({ width: '100%', maxWidth: '1240px', paddingBlock: 'space.400', paddingInline: 'space.200' });
 
 // A running line needs no colour; only stopped and watch lines should catch the eye.
 const LINE_APPEARANCE = { red: 'removed', amber: 'moved', green: 'default' };
@@ -78,6 +80,234 @@ const card = xcss({
   borderColor: 'color.border',
   backgroundColor: 'elevation.surface.raised',
 });
+
+// ── Two panels (#169): what you read on the left, what you do on the right ──
+const readPane = xcss({ flexGrow: 1, minWidth: '0' });
+const actPane = xcss({
+  width: '360px',
+  minWidth: '320px',
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.accent.blue.subtlest',
+  borderLeftWidth: 'border.width.outline',
+  borderLeftStyle: 'solid',
+  borderLeftColor: 'color.border.brand',
+});
+
+const PanelLabel = ({ children }) => (
+  <Text size="small" color="color.text.subtle">
+    <Strong>{children}</Strong>
+  </Text>
+);
+
+/** One tab's body: reading on the left, the person's own part on the right. */
+function TwoPanel({ readLabel, actLabel, read, act }) {
+  return (
+    <Inline space="space.300" alignBlock="start">
+      <Box xcss={readPane}>
+        <Stack space="space.200">
+          <PanelLabel>{readLabel}</PanelLabel>
+          {read}
+        </Stack>
+      </Box>
+      <Box xcss={actPane}>
+        <Stack space="space.200">
+          <PanelLabel>{actLabel}</PanelLabel>
+          {act}
+        </Stack>
+      </Box>
+    </Inline>
+  );
+}
+
+// ── Photos (#169) ──
+// Pictures go between the browser and Jira through the person's own session (requestJira from
+// @forge/bridge): Jira's permissions apply to each photo, and nothing passes through the app's
+// functions or storage.
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const photoCache = new Map();
+const blobToDataUrl = (blob) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+/** A photo as a data URL: the thumbnail, or the full picture. Loaded once per board. */
+function loadPhoto(id, full = false) {
+  const k = `${id}:${full ? 'full' : 'thumb'}`;
+  if (!photoCache.has(k)) {
+    const path = full
+      ? `/rest/api/3/attachment/content/${encodeURIComponent(id)}?redirect=false`
+      : `/rest/api/3/attachment/thumbnail/${encodeURIComponent(id)}?redirect=false&fallbackToDefault=false&width=240&height=160`;
+    const p = requestJira(path)
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Jira answered ${res.status}`);
+        return blobToDataUrl(await res.blob());
+      })
+      .catch((err) => {
+        photoCache.delete(k);
+        throw err;
+      });
+    photoCache.set(k, p);
+  }
+  return photoCache.get(k);
+}
+
+function usePhoto(id, full = false) {
+  const [state, setState] = useState({ src: null, failed: false });
+  useEffect(() => {
+    let live = true;
+    setState({ src: null, failed: false });
+    loadPhoto(id, full)
+      .then((src) => live && setState({ src, failed: false }))
+      .catch((err) => {
+        console.warn('Vicis Works: photo not loaded', id, err?.message ?? err);
+        if (live) setState({ src: null, failed: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, full]);
+  return state;
+}
+
+const thumbBox = xcss({
+  width: '120px',
+  minHeight: '80px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+function PhotoThumb({ photo, onOpen }) {
+  const { src, failed } = usePhoto(photo.id);
+  return (
+    <Stack space="space.025">
+      <Pressable xcss={thumbBox} onClick={() => onOpen(photo)}>
+        {src ? (
+          <Image src={src} alt={`Photo: ${photo.name}`} width="120px" />
+        ) : (
+          <Box xcss={{ padding: 'space.100' }}>
+            <Text size="small" color="color.text.subtlest">
+              {failed ? 'No preview' : 'Loading…'}
+            </Text>
+          </Box>
+        )}
+      </Pressable>
+      <Text size="small" color="color.text.subtlest">
+        {photo.by ?? photo.name}
+      </Text>
+    </Stack>
+  );
+}
+
+function PhotoModal({ photo, issue, onClose }) {
+  const { src, failed } = usePhoto(photo.id, true);
+  return (
+    <ModalTransition>
+      <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
+        <ModalHeader>
+          <ModalTitle>{issue ? `${issue.key} · ${photo.name}` : photo.name}</ModalTitle>
+        </ModalHeader>
+        <ModalBody>
+          <Stack space="space.100">
+            {src ? (
+              <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+            ) : (
+              <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+            )}
+            <Text size="small" color="color.text.subtle">
+              {[photo.by, photo.at && formatTime(photo.at)].filter(Boolean).join(' · ')}
+            </Text>
+          </Stack>
+        </ModalBody>
+        <ModalFooter>
+          {issue ? <IssueLink issueKey={issue.key} url={issue.url} /> : null}
+          <Button appearance="primary" onClick={onClose}>
+            Close
+          </Button>
+        </ModalFooter>
+      </Modal>
+    </ModalTransition>
+  );
+}
+
+/** An issue's photos as thumbnails; one opens larger. */
+function Photos({ issue }) {
+  const [open, setOpen] = useState(null);
+  const photos = issue?.photos ?? [];
+  if (!photos.length) return null;
+  return (
+    <Stack space="space.050">
+      <Inline space="space.100" shouldWrap>
+        {photos.map((p) => (
+          <PhotoThumb key={p.id} photo={p} onOpen={setOpen} />
+        ))}
+      </Inline>
+      {open ? <PhotoModal photo={open} issue={issue} onClose={() => setOpen(null)} /> : null}
+    </Stack>
+  );
+}
+
+/** A picked file (FilePicker gives base64) as a Blob for upload. */
+function fileToBlob(file) {
+  const raw = String(file.data ?? '');
+  const b64 = raw.startsWith('data:') ? raw.slice(raw.indexOf(',') + 1) : raw;
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: file.type || 'image/jpeg' });
+}
+
+/** Add photos to a Jira issue as the person. Returns how many were saved and which failed. */
+async function uploadPhotos(issueKey, files) {
+  let saved = 0;
+  const failed = [];
+  for (const f of files) {
+    try {
+      const form = new FormData();
+      form.append('file', fileToBlob(f), f.name || 'photo.jpg');
+      const res = await requestJira(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/attachments`, {
+        method: 'POST',
+        headers: { 'X-Atlassian-Token': 'no-check' },
+        body: form,
+      });
+      if (!res.ok) throw new Error(`Jira answered ${res.status}`);
+      saved += 1;
+    } catch (err) {
+      console.warn('Vicis Works: photo not added', f.name, err?.message ?? err);
+      failed.push(f.name || 'photo');
+    }
+  }
+  return { saved, failed };
+}
+
+/** Pick photos: pictures only, up to 10 MB each. */
+function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
+  const [skipped, setSkipped] = useState(0);
+  return (
+    <Stack space="space.050">
+      <FilePicker
+        label="Photos (optional)"
+        description={description}
+        onChange={(files) => {
+          const all = files ?? [];
+          const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
+          setSkipped(all.length - ok.length);
+          onChange(ok);
+        }}
+      />
+      {skipped ? (
+        <Text size="small" color="color.text.warning">
+          {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
 
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
@@ -190,6 +420,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
         {meta.filter(Boolean).join(' · ')}
       </Text>
       {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
+      <Photos issue={issue} />
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -264,10 +495,8 @@ function NoteText({ note }) {
 const noteBy = (n) => (n.drafted ? `Drafted by Ask Vicis, checked by ${n.by}` : n.by);
 
 /** What the outgoing supervisor wrote for this shift's handover (board or Vicis). */
-function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translation, onTranslate, busy }) {
-  const [language, setLanguage] = useState(myLanguage ?? null);
+function HandoverNotes({ notes, timeZone, translation }) {
   if (!notes?.length) return null;
-  const options = languages.map((l) => ({ label: l, value: l }));
   const shown = translation?.byAt ?? {};
   return (
     <Section title="From the outgoing supervisor" count={notes.length} countNoun={['note', 'notes']}>
@@ -287,29 +516,37 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
           </Text>
         </Stack>
       ))}
-      {options.length ? (
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          {/* A label, not only a placeholder, so a screen reader names the box after a pick (#151). */}
-          <Label labelFor="vicis-language">Read in another language</Label>
-          <Box xcss={{ minWidth: '240px' }}>
-            <Select
-              inputId="vicis-language"
-              placeholder="Pick a language"
-              isClearable
-              options={options}
-              defaultValue={options.find((o) => o.value === myLanguage)}
-              onChange={(o) => setLanguage(o?.value ?? null)}
-            />
-          </Box>
-          <LoadingButton
-            onClick={() => onTranslate(language)}
-            isLoading={busy === 'translateNotes'}
-            isDisabled={!!busy || (!language && !translation && !myLanguage)}
-          >
-            {language ? 'Translate' : 'Show English only'}
-          </LoadingButton>
-        </Inline>
-      ) : null}
+    </Section>
+  );
+}
+
+/** Read the outgoing supervisor's notes in another language (right panel). */
+function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTranslate, busy }) {
+  const [language, setLanguage] = useState(myLanguage ?? null);
+  const options = languages.map((l) => ({ label: l, value: l }));
+  if (!notes?.length || !options.length) return null;
+  const shown = translation?.byAt ?? {};
+  return (
+    <Section title="Read the notes in another language">
+      {/* A label, not only a placeholder, so a screen reader names the box after a pick (#151). */}
+      <Label labelFor="vicis-language">Language</Label>
+      <Select
+        inputId="vicis-language"
+        placeholder="Pick a language"
+        isClearable
+        options={options}
+        defaultValue={options.find((o) => o.value === myLanguage)}
+        onChange={(o) => setLanguage(o?.value ?? null)}
+      />
+      <Inline>
+        <LoadingButton
+          onClick={() => onTranslate(language)}
+          isLoading={busy === 'translateNotes'}
+          isDisabled={!!busy || (!language && !translation && !myLanguage)}
+        >
+          {language ? 'Translate' : 'Show English only'}
+        </LoadingButton>
+      </Inline>
       {busy === 'translateNotes' ? <AiWait busy={busy} what="translating" /> : null}
       {translation?.capped ? (
         <Text size="small" color="color.text.subtle">
@@ -319,7 +556,11 @@ function HandoverNotes({ notes, timeZone, languages = [], myLanguage, translatio
         <Text size="small" color="color.text.subtle">
           Some notes stay in English: their translation changed an issue key or a number.
         </Text>
-      ) : null}
+      ) : (
+        <Text size="small" color="color.text.subtle">
+          The English in Jira stays the record.
+        </Text>
+      )}
     </Section>
   );
 }
@@ -436,12 +677,15 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
   const [issueKey, setIssueKey] = useState('');
   const [formKey, setFormKey] = useState(0);
   const [tidy, setTidy] = useState(null);
+  const [photos, setPhotos] = useState([]);
   const save = async () => {
-    const ok = await onSave({ text, issueKey: issueKey.trim() || undefined });
+    const key = issueKey.trim() || undefined;
+    const ok = await onSave({ text, issueKey: key, photos: key ? photos : [] });
     if (ok) {
       setText('');
       setIssueKey('');
       setTidy(null);
+      setPhotos([]);
       setFormKey((k) => k + 1);
     }
   };
@@ -471,24 +715,29 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
           onChange={(e) => setText(e.target.value)}
         />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
+        <Select
+          key={`issue-${formKey}`}
+          inputId="vicis-note-issue"
+          isClearable
+          placeholder="Pick an open item"
+          options={issues.map((i) => ({ label: `${i.key} ${i.summary}`.slice(0, 80), value: i.key }))}
+          onChange={(o) => setIssueKey(o?.value ?? '')}
+        />
+        {issueKey ? (
+          <PhotoPicker key={`photos-${formKey}`} onChange={setPhotos} description={`Pictures up to 10 MB each. Added to ${issueKey}.`} />
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            Pick an open item to add photos to it.
+          </Text>
+        )}
         <Inline space="space.100" alignBlock="center" shouldWrap>
-          <Box xcss={{ minWidth: '320px' }}>
-            <Select
-              key={`issue-${formKey}`}
-              inputId="vicis-note-issue"
-              isClearable
-              placeholder="Pick an open item"
-              options={issues.map((i) => ({ label: `${i.key} ${i.summary}`.slice(0, 80), value: i.key }))}
-              onChange={(o) => setIssueKey(o?.value ?? '')}
-            />
-          </Box>
           <LoadingButton onClick={tidyUp} isLoading={busy === 'tidyNote'} isDisabled={!!busy || !text.trim()}>
             Tidy my note
           </LoadingButton>
           <LoadingButton
             appearance="primary"
             onClick={save}
-            isLoading={busy === 'leaveNote'}
+            isLoading={busy === 'leaveNote' || busy === 'uploadPhotos'}
             isDisabled={!!busy || !text.trim()}
           >
             Leave note
@@ -528,6 +777,7 @@ function SoFarRow({ issue }) {
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
+      <Photos issue={issue} />
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -911,7 +1161,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 
       <Stack space="space.100">
         <Text>
           {unread
-            ? `Tick ${unread === 1 ? 'the last Must know item' : `the ${unread} Must know items`} above as read, then take the turn.`
+            ? `Tick ${unread === 1 ? 'the last Must know item' : `the ${unread} Must know items`} as read, then take the turn.`
             : "You've read the handover. Take the turn so everyone knows you're briefed and in charge."}
         </Text>
         <Inline>
@@ -982,21 +1232,35 @@ const todoDone = xcss({
   backgroundColor: 'color.background.success.subtlest',
 });
 
-/** A Must know item as a to-do: read it, tick it. */
-function MustKnowItem({ issue, rank, checked, onToggle }) {
+/** A Must know item to read (left panel); it turns green once ticked on the right. */
+function MustKnowItem({ issue, rank, checked }) {
   return (
     <Box xcss={checked ? todoDone : todo}>
-      <Stack space="space.150">
-        <IssueRow issue={issue} rank={rank} />
-        {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
-        <Checkbox
-          id={`read-${issue.key}`}
-          label={`I've read ${issue.key}`}
-          isChecked={checked}
-          onChange={(e) => onToggle(issue.key, e.target.checked)}
-        />
-      </Stack>
+      <IssueRow issue={issue} rank={rank} />
     </Box>
+  );
+}
+
+/** Read and sign (right panel): one tick per Must know item. */
+function ReadChecklist({ items, reads, onToggle }) {
+  if (!items.length) return null;
+  return (
+    <Section title="Read and sign">
+      {items.map((i) => (
+        <Stack key={i.key} space="space.025">
+          {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
+          <Checkbox
+            id={`read-${i.key}`}
+            label={`I've read ${i.key}`}
+            isChecked={reads.has(i.key)}
+            onChange={(e) => onToggle(i.key, e.target.checked)}
+          />
+          <Text size="small" color="color.text.subtle">
+            {i.summary.length > 60 ? `${i.summary.slice(0, 59)}…` : i.summary}
+          </Text>
+        </Stack>
+      ))}
+    </Section>
   );
 }
 
@@ -1055,6 +1319,12 @@ function BoardCard({ issue, live = false }) {
             .filter(Boolean)
             .join(' · ')}
         </Text>
+        {issue.photos?.length ? <Photos issue={{ ...issue, photos: issue.photos.slice(0, 1) }} /> : null}
+        {issue.photos?.length > 1 ? (
+          <Text size="small" color="color.text.subtle">
+            {`${issue.photos.length} photos`}
+          </Text>
+        ) : null}
         {issue.seenBefore ? (
           <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
             <Text size="small" color="color.text.accent.blue">
@@ -1073,13 +1343,14 @@ function BoardCard({ issue, live = false }) {
  * questions the next shift needs answered. Fields are uncontrolled (see WriteHandover); picking another
  * template remounts its questions empty.
  */
-function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
+function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
   const [templateId, setTemplateId] = useState(null);
   const [title, setTitle] = useState('');
   const [line, setLine] = useState(defaultLine ?? '');
   const [machine, setMachine] = useState('');
   const [priority, setPriority] = useState(null);
   const [answers, setAnswers] = useState({});
+  const [photos, setPhotos] = useState([]);
   const template = TEMPLATES.find((t) => t.id === templateId);
   const missing = !template
     ? ['a template']
@@ -1092,17 +1363,12 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
   const setAnswer = (id, value) => setAnswers((a) => ({ ...a, [id]: value }));
   const lineOptions = lines.map((l) => ({ label: l, value: l }));
   const priorityOptions = PRIORITIES.map((p) => ({ label: p, value: p }));
-  const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers });
+  const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers, photos });
   const req = (label, required) => (required ? `${label} (required)` : label);
   return (
-    <ModalTransition>
-      <Modal onClose={onClose} width="large" label="Add an item">
-        <ModalHeader>
-          <ModalTitle>Add an item</ModalTitle>
-        </ModalHeader>
-        <ModalBody>
+    <Section title="Add an item">
           <Stack space="space.200">
-            <Text>Every item uses a template, so the next shift finds the same answers in the same place on every issue.</Text>
+            <Text size="small" color="color.text.subtle">Every item uses a template, so each issue has the same parts in the same place.</Text>
             <Stack space="space.100">
               <Label labelFor="vicis-template">1. What kind of item is it? (required)</Label>
               <RadioGroup
@@ -1166,25 +1432,29 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
                 ))}
               </Stack>
             ) : null}
+            {template ? <PhotoPicker onChange={setPhotos} /> : null}
           </Stack>
-        </ModalBody>
-        <ModalFooter>
           <Inline space="space.100" alignBlock="center" shouldWrap>
             {missing.length ? (
               <Text size="small" color="color.text.subtle">
                 {`Still to fill: ${missing.join(', ')}`}
               </Text>
             ) : null}
-            <Button appearance="subtle" onClick={onClose}>
-              Cancel
-            </Button>
-            <LoadingButton appearance="primary" onClick={save} isLoading={busy === 'createItem'} isDisabled={!!busy || missing.length > 0}>
+            <LoadingButton
+              appearance="primary"
+              onClick={save}
+              isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
+              isDisabled={!!busy || missing.length > 0}
+            >
               Add item
             </LoadingButton>
+            {templateId ? (
+              <Button appearance="subtle" onClick={onClear} isDisabled={!!busy}>
+                Clear
+              </Button>
+            ) : null}
           </Inline>
-        </ModalFooter>
-      </Modal>
-    </ModalTransition>
+    </Section>
   );
 }
 
@@ -1243,7 +1513,7 @@ function App({ onAskVicis }) {
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
-  const [adding, setAdding] = useState(null); // { line } while the Add item form is open
+  const [adding, setAdding] = useState(null); // { line, n }: the line to start Add an item on; n remounts the form
   const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
 
   const setupDemo = async () => {
@@ -1495,9 +1765,24 @@ function App({ onAskVicis }) {
   const giveBack = () =>
     run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
   const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
-  const saveNote = async (note) => {
+  // Photos go straight from the browser to the Jira issue, as the person (#169).
+  const addPhotos = async (issueKey, photos) => {
+    if (!photos?.length) return { saved: 0, failed: [] };
+    setBusy('uploadPhotos');
+    try {
+      const result = await uploadPhotos(issueKey, photos);
+      if (result.failed.length) {
+        setError({ message: `${plural(result.failed.length, 'photo')} couldn't be added to ${issueKey}. Add ${result.failed.length === 1 ? 'it' : 'them'} on the Jira issue instead.` });
+      }
+      return result;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const saveNote = async ({ photos = [], ...note }) => {
     const result = await run('leaveNote', note, 'saving the note');
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
+    if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
     if (result && note.issueKey) loadCurrent();
     return !!result;
@@ -1519,11 +1804,12 @@ function App({ onAskVicis }) {
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
-  const createItem = async (item) => {
+  const createItem = async ({ photos = [], ...item }) => {
     const result = await run('createItem', item, 'adding the item');
     if (!result) return;
-    setAdding(null);
-    setAdded(result);
+    const { saved } = await addPhotos(result.key, photos);
+    setAdding((a) => ({ line: null, n: (a?.n ?? 0) + 1 }));
+    setAdded({ ...result, photos: saved });
     // The Lines view is live, so the new card shows once this shift is read again.
     loadCurrent();
   };
@@ -1574,9 +1860,10 @@ function App({ onAskVicis }) {
     if (!i.line || !i.machine) continue;
     machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
   }
+  // The Add an item form is always on the right of Lines; "+ Add item" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
-    setAdding({ line });
+    setAdding((a) => ({ line, n: (a?.n ?? 0) + 1 }));
   };
 
   const tabs = [
@@ -1584,107 +1871,144 @@ function App({ onAskVicis }) {
       id: 'start',
       label: taken ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
-        <Stack space="space.300">
-          <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
-          <HandoverNotes
-            notes={brief.notes}
-            timeZone={tz}
-            languages={data.languages}
-            myLanguage={data.myLanguage}
-            translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
-            onTranslate={translate}
-            busy={busy}
-          />
-          <Stack space="space.150">
-            <Heading size="medium">Must know</Heading>
-            {mustKnow.length ? (
-              mustKnow.map((i, n) => (
-                <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={toggleRead} />
-              ))
-            ) : (
-              <Text>Nothing open. A quiet shift.</Text>
-            )}
-          </Stack>
-          {closed.length ? (
-            <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
-              <Text size="small" color="color.text.subtle">
-                Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
-              </Text>
-              {closed.map((i) => (
-                <Stack key={i.key} space="space.050">
-                  <Inline space="space.100" alignBlock="center" shouldWrap>
-                    <Lozenge appearance="success">Fixed</Lozenge>
-                    <IssueLink issueKey={i.key} url={i.url} />
-                    <Text>{i.summary}</Text>
-                  </Inline>
-                  {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
-                </Stack>
-              ))}
-            </Section>
-          ) : null}
-          <Acknowledge
-            brief={brief}
-            me={data.me}
-            onAck={acknowledge}
-            onGiveBack={giveBack}
-            busy={busy}
-            timeZone={tz}
-            unread={mustKnow.length - readCount}
-          />
-        </Stack>
+        <TwoPanel
+          readLabel="What happened"
+          actLabel="Your part"
+          read={
+            <Stack space="space.300">
+              <Stack space="space.150">
+                <Heading size="medium">Must know</Heading>
+                {mustKnow.length ? (
+                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} />)
+                ) : (
+                  <Text>Nothing open. A quiet shift.</Text>
+                )}
+              </Stack>
+              <HandoverNotes
+                notes={brief.notes}
+                timeZone={tz}
+                translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
+              />
+              {closed.length ? (
+                <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+                  <Text size="small" color="color.text.subtle">
+                    Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
+                  </Text>
+                  {closed.map((i) => (
+                    <Stack key={i.key} space="space.050">
+                      <Inline space="space.100" alignBlock="center" shouldWrap>
+                        <Lozenge appearance="success">Fixed</Lozenge>
+                        <IssueLink issueKey={i.key} url={i.url} />
+                        <Text>{i.summary}</Text>
+                      </Inline>
+                      {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
+                      <Photos issue={i} />
+                    </Stack>
+                  ))}
+                </Section>
+              ) : null}
+            </Stack>
+          }
+          act={
+            <Stack space="space.200">
+              <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
+              {taken ? null : <ReadChecklist items={mustKnow} reads={myReads} onToggle={toggleRead} />}
+              <Acknowledge
+                brief={brief}
+                me={data.me}
+                onAck={acknowledge}
+                onGiveBack={giveBack}
+                busy={busy}
+                timeZone={tz}
+                unread={mustKnow.length - readCount}
+              />
+              <ReadInLanguage
+                notes={brief.notes}
+                languages={data.languages}
+                myLanguage={data.myLanguage}
+                translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
+                onTranslate={translate}
+                busy={busy}
+              />
+            </Stack>
+          }
+        />
       ),
     },
     {
       id: 'lines',
       label: `Lines (${lineItems.length})`,
       panel: (
-        <Stack space="space.300">
-          <Inline spread="space-between" alignBlock="start" space="space.200">
-            <Stack space="space.050">
-              <Text>One column per production line, most urgent first.</Text>
-              <Text size="small" color="color.text.subtle">
-                {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
-              </Text>
+        <TwoPanel
+          readLabel="Lines now"
+          actLabel="Your part"
+          read={
+            <Stack space="space.200">
+              <Stack space="space.050">
+                <Text>One column per production line, most urgent first.</Text>
+                <Text size="small" color="color.text.subtle">
+                  {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
+                </Text>
+              </Stack>
+              {!live && brief.storedTrim?.dropped ? (
+                <Text size="small" color="color.text.subtle">
+                  {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
+                </Text>
+              ) : null}
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
             </Stack>
-            <Button appearance="primary" onClick={() => openAdd(null)}>
-              Add item
-            </Button>
-          </Inline>
-          {added ? (
-            <SectionMessage appearance="success" title="Item added">
-              <Text>
-                <IssueLink issueKey={added.key} url={added.url} />{' '}
-                {`${added.title} is on ${added.line}. It will be in the next handover.`}
-              </Text>
-            </SectionMessage>
-          ) : null}
-          {!live && brief.storedTrim?.dropped ? (
-            <Text size="small" color="color.text.subtle">
-              {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
-            </Text>
-          ) : null}
-          <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
-        </Stack>
+          }
+          act={
+            <Stack space="space.200">
+              {added ? (
+                <SectionMessage appearance="success" title="Item added">
+                  <Text>
+                    <IssueLink issueKey={added.key} url={added.url} />{' '}
+                    {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
+                  </Text>
+                </SectionMessage>
+              ) : null}
+              <AddItem
+                key={`add-${adding?.n ?? 0}`}
+                lines={plantLines}
+                defaultLine={adding?.line ?? null}
+                onClear={() => openAdd(null)}
+                onCreate={createItem}
+                busy={busy}
+              />
+            </Stack>
+          }
+        />
       ),
     },
     {
       id: 'end',
       label: 'End of shift',
       panel: (
-        <Stack space="space.300">
-          <Text color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
-          <LeftForNext notes={data.myNotes} timeZone={tz} />
-          <WriteHandover
-            onSave={saveNote}
-            onTidy={tidyNote}
-            busy={busy}
-            issues={brief.open ?? []}
-            draft={
-              <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
-            }
-          />
-          <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
-        </Stack>
+        <TwoPanel
+          readLabel="Your shift"
+          actLabel="Your part"
+          read={
+            <Stack space="space.300">
+              <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
+              <LeftForNext notes={data.myNotes} timeZone={tz} />
+            </Stack>
+          }
+          act={
+            <Stack space="space.200">
+              <Text size="small" color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
+              <WriteHandover
+                onSave={saveNote}
+                onTidy={tidyNote}
+                busy={busy}
+                issues={brief.open ?? []}
+                draft={
+                  <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
+                }
+              />
+            </Stack>
+          }
+        />
       ),
     },
     {
@@ -1693,65 +2017,77 @@ function App({ onAskVicis }) {
       id: 'settings',
       label: 'Settings',
       panel: (
-        <Stack space="space.300">
-          <Section title="Keep the board up to date">
-            <Text>
-              {`The board last checked Jira at ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). It checks again by itself every 15 minutes. Now on: ${clock.current.label}.`}
-            </Text>
-            <Text size="small" color="color.text.subtle">
-              Just changed an issue in Jira and want to see it on the board now? Check Jira again.
-            </Text>
-            <Inline>
-              <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-                Check Jira again
-              </LoadingButton>
-            </Inline>
-          </Section>
-          {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-          <Section title="Saved copies of past handovers">
-            <Text>
-              When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
-              at any shift or show what was handed over in an audit. If a Jira admin checks Jira again later, the page is
-              updated and Confluence keeps the earlier version in its page history.
-            </Text>
-            {brief.confluenceUrl ? (
-              <Inline>
-                <LinkButton href={brief.confluenceUrl} target="_blank">
-                  {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
-                </LinkButton>
-              </Inline>
-            ) : (
-              <Text size="small" color="color.text.subtle">
-                No saved copy for this shift yet: it is saved when the shift ends. If none ever appear, ask a Jira admin to
-                install Vicis Works in Confluence too.
-              </Text>
-            )}
-          </Section>
-          {rovoReady === false ? (
-            <Section title="Ask Vicis">
-              <Text>
-                Ask Vicis needs Rovo, Atlassian's AI assistant, which is not turned on for this site. Ask a site admin to turn
-                it on. Everything else on the board works without it.
-              </Text>
-            </Section>
-          ) : null}
-          {isAdmin && data.settings ? (
-            <PlantSettings
-              settings={data.settings}
-              clock={clock}
-              ai={data.ai}
-              seedCount={data.setup?.seedCount ?? 0}
-              onSave={saveSettings}
-              onReset={setupDemo}
-              busy={busy}
-              progress={progress}
-            />
-          ) : (
-            <Text size="small" color="color.text.subtle">
-              The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
-            </Text>
-          )}
-        </Stack>
+        <TwoPanel
+          readLabel="Status and records"
+          actLabel="Your part"
+          read={
+            <Stack space="space.300">
+              <Section title="Board up to date">
+                <Text>
+                  {`The board last checked Jira at ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). It checks again by itself every 15 minutes. Now on: ${clock.current.label}.`}
+                </Text>
+              </Section>
+              {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
+              <Section title="Saved copies of past handovers">
+                <Text>
+                  When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
+                  at any shift or show what was handed over in an audit. If a Jira admin checks Jira again later, the page is
+                  updated and Confluence keeps the earlier version in its page history.
+                </Text>
+                {brief.confluenceUrl ? (
+                  <Inline>
+                    <LinkButton href={brief.confluenceUrl} target="_blank">
+                      {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
+                    </LinkButton>
+                  </Inline>
+                ) : (
+                  <Text size="small" color="color.text.subtle">
+                    No saved copy for this shift yet: it is saved when the shift ends. If none ever appear, ask a Jira admin to
+                    install Vicis Works in Confluence too.
+                  </Text>
+                )}
+              </Section>
+              {rovoReady === false ? (
+                <Section title="Ask Vicis">
+                  <Text>
+                    Ask Vicis needs Rovo, Atlassian's AI assistant, which is not turned on for this site. Ask a site admin to turn
+                    it on. Everything else on the board works without it.
+                  </Text>
+                </Section>
+              ) : null}
+            </Stack>
+          }
+          act={
+            <Stack space="space.200">
+              <Section title="Check Jira again">
+                <Text size="small" color="color.text.subtle">
+                  Just changed an issue in Jira and want to see it on the board now?
+                </Text>
+                <Inline>
+                  <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+                    Check Jira again
+                  </LoadingButton>
+                </Inline>
+              </Section>
+              {isAdmin && data.settings ? (
+                <PlantSettings
+                  settings={data.settings}
+                  clock={clock}
+                  ai={data.ai}
+                  seedCount={data.setup?.seedCount ?? 0}
+                  onSave={saveSettings}
+                  onReset={setupDemo}
+                  busy={busy}
+                  progress={progress}
+                />
+              ) : (
+                <Text size="small" color="color.text.subtle">
+                  The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
+                </Text>
+              )}
+            </Stack>
+          }
+        />
       ),
     },
   ];
@@ -1774,10 +2110,6 @@ function App({ onAskVicis }) {
       ) : null}
 
       {problem}
-
-      {adding ? (
-        <AddItem lines={plantLines} defaultLine={adding.line} onClose={() => setAdding(null)} onCreate={createItem} busy={busy} />
-      ) : null}
 
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}

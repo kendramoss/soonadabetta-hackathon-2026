@@ -16,6 +16,8 @@ export const ISSUE_FIELDS = [
   'updated',
   'resolutiondate',
   'comment',
+  // Photos on the issue (#169): listed on the board, loaded by the person's browser.
+  'attachment',
 ];
 
 /** Run a JQL search with the enhanced search API, following pagination. */
