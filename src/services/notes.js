@@ -45,7 +45,7 @@ export async function tidyMyNote({ text, issueKey = null, useAi = true, now = ne
       maxTokens: 2000,
       now,
     });
-    if (r.capped) return { text: ruled, by: 'rules', capped: cappedMessage(r.limit) };
+    if (r.capped) return { text: ruled, by: 'rules', capped: cappedMessage(r.limit) ?? undefined };
     const checked = checkTidy(r.text, raw, { projectKey: CONFIG.projectKey, issue });
     if (!checked) {
       logRefused({ ...r, purpose: `tidy (${tidyProblem(r.text, raw, { projectKey: CONFIG.projectKey, issue })})` });

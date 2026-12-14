@@ -50,6 +50,11 @@ export const CONFIG = {
   mustKnowAfterShifts: 0,
 };
 
+// Owner's switch (#170): Forge bills every built-in AI token to the app's developer and nothing is
+// free, so it is off on every site and no Plant setting can turn it on. The fixed rules do the work,
+// and Ask Vicis or a plant's own agent writes and translates with its own AI.
+export const FEATURES = { builtInAi: false };
+
 // What a site may override from Plant settings, and the defaults to fall back to.
 export const SETTING_KEYS = ['timeZone', 'projectKey', 'confluenceSpaceKey', 'lines', 'shiftPattern', 'firstShiftStart', 'categoryLabels', 'aiDailyLimit', 'mustKnowTop', 'mustKnowAlways', 'mustKnowAfterShifts'];
 const DEFAULTS = Object.freeze(Object.fromEntries(SETTING_KEYS.map((k) => [k, CONFIG[k]])));

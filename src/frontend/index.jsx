@@ -340,8 +340,9 @@ function NoteLine({ label, comment }) {
 
 const AI_CALLS = new Set(['draftHandover', 'tidyNote', 'translateNotes']);
 /** While Ask Vicis writes: a line under the button, since it takes a while. */
-function AiWait({ busy, what = 'writing' }) {
-  if (!AI_CALLS.has(busy)) return null;
+function AiWait({ busy, what = 'writing', aiOn = false }) {
+  // The fixed rules answer at once: no 15-second wait to explain when the built-in AI is off (#170).
+  if (!aiOn || !AI_CALLS.has(busy)) return null;
   return (
     <Inline space="space.075" alignBlock="center">
       <Spinner size="small" />
@@ -551,7 +552,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
           {language ? 'Translate' : 'Show English only'}
         </LoadingButton>
       </Inline>
-      {busy === 'translateNotes' ? <AiWait busy={busy} what="translating" /> : null}
+      {busy === 'translateNotes' ? <AiWait busy={busy} what="translating" aiOn /> : null}
       {translation?.capped ? (
         <Text size="small" color="color.text.subtle">
           {translation.capped}
@@ -593,7 +594,7 @@ const noteCard = xcss({
  * Draft handover (#106): Ask Vicis drafts the note from this shift's Jira work; the person edits
  * it and posts it. Nothing is saved until they press Post.
  */
-function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
+function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   const [text, setText] = useState(draft?.text ?? '');
   useEffect(() => setText(draft?.text ?? ''), [draft]);
   if (!draft) {
@@ -603,9 +604,9 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
           Draft handover
         </LoadingButton>
         <Text size="small" color="color.text.subtle">
-          Ask Vicis writes it from this shift's Jira work. You check it before it's posted.
+          Written from this shift's Jira work. You check it before it's posted.
         </Text>
-        {busy === 'draftHandover' ? <AiWait busy={busy} /> : null}
+        {busy === 'draftHandover' ? <AiWait busy={busy} aiOn={aiOn} /> : null}
       </Inline>
     );
   }
@@ -613,7 +614,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy }) {
     <Box xcss={draftBox}>
       <Stack space="space.100">
         <Inline space="space.100" alignBlock="center" spread="space-between">
-          <Label labelFor="vicis-draft">Draft from Ask Vicis. Change anything, then post it.</Label>
+          <Label labelFor="vicis-draft">Draft handover. Change anything, then post it.</Label>
           <Lozenge appearance="inprogress">Not posted yet</Lozenge>
         </Inline>
         {draft.replaces ? (
@@ -674,7 +675,7 @@ function LeftForNext({ notes, timeZone }) {
 }
 
 /** Write the handover: Draft handover first, then a note of your own. Both are always there. */
-function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
+function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
   const [text, setText] = useState('');
@@ -747,7 +748,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft }) {
             Leave note
           </LoadingButton>
         </Inline>
-        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" /> : null}
+        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" aiOn={aiOn} /> : null}
         {tidy ? (
           <Text size="small" color="color.text.subtle">
             {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
@@ -962,13 +963,17 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
             onChange={(o) => setMkAfter(o?.value ?? 0)}
           />
         </Box>
-        <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
-        <Box xcss={{ maxWidth: '120px' }}>
-          <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
-        </Box>
-        <Text size="small" color="color.text.subtle">
-          {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
-        </Text>
+        {ai?.available ? (
+          <Stack space="space.100">
+            <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
+            <Box xcss={{ maxWidth: '120px' }}>
+              <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
+            </Box>
+            <Text size="small" color="color.text.subtle">
+              {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
+            </Text>
+          </Stack>
+        ) : null}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton
             onClick={() =>
@@ -980,7 +985,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
                 shiftPattern: pattern,
                 firstShiftStart: firstStart,
                 categoryLabels: ownLabels,
-                aiDailyLimit: Number(aiLimit),
+                ...(ai?.available ? { aiDailyLimit: Number(aiLimit) } : {}),
                 mustKnowTop: mkTop,
                 mustKnowAlways: [...mkAlways],
                 mustKnowAfterShifts: mkAfter,
@@ -1087,12 +1092,12 @@ function HelpContent() {
           <Strong>Starting your shift?</Strong>
           <Text>Open the Start of shift tab.</Text>
           <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
-          <Text>2. Ask Vicis about anything that isn't clear.</Text>
+          <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
           <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab. Press Draft handover and Ask Vicis writes it from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
+          <Text>Open the End of shift tab. Press Draft handover to get one written from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
@@ -1644,7 +1649,7 @@ function App({ onAskVicis }) {
   // A reader who picked a language sees the notes in it without pressing Translate each visit.
   // Once per shift and language the server asks the AI; after that it comes from its cache.
   const [autoTranslated, setAutoTranslated] = useState(false);
-  const needsTranslation = !!(data?.myLanguage && data?.brief?.notes?.length && !data?.translation);
+  const needsTranslation = !!(data?.ai?.limit && data?.myLanguage && data?.brief?.notes?.length && !data?.translation);
   useEffect(() => {
     if (!needsTranslation || autoTranslated || busy) return;
     setAutoTranslated(true);
@@ -1729,6 +1734,7 @@ function App({ onAskVicis }) {
 
   const isAdmin = !!data.access?.admin;
   const tz = data.clock?.timeZone;
+  const aiOn = (data.ai?.limit ?? 0) > 0;
 
   // No project, or a project with nothing in it: show only the setup, not an empty board
   // that would claim every line is running and it was "a quiet shift".
@@ -1930,14 +1936,16 @@ function App({ onAskVicis }) {
                 timeZone={tz}
                 unread={mustKnow.length - readCount}
               />
-              <ReadInLanguage
-                notes={brief.notes}
-                languages={data.languages}
-                myLanguage={data.myLanguage}
-                translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
-                onTranslate={translate}
-                busy={busy}
-              />
+              {aiOn ? (
+                <ReadInLanguage
+                  notes={brief.notes}
+                  languages={data.languages}
+                  myLanguage={data.myLanguage}
+                  translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
+                  onTranslate={translate}
+                  busy={busy}
+                />
+              ) : null}
             </Stack>
           }
         />
@@ -2013,8 +2021,9 @@ function App({ onAskVicis }) {
                 onTidy={tidyNote}
                 busy={busy}
                 issues={(live ?? brief).open ?? []}
+                aiOn={aiOn}
                 draft={
-                  <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
+                  <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} aiOn={aiOn} />
                 }
               />
             </Stack>

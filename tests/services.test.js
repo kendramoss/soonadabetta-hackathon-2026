@@ -85,7 +85,7 @@ const { saveSettings, loadSettings } = await import('../src/services/settings.js
 const { aiChat, aiUsage } = await import('../src/services/ai.js');
 const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
-const { CONFIG } = await import('../src/lib/config.js');
+const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
@@ -115,6 +115,7 @@ const plantJira = ({ admin = true, browse = true, comment = true, permissionsSta
 };
 
 beforeEach(async () => {
+  FEATURES.builtInAi = false; // as shipped (#170)
   store.clear();
   calls.length = 0;
   jira = plantJira();
@@ -519,6 +520,7 @@ test('getBoard builds a missing handover without publishing it, and skips the de
 });
 
 test('built-in AI: a daily limit per site; past it the rules do the work (#130)', async () => {
+  FEATURES.builtInAi = true;
   await saveSettings({ aiDailyLimit: 0 });
   assert.deepEqual(await aiChat({ system: 's', user: 'u', now: NOW }), { capped: true, limit: 0 });
   const tidy = await tidyMyNote({ text: 'chk m7 b4 4pm', now: NOW });
@@ -530,12 +532,32 @@ test('built-in AI: a daily limit per site; past it the rules do the work (#130)'
 });
 
 test('built-in AI: many calls at once still stop at the daily limit (#146)', async () => {
+  FEATURES.builtInAi = true;
   await saveSettings({ aiDailyLimit: 3 });
   llmCalls = 0;
   const results = await Promise.all(Array.from({ length: 10 }, () => aiChat({ system: 's', user: 'u', now: NOW })));
   assert.equal(results.filter((r) => !r.capped).length, 3);
   assert.equal(llmCalls, 3, 'the model was called only within the limit');
   assert.equal((await aiUsage(NOW)).left, 0);
+});
+
+test('built-in AI is off on every site: no setting turns it on, and the model is never called (#170)', async () => {
+  const context = { accountId: 'acc-1' };
+  await saveSettings({ aiDailyLimit: 500 });
+  llmCalls = 0;
+  assert.equal((await aiChat({ system: 's', user: 'u', now: NOW })).capped, true);
+  const { tidy, ai } = await resolvers.tidyNote({ payload: { text: 'chk m7 b4 4pm' }, context });
+  assert.equal(tidy.by, 'rules');
+  assert.equal(tidy.capped, undefined, 'no message about a limit nobody can change');
+  assert.equal(ai.available, false);
+  const { draft } = await resolvers.draftHandover({ context });
+  assert.equal(draft.by, 'rules');
+  assert.ok(draft.text);
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  await addNote(shift.key, { text: 'Check TC-3.', at: new Date().toISOString() });
+  await resolvers.translateNotes({ payload: { language: (await resolvers.getBoard({ context })).languages[0] }, context });
+  assert.equal(llmCalls, 0);
 });
 
 test('leaveNote: the 21st note in a shift is refused, not hidden (#146)', async () => {
