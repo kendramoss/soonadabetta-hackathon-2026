@@ -9,7 +9,7 @@ import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } 
 import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
 import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
-import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
+import { demoStatus, setupConfluence, setupIssue, setupProject, storyReady } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
 import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
@@ -139,7 +139,7 @@ define('refreshBoard', async ({ payload, context }) => {
  */
 define('demoSetup', async ({ payload, context }) => {
   await requireAdmin(context.accountId);
-  const { step, shiftKey, index, timeZone } = payload ?? {};
+  const { step, shiftKey, index, timeZone, issueIds } = payload ?? {};
   if (step === 'project') {
     if (timeZone && !(await hasSavedSettings())) {
       await saveSettings({ timeZone }).catch((err) => console.warn('Keeping the default time zone', err));
@@ -148,13 +148,15 @@ define('demoSetup', async ({ payload, context }) => {
   }
   if (step === 'issue') return setupIssue(shiftKey, Number(index));
   if (step === 'confluence') return setupConfluence();
+  if (step === 'ready') return storyReady(shiftKey, changedIds(issueIds));
   if (step === 'finish') {
     const now = new Date();
     // The shift the issues were built around: a click just before a shift change must not put the
     // notes and handover on a different shift from the story.
     const shift = shiftKey ? getShiftByKey(shiftKey) : getPreviousShift(now);
     await clearAcknowledgement(shift.key); // a reset story starts with nobody having taken the turn
-    const built = await generateHandover(shift, { now });
+    // Jira's search may not see the new issues yet, so they are named (#181).
+    const built = await generateHandover(shift, { now, justChanged: changedIds(issueIds) });
     // The night supervisor's notes for the next shift, on the issues they are about.
     const notes = demoNotes(shift).map(({ match, ...note }) => ({
       ...note,
@@ -176,12 +178,15 @@ define('regenerate', async ({ context }) => {
   return { brief, clock: clock(now) };
 });
 
+/** IDs of issues the board just created, for Jira's search: whole numbers only, 50 at most (#181). */
+const changedIds = (ids) => (Array.isArray(ids) ? ids : []).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, 50);
+
 /** The outgoing side: the shift in progress, built live from Jira and not stored. */
-define('currentShift', async ({ context }) => {
+define('currentShift', async ({ payload, context }) => {
   await requireBrowse(context.accountId);
   const now = new Date();
   const shift = getShiftAt(now);
-  const brief = await previewHandover(shift, { now });
+  const brief = await previewHandover(shift, { now, justChanged: changedIds(payload?.issueIds) });
   return { current: { ...brief, endsAt: shift.end.toISOString() } };
 });
 
@@ -296,7 +301,7 @@ define('createItem', async ({ payload, context }) => {
   const by = (await getDisplayName(context.accountId)) ?? undefined;
   const created = await createPlantIssue((opts) => itemFields(item, { projectKey: CONFIG.projectKey, by, ...opts }));
   const siteUrl = await getSiteUrl();
-  return { key: created.key, url: `${siteUrl}/browse/${created.key}`, title: item.title, line: item.line };
+  return { key: created.key, id: created.id, url: `${siteUrl}/browse/${created.key}`, title: item.title, line: item.line };
 });
 
 /** Plant settings: time zone, project, Confluence space, lines. Jira admins only. */

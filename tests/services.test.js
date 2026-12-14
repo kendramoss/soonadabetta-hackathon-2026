@@ -622,6 +622,19 @@ test('admin-only resolvers refuse a person who is not a Jira admin (#143)', asyn
   }
 });
 
+test('issues created moments ago are named in the search, so the board is not empty (#181)', async () => {
+  const context = { accountId: 'acc-1' };
+  const reconciled = () => calls.filter((c) => c.path === '/rest/api/3/search/jql').map((c) => c.body.reconcileIssues);
+  const shiftKey = getPreviousShift(new Date()).key;
+  await resolvers.demoSetup({ payload: { step: 'finish', shiftKey, issueIds: ['10001', 10002, 'x', null, -1] }, context });
+  assert.deepEqual(reconciled(), [[10001, 10002]]);
+
+  calls.length = 0;
+  await resolvers.currentShift({ payload: { issueIds: ['10003'] }, context });
+  await resolvers.currentShift({ payload: undefined, context });
+  assert.deepEqual(reconciled(), [[10003], undefined]);
+});
+
 // ── Very busy plants (#168) and storage reads (#170) ──
 const { SEARCH_MAX } = await import('../src/services/handover.js');
 

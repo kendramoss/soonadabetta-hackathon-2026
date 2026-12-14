@@ -28,8 +28,10 @@ export async function searchIssues(jql, opts) {
 /**
  * The same search, also saying whether Jira had more than `max`. `map` runs on each page as it
  * arrives, so a long search keeps the small mapped items in memory, not Jira's full answers.
+ * `justChanged`: IDs of issues created moments ago (50 at most). Jira's search can take minutes to
+ * see them unless they are named (#181).
  */
-export async function searchPages(jql, { max = 300, map = (issue) => issue } = {}) {
+export async function searchPages(jql, { max = 300, map = (issue) => issue, justChanged = [] } = {}) {
   const issues = [];
   let nextPageToken;
   do {
@@ -41,6 +43,7 @@ export async function searchPages(jql, { max = 300, map = (issue) => issue } = {
         fields: ISSUE_FIELDS,
         properties: ['vicis'],
         maxResults: 100,
+        ...(justChanged.length ? { reconcileIssues: justChanged } : {}),
         ...(nextPageToken ? { nextPageToken } : {}),
       }),
     });

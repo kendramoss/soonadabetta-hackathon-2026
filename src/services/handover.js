@@ -25,12 +25,12 @@ const KIND = { 'line-down': 'failure', breakdown: 'failure' };
 export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
 /** Fixed issues on these machines, newest first (null when Jira can't be searched). */
-async function pastFixes(machines, siteUrl) {
+async function pastFixes(machines, siteUrl, justChanged) {
   const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
   try {
     const raw = await searchIssues(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
-      { max: 100 },
+      { max: 100, justChanged },
     );
     return raw.map((r) => normaliseIssue(r, siteUrl));
   } catch (err) {
@@ -43,10 +43,10 @@ async function pastFixes(machines, siteUrl) {
  * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
  * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
  */
-async function attachMachineHistory(brief, siteUrl, now) {
+async function attachMachineHistory(brief, siteUrl, now, justChanged) {
   const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
   if (!machines.length) return brief;
-  const past = await pastFixes(machines, siteUrl);
+  const past = await pastFixes(machines, siteUrl, justChanged);
   if (!past) return brief;
   const memory = (issue) => memoryFor(issue, past, now);
   const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
@@ -117,9 +117,9 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
 export const previewHandover = async (shift, opts) => (await readHandover(shift, opts)).value;
 
 /** { value: the brief, people: whose names it holds }. */
-async function readHandover(shift, { now = new Date() } = {}) {
+async function readHandover(shift, { now = new Date(), justChanged } = {}) {
   const [{ issues: found, more }, siteUrl] = await Promise.all([
-    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r) }),
+    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r), justChanged }),
     getSiteUrl(),
   ]);
   // Mapped before the site address is known, so each url is still only "/browse/KEY".
@@ -132,7 +132,7 @@ async function readHandover(shift, { now = new Date() } = {}) {
     unread = open === null ? null : Math.max(0, open - issues.filter((i) => !i.done).length);
   }
   const brief = limitBrief(buildBrief({ issues, shift, now, siteUrl }), { unread, searched: SEARCH_MAX });
-  return takePeople(await attachMachineHistory(brief, siteUrl, now));
+  return takePeople(await attachMachineHistory(brief, siteUrl, now, justChanged));
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
@@ -149,8 +149,8 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
  * whatever triggers it: the 5-minute job, the first board view, Vicis, an admin rebuild) it also writes
  * the Confluence record and posts the automatic repeat-failure comments.
  */
-export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
-  const { value: brief, people } = await readHandover(shift, { now });
+export async function generateHandover(shift, { now = new Date(), publish = true, justChanged } = {}) {
+  const { value: brief, people } = await readHandover(shift, { now, justChanged });
   if (publish) {
     brief.confluenceUrl = await publishHandoverPage(brief);
     brief.publishedAt = now.toISOString();
