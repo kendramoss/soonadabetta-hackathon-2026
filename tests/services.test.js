@@ -91,7 +91,7 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { rememberNew } = await import('../src/services/fresh.js');
-const { setupProject } = await import('../src/services/demo.js');
+const { demoStatus, setupProject } = await import('../src/services/demo.js');
 const { lineHistory } = await import('../src/actions/index.js');
 const { checkFixRequired } = await import('../src/services/workflowChecks.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
@@ -642,7 +642,7 @@ const laggingJira = (created, searched = []) => (call) => {
 
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(now - 3600000).toISOString() });
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
   const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: new Date(now - 40 * 86400000).toISOString() });
   const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
   jira = laggingJira([open, fixed], [deleted]);
@@ -712,6 +712,20 @@ test('new issues are found by key and in past fixes while the search is behind (
   const { removed } = await setupProject('acc-1');
   assert.deepEqual(deleted, ['PLANT-1', 'PLANT-2']);
   assert.equal(removed, 2);
+});
+
+test('Reset demo story finds its issues days later, even when the search misses them (#185)', async () => {
+  await rememberNew([1, 2], { story: true });
+  for (const k of [...store.keys()].filter((k) => k.startsWith('new:'))) store.delete(k); // kept for a day only
+  const story = [rawIssue(1, ['safety', 'vicis-seed']), rawIssue(2, ['safety'])]; // the second one lost its demo label
+  const deleted = [];
+  jira = (call) => {
+    if (call.method === 'DELETE') return deleted.push(call.path.split('/').pop()), { status: 204 };
+    return /component/.test(call.path) ? { body: [] } : laggingJira(story)(call);
+  };
+  assert.equal((await demoStatus()).seedCount, 1, 'so the Reset button shows');
+  await setupProject('acc-1');
+  assert.deepEqual(deleted, ['PLANT-1'], 'and never deletes an issue without the demo label');
 });
 
 test('on a busy day the newest issues are the ones read by ID (#181)', async () => {
