@@ -8,6 +8,7 @@ import ForgeReconciler, {
   Image,
   Label,
   Inline,
+  Link,
   LinkButton,
   LoadingButton,
   Lozenge,
@@ -1082,6 +1083,8 @@ function SignoffHistory({ timeZone }) {
   );
 }
 
+/** The public site: support, privacy and terms. */
+const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
 
 /** The help panel: what each of the two supervisors does here, and what the board shows. */
@@ -1114,6 +1117,9 @@ function HelpContent() {
           <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
           <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
         </Stack>
+        <Text>
+          More help: <Link href={`${SITE}/support.html`} openNewTab>Support</Link>, <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> and <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>.
+        </Text>
       </Stack>
     </Box>
   );
