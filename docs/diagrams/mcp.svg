@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" width="1200" height="700" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b7fb5"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#0c66e4"/></marker>
+  </defs>
+  <rect width="1200" height="700" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Taking the turn through an AI agent</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">Any MCP client, such as Claude, or Vicis in Rovo. Nothing is recorded until the person confirms. Demo example.</text>
+
+  <g font-size="18" font-weight="700" fill="#1b2430" text-anchor="middle">
+    <rect x="70" y="124" width="220" height="50" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/><text x="180" y="156">Supervisor</text>
+    <rect x="490" y="124" width="220" height="50" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/><text x="600" y="156">AI agent</text>
+    <rect x="910" y="124" width="220" height="50" rx="10" fill="#eaf2ff" stroke="#0c66e4" stroke-width="2"/><text x="1020" y="156">Vicis Works</text>
+  </g>
+  <g stroke="#c9d1da" stroke-width="2" stroke-dasharray="6 6"><path d="M180 176V670"/><path d="M600 176V670"/><path d="M1020 176V670"/></g>
+
+  <g font-size="17" fill="#1b2430">
+    <path d="M184 222H594" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="200" y="212">"I'm taking over."</text>
+    <path d="M604 280H1014" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="620" y="270">take-the-turn</text>
+    <path d="M1016 338H606" stroke="#0c66e4" stroke-width="2.5" marker-end="url(#r)"/><text x="640" y="328" fill="#0c66e4" font-weight="700">Not recorded: confirm 3 items first</text>
+    <text x="220" y="372">"Please confirm you've read: the oil leak,</text><text x="220" y="396">batch 4471 and Moulder-07."</text><path d="M596 414H186" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/>
+    <path d="M184 474H594" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="200" y="464">"I've read all three."</text>
+    <path d="M604 532H1014" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="620" y="522">take-the-turn, with the 3 keys</text>
+    <path d="M1016 590H606" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="640" y="580" font-weight="700">Recorded: who, and when</text>
+    <path d="M596 648H186" stroke="#5b7fb5" stroke-width="2.5" marker-end="url(#a)"/><text x="220" y="638">"Done: you've taken the turn."</text>
+  </g>
+</svg>

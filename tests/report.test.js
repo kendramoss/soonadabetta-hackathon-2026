@@ -50,7 +50,7 @@ const requester = () => ({
 });
 mock.module('@forge/api', {
   defaultExport: { asApp: requester, asUser: requester },
-  namedExports: { route: (s, ...v) => s.reduce((a, str, i) => a + str + (i < v.length ? encodeURIComponent(v[i]) : ''), '') },
+  namedExports: { privacy: { reportPersonalData: async () => [] }, route: (s, ...v) => s.reduce((a, str, i) => a + str + (i < v.length ? encodeURIComponent(v[i]) : ''), '') },
 });
 mock.module('@forge/resolver', { defaultExport: class { define() {} getDefinitions() { return {}; } } });
 

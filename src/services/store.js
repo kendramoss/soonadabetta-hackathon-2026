@@ -1,6 +1,7 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
 import { packBrief, unpackBrief } from '../lib/storedBrief.js';
+import { rememberPeople } from './privacy.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
 // handovers, notes or turn records.
@@ -8,9 +9,11 @@ const briefKey = (shiftKey) => `brief:${CONFIG.projectKey}:${shiftKey}`;
 const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
 const latestKey = () => `latest:${CONFIG.projectKey}`;
 
-export async function saveBrief(brief) {
+/** `people` is { accountId: name } for the names in the brief, so they can be erased later (#176). */
+export async function saveBrief(brief, people = {}) {
+  await rememberPeople(Object.keys(people), brief.generatedAt);
   // Stored compactly so a busy plant's handover still fits one storage value (#115).
-  const stored = packBrief(brief);
+  const stored = packBrief({ ...brief, people });
   if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
   await kvs.set(briefKey(brief.shift.key), stored);
   const latest = await kvs.get(latestKey());
@@ -25,8 +28,10 @@ export const wasPublished = async (shiftKey) => !!(await kvs.get(publishedKey(sh
 export const markPublished = (shiftKey) => kvs.set(publishedKey(shiftKey), 1, { ttl: { value: 2, unit: 'DAYS' } });
 
 export async function getBrief(shiftKey) {
-  const brief = unpackBrief(await kvs.get(briefKey(shiftKey)));
-  if (!brief) return null;
+  const stored = unpackBrief(await kvs.get(briefKey(shiftKey)));
+  if (!stored) return null;
+  // Account IDs are only for the privacy clean-up: the board and agents don't get them.
+  const { people: _people, ...brief } = stored;
   const [acknowledgement, notes] = await Promise.all([kvs.get(ackKey(shiftKey)), getNotes(shiftKey)]);
   return { ...brief, acknowledgement: acknowledgement ?? null, notes };
 }
@@ -66,6 +71,7 @@ export async function plainNoteCount(shiftKey) {
 }
 
 export async function addNote(shiftKey, note) {
+  await rememberPeople([note.accountId], note.at);
   await kvs.set(noteKey(shiftKey, note.at ?? new Date().toISOString()), note);
   return getNotes(shiftKey);
 }
@@ -85,6 +91,18 @@ export async function removeOwnNotes(shiftKey, accountId, draftText, normalize =
   const entries = (await noteEntries(shiftKey)).filter((e) => inDraft(e.value));
   await Promise.all(entries.map((e) => kvs.delete(e.key)));
   return entries.length;
+}
+
+/**
+ * Remove one person's own note (#172). Not once the next supervisor has signed: what they read
+ * stays as they read it. Returns 'removed', 'signed' or 'missing'.
+ */
+export async function removeNote(shiftKey, accountId, at) {
+  const mine = (await noteEntries(shiftKey)).filter((e) => accountId && e.value?.accountId === accountId && e.value.at === at);
+  if (!mine.length) return 'missing';
+  if (await kvs.get(ackKey(shiftKey))) return 'signed';
+  await Promise.all(mine.map((e) => kvs.delete(e.key)));
+  return 'removed';
 }
 
 /** Replace a shift's notes (used by the demo reset). */
@@ -124,12 +142,14 @@ export async function getReads(shiftKey, accountId) {
 export async function addReads(shiftKey, accountId, issueKeys) {
   const current = await getReads(shiftKey, accountId);
   const next = [...new Set([...current, ...issueKeys])];
+  if (!current.length) await rememberPeople([accountId]);
   if (next.length !== current.length) await kvs.set(readsKey(shiftKey, accountId), next);
   return next;
 }
 
 export async function setRead(shiftKey, accountId, issueKey, read) {
   const current = await getReads(shiftKey, accountId);
+  if (!current.length) await rememberPeople([accountId]);
   const next = read ? [...new Set([...current, issueKey])] : current.filter((k) => k !== issueKey);
   await kvs.set(readsKey(shiftKey, accountId), next);
   return next;
@@ -141,6 +161,7 @@ export async function setRead(shiftKey, accountId, issueKey, read) {
  * Returns { ack, saved }: when saved is false, ack is the turn someone else already holds.
  */
 export async function saveAcknowledgement(shiftKey, ack) {
+  await rememberPeople([ack.accountId], ack.at);
   try {
     await kvs.set(ackKey(shiftKey), ack, { keyPolicy: 'FAIL_IF_EXISTS' });
     return { ack, saved: true };
@@ -152,11 +173,13 @@ export async function saveAcknowledgement(shiftKey, ack) {
   }
 }
 
-// Sign-off history (#124): one entry per sign-off or give-back, written once and never edited,
+// Sign-off history (#124): one entry per sign-off or give-back, written once. The only later change
+// is to the person: a new name, or no name once their Atlassian account is closed (#176). It exists
 // so an auditor can see who signed each handover, when, what they confirmed, and from where.
 const signoffPrefix = () => `signoff:${CONFIG.projectKey}:`;
 
 export async function addSignoff(entry) {
+  await rememberPeople([entry.accountId], entry.at);
   const at = entry.at ?? new Date().toISOString();
   const key = `${signoffPrefix()}${at}-${Math.random().toString(36).slice(2, 8)}`;
   await kvs.set(key, { ...entry, at }, { keyPolicy: 'FAIL_IF_EXISTS' });

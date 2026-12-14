@@ -51,7 +51,7 @@ export const CONFIG = {
 };
 
 // Owner's switch (#170): Forge bills every built-in AI token to the app's developer and nothing is
-// free, so it is off on every site and no Plant setting can turn it on. The fixed rules do the work,
+// free, so it is off on every site, no Plant setting can turn it on, and manifest.yml has no `llm` module. The fixed rules do the work,
 // and Ask Vicis or a plant's own agent writes and translates with its own AI.
 export const FEATURES = { builtInAi: false };
 

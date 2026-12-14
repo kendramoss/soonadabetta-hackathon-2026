@@ -14,7 +14,7 @@ import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../serv
 import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
-import { giveBackTurn, leaveNote, noteShift, takeTurn } from '../services/turn.js';
+import { giveBackTurn, leaveNote, noteShift, removeMyNote, takeTurn } from '../services/turn.js';
 import { draftHandover } from '../services/draft.js';
 import { cachedTranslation, getLanguage, setLanguage, tidyMyNote, translateNotes } from '../services/notes.js';
 import { aiUsage } from '../services/ai.js';
@@ -103,7 +103,7 @@ define('getBoard', async ({ context }) => {
     ? { language: myLanguage, shiftKey: shift.key, byAt: Object.fromEntries(notes.map((n, i) => [n.at, cached[i]])) }
     : null;
   console.log(`getBoard ${Date.now() - now.getTime()} ms${stored ? '' : ' (built the handover)'}`);
-  return { ...base, brief, stale, focus, setup, myNotes, myReads, translation, notesFor: shiftLabel(readers) };
+  return { ...base, brief, stale, focus, setup, myNotes, myReads, translation, notesFor: shiftLabel(readers), notesShift: writing.key };
 });
 
 /** Sign-off history (#124): who signed each handover in the last 30 days. Jira admins only. */
@@ -240,6 +240,13 @@ define('leaveNote', async ({ payload, context }) => {
     access,
   });
   return { ...result, myNotes: await getNotes(noteShift(new Date()).key) };
+});
+
+/** Remove your own note, until the next supervisor takes the turn (#172). */
+define('removeNote', async ({ payload, context }) => {
+  await requireBrowse(context.accountId, { write: true });
+  const { shiftKey } = await removeMyNote(context.accountId, { at: payload?.at });
+  return { myNotes: await getNotes(shiftKey), notesShift: shiftKey };
 });
 
 /** The notes this shift has left so far: the board reads them again after Rovo may have added one. */

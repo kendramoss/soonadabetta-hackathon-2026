@@ -1,5 +1,6 @@
 // Pure handover logic: turns Jira issues into a deterministic shift brief.
 // No AI here on purpose, so the Shift Board never depends on a model being available.
+import { peopleOf } from './people.js';
 import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
 
@@ -97,8 +98,16 @@ export function normaliseIssue(raw, siteUrl = '') {
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
     photos: photosOf(f.attachment),
+    // Whose names are above: taken off and kept once per handover before it is stored (#176).
+    people: peopleOf(f.assignee, last?.author, ...photoFiles(f.attachment).map((a) => a.author)),
   };
 }
+
+const photoFiles = (attachments) =>
+  (attachments ?? [])
+    .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
+    .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
+    .slice(0, MAX_PHOTOS);
 
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
@@ -107,11 +116,7 @@ export const MAX_PHOTOS = 4;
  * through the person's own Jira session, so Jira's permissions apply to it (#169).
  */
 export function photosOf(attachments) {
-  return (attachments ?? [])
-    .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
-    .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
-    .slice(0, MAX_PHOTOS)
-    .map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
+  return photoFiles(attachments).map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);

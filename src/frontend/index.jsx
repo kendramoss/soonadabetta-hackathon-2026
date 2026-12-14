@@ -8,6 +8,7 @@ import ForgeReconciler, {
   Image,
   Label,
   Inline,
+  Link,
   LinkButton,
   LoadingButton,
   Lozenge,
@@ -305,7 +306,7 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
       />
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
       {skipped ? (
-        <Text size="small" color="color.text.warning">
+        <Text size="small" color="color.text.subtle">
           {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
         </Text>
       ) : null}
@@ -355,7 +356,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
 const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues)/;
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues|This shift already has|can't be removed)/;
 function userMessage(msg) {
   const m = msg.match(USER_ERRORS);
   if (!m) return null;
@@ -373,7 +374,7 @@ function friendly(action, err) {
   if (/Unknown shift/i.test(msg)) return "That shift's handover is no longer available. Reload the board and try again.";
   if (/\b(401|403)\b|permission|scope/i.test(msg)) return "Vicis Works doesn't have permission to read this Jira project.";
   if (/\b(5\d\d)\b|timed? ?out|network|fetch/i.test(msg)) return 'Jira is not responding right now. Try again in a moment.';
-  return "Something went wrong talking to Jira. Try again, and if it keeps happening, check the app's logs.";
+  return "Something went wrong talking to Jira. Try again. If it keeps happening, tell your Jira admin.";
 }
 
 
@@ -653,18 +654,58 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
 }
 
 /** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
-function LeftForNext({ notes, timeZone }) {
+function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy }) {
   const list = notes ?? [];
+  const [asking, setAsking] = useState(null); // the note being removed, by its time
+  const remove = async (n) => {
+    await onRemove(n);
+    setAsking(null);
+  };
   return (
     <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
+      {signed && list.length ? (
+        <Text size="small" color="color.text.subtle">
+          The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
+        </Text>
+      ) : null}
       {list.length ? (
         list.map((n) => (
-          <Box key={n.at} xcss={noteCard}>
-            <Stack space="space.050">
+          <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
+            <Stack space="space.100">
               <NoteText note={n} />
-              <Text size="small" color="color.text.subtle">
-                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
-              </Text>
+              <Inline space="space.100" alignBlock="center" spread="space-between">
+                <Text size="small" color="color.text.subtle">
+                  {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+                </Text>
+                {me && n.accountId === me && !signed && asking !== n.at ? (
+                  <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
+                    Remove
+                  </Button>
+                ) : null}
+              </Inline>
+              {me && n.accountId === me && !signed && asking === n.at ? (
+                <SectionMessage appearance="information" title="Remove this note?">
+                  <Stack space="space.100">
+                    <Text>
+                      {[
+                        "The next shift won't see it on the board.",
+                        n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
+                        savedCopy && 'If it is in the saved Confluence copy, it stays there.',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    </Text>
+                    <Inline space="space.100">
+                      <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
+                        Remove
+                      </LoadingButton>
+                      <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
+                        Keep
+                      </Button>
+                    </Inline>
+                  </Stack>
+                </SectionMessage>
+              ) : null}
             </Stack>
           </Box>
         ))
@@ -774,7 +815,7 @@ function SoFarRow({ issue }) {
         {issue.quiet ? (
           // In its own box: a Text right after a Text gets a top margin and sat lower than the row.
           <Box>
-            <Text size="small" color="color.text.warning">
+            <Text size="small" color="color.text.subtle">
               No update yet
             </Text>
           </Box>
@@ -818,7 +859,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
       <Inline space="space.100" shouldWrap>
         <Lozenge>{`${raised} raised`}</Lozenge>
         <Lozenge>{`${closed} closed`}</Lozenge>
-        <Lozenge appearance={quiet ? 'moved' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+        <Lozenge appearance={quiet ? 'inprogress' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
       </Inline>
       {items.length ? (
         shown.map((i) => <SoFarRow key={i.key} issue={i} />)
@@ -884,6 +925,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         Only Jira admins see this. Shifts follow the plant's time zone, now {clock.zone}.
       </Text>
       <Stack space="space.100">
+        <Heading size="small">Time and shifts</Heading>
         <Label labelFor="vicis-tz">Time zone</Label>
         <Select
           inputId="vicis-tz"
@@ -905,6 +947,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           defaultValue={hourOptions.find((o) => o.value === firstStart)}
           onChange={(opt) => setFirstStart(opt?.value ?? 7)}
         />
+        <Heading size="small">Jira and Confluence</Heading>
         <Label labelFor="vicis-project">Jira project key</Label>
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
         <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
@@ -919,12 +962,11 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           onChange={(e) => setOwnLabels(e.target.value)}
         />
         <Text size="small" color="color.text.subtle">
-          Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
-          the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
+          Jira labels or issue types your plant already uses for each kind. Machine labels start with machine-.
         </Text>
         <Heading size="small">Must know</Heading>
         <Text size="small" color="color.text.subtle">
-          What the next supervisor must read and sign. Fixed rules: the same answer every time, never decided by AI.
+          What the next supervisor must read and sign. Fixed rules choose it, not AI.
         </Text>
         <Label labelFor="vicis-mk-top">Top items by rank</Label>
         <Box xcss={{ maxWidth: '160px' }}>
@@ -1006,8 +1048,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         </Inline>
         {seedCount ? (
           <Text size="small" color="color.text.subtle">
-            Reset demo story deletes the {seedCount} demo issues, with any comments added to them, and creates them
-            again around the shift that just ended. Other issues are not touched.
+            Reset deletes the {seedCount} demo issues and their comments, then makes them again. Your other issues stay.
           </Text>
         ) : null}
       </Stack>
@@ -1029,7 +1070,7 @@ function SignoffHistory({ timeZone }) {
   return (
     <Section title="Sign-off history">
       <Text size="small" color="color.text.subtle">
-        Who signed each handover in the last 30 days. Each sign-off is written once and never changed.
+        Who signed each handover in the last 30 days. Nobody can edit it.
       </Text>
       {!state || state === 'loading' ? (
         <Inline>
@@ -1082,35 +1123,49 @@ function SignoffHistory({ timeZone }) {
   );
 }
 
+/** The public site: support, privacy and terms. */
+const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
+// Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
+const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
 /** The help panel: what each of the two supervisors does here, and what the board shows. */
 function HelpContent() {
   return (
     <Box xcss={helpPanel}>
       <Stack space="space.200">
-        <Stack space="space.050">
-          <Strong>Starting your shift?</Strong>
-          <Text>Open the Start of shift tab.</Text>
-          <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
-          <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-          <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
-        </Stack>
-        <Stack space="space.050">
-          <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab. Press Draft handover to get one written from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
-        </Stack>
-        <Stack space="space.050">
-          <Strong>What the board shows</Strong>
-          <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
-          <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
-          <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
-          <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
-          <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
-          <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
-          <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-          <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
-        </Stack>
+        <Box xcss={helpText}>
+          <Stack space="space.200">
+            <Stack space="space.050">
+              <Strong>Starting your shift?</Strong>
+              <Text>Open the Start of shift tab.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
+              <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
+              <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
+            </Stack>
+            <Stack space="space.050">
+              <Strong>Ending your shift?</Strong>
+              <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
+              <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
+              <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
+              <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
+            </Stack>
+            <Stack space="space.050">
+              <Strong>What the board shows</Strong>
+              <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
+              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
+              <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
+              <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
+              <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
+              <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
+              <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+            </Stack>
+          </Stack>
+        </Box>
+        <Text>
+          More help: <Link href={`${SITE}/support.html`} openNewTab>Support</Link>, <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> and <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>.
+        </Text>
       </Stack>
     </Box>
   );
@@ -1170,7 +1225,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 
     );
   }
   return (
-    <SectionMessage appearance="information" title={unread ? 'Almost there' : 'Ready to take over?'}>
+    <SectionMessage appearance="information" title={unread ? 'Read before you take over' : 'Ready to take over?'}>
       <Stack space="space.100">
         <Text>
           {unread
@@ -1205,7 +1260,7 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
       <Stack space="space.100">
         <Text>
           {projectExists
-            ? `The ${projectKey} project has no open or recent issues.`
+            ? `The ${projectKey} project is empty.`
             : `This site has no ${projectKey} project yet.`}{' '}
           Vicis Works can create a demo plastics-moulding plant: the {projectKey} Jira project with 12 issues telling the
           story of the shift that just ended in your time zone, and a Confluence space with two known-fix pages. It takes
@@ -1737,11 +1792,12 @@ function App({ onAskVicis }) {
   const tz = data.clock?.timeZone;
   const aiOn = (data.ai?.limit ?? 0) > 0;
 
-  // No project, or a project with nothing in it: show only the setup, not an empty board
-  // that would claim every line is running and it was "a quiet shift".
+  // No project, or a project that never had an item or a note: show only the setup. A plant in use
+  // with nothing open gets the normal board: people still leave notes and take the turn (#173).
   const brief = data.brief;
   const isEmpty =
-    !data.needsSetup && !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length;
+    !data.needsSetup && !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length &&
+    !(brief.notes ?? []).length && !(data.myNotes ?? []).length && !!data.setup && (!data.setup.projectExists || data.setup.used === false);
   if (data.needsSetup || isEmpty) {
     const setup = data.needsSetup ? data : data.setup;
     return (
@@ -1753,8 +1809,7 @@ function App({ onAskVicis }) {
           </Text>
           {isEmpty && setup?.projectExists ? (
             <Text>
-              Nothing in {setup.projectKey} is open, and nothing was raised or closed around the last shift. In a real plant
-              project that is a quiet shift. To try Vicis Works with a sample night shift, set up the demo data.
+              Nothing has been added to {setup.projectKey} yet. To try Vicis Works with a made-up plant, set up the demo data.
             </Text>
           ) : null}
         </Stack>
@@ -1801,6 +1856,16 @@ function App({ onAskVicis }) {
     if (result && note.issueKey) loadCurrent();
     return !!result;
   };
+  const removeNote = async (note) => {
+    const result = await run('removeNote', { at: note.at }, 'removing the note');
+    if (!result) return;
+    setData((d) => ({
+      ...d,
+      ...result,
+      // Early in a shift the same notes are also on Start of shift.
+      brief: result.notesShift === d.brief.shift.key ? { ...d.brief, notes: result.myNotes } : d.brief,
+    }));
+  };
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
   const draftNote = () =>
     run('draftHandover', undefined, 'drafting the handover').then((result) =>
@@ -1839,6 +1904,8 @@ function App({ onAskVicis }) {
   const myReads = new Set(data.myReads ?? []);
   const readCount = mustKnow.filter((i) => myReads.has(i.key)).length;
   const taken = !!brief.acknowledgement;
+  // Early in a shift, new notes still join the handover on screen (the server's noteShift).
+  const notesHandedOver = data.notesShift === brief.shift.key;
 
   const toggleRead = async (issueKey, read) => {
     // Tick at once; the server's answer then becomes the truth (or the tick is undone on failure).
@@ -1883,7 +1950,7 @@ function App({ onAskVicis }) {
   const tabs = [
     {
       id: 'start',
-      label: taken ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
+      label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
           readLabel="What happened"
@@ -1907,7 +1974,7 @@ function App({ onAskVicis }) {
               {closed.length ? (
                 <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
                   <Text size="small" color="color.text.subtle">
-                    Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
+                    Already closed. A fix can change how a machine should run.
                   </Text>
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
@@ -2011,7 +2078,15 @@ function App({ onAskVicis }) {
           read={
             <Stack space="space.300">
               <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
-              <LeftForNext notes={data.myNotes} timeZone={tz} />
+              <LeftForNext
+                notes={data.myNotes}
+                timeZone={tz}
+                me={data.me}
+                signed={notesHandedOver && taken}
+                savedCopy={notesHandedOver && !!brief.confluenceUrl}
+                onRemove={removeNote}
+                busy={busy}
+              />
             </Stack>
           }
           act={

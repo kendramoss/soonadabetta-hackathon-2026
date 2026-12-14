@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b7fb5"/></marker></defs>
+  <rect width="1200" height="660" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Built on Atlassian, with no outside servers</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">One Forge app. Outside AI agents connect only if a site admin turns that on.</text>
+
+  <rect x="48" y="124" width="880" height="500" rx="16" fill="#f7f9fb" stroke="#0c66e4" stroke-width="2" stroke-dasharray="8 6"/>
+  <text x="72" y="158" font-size="17" font-weight="700" fill="#0c66e4">Your Atlassian site</text>
+
+  <g font-size="17">
+    <rect x="72" y="182" width="230" height="170" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="92" y="216" font-weight="700" fill="#1b2430">Jira plant project</text>
+    <text x="92" y="246" fill="#4a5563">Issues, comments, photos</text>
+    <text x="92" y="272" fill="#4a5563">Lines = components</text>
+    <text x="92" y="298" fill="#4a5563">Kind, machine = labels</text>
+    <text x="92" y="330" fill="#4a5563" font-size="15" font-style="italic">Notes are posted as comments</text>
+
+    <rect x="72" y="400" width="230" height="140" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="92" y="434" font-weight="700" fill="#1b2430">Confluence</text>
+    <text x="92" y="464" fill="#4a5563">One page per handover</text>
+    <text x="92" y="490" fill="#4a5563">Known-fix pages</text>
+
+    <rect x="362" y="182" width="540" height="420" rx="12" fill="#ffffff" stroke="#1b8a5a" stroke-width="2.5"/>
+    <text x="386" y="216" font-weight="700" fill="#1b8a5a">Vicis Works (Forge app)</text>
+    <g font-size="16">
+      <rect x="386" y="236" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="402" y="264" font-weight="700" fill="#1b2430">Shift Board</text><text x="402" y="290" fill="#4a5563">Jira page, UI Kit</text>
+      <rect x="642" y="236" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="658" y="264" font-weight="700" fill="#1b2430">Happened before?</text><text x="658" y="290" fill="#4a5563">Panel on each issue</text>
+      <rect x="386" y="324" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="402" y="352" font-weight="700" fill="#1b2430">Handover builder</text><text x="402" y="378" fill="#4a5563">Runs every 5 minutes</text>
+      <rect x="642" y="324" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="658" y="352" font-weight="700" fill="#1b2430">Vicis, Rovo agent</text><text x="658" y="378" fill="#4a5563">8 actions</text>
+      <rect x="386" y="412" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="402" y="440" font-weight="700" fill="#1b2430">Forge storage</text><text x="402" y="466" fill="#4a5563">Handovers, notes, turns</text>
+      <rect x="642" y="412" width="240" height="72" rx="8" fill="#f3f5f7"/><text x="658" y="440" font-weight="700" fill="#1b2430">MCP tools</text><text x="658" y="466" fill="#4a5563">The same 8 actions</text>
+      <rect x="386" y="500" width="496" height="80" rx="8" fill="#e3f8ee"/><text x="402" y="530" font-weight="700" fill="#1b2430">One set of service functions behind all of them</text><text x="402" y="556" fill="#4a5563">Ranking rules, the safety check, each person's Jira permissions</text>
+    </g>
+  </g>
+  <g stroke="#5b7fb5" stroke-width="2.5" fill="none" marker-end="url(#a)">
+    <path d="M304 266H358"/><path d="M358 296H306"/><path d="M358 470H306"/>
+  </g>
+
+  <rect x="968" y="410" width="184" height="104" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+  <text x="986" y="446" font-size="17" font-weight="700" fill="#1b2430">Any MCP client</text>
+  <text x="986" y="474" font-size="16" fill="#4a5563">Claude Code, other</text>
+  <text x="986" y="496" font-size="16" fill="#4a5563">AI agents</text>
+  <path d="M966 448H888" stroke="#5b7fb5" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+</svg>

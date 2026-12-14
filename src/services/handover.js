@@ -6,6 +6,7 @@ import { addComment, countIssues, getSiteUrl, projectExists, searchIssues, searc
 import { getBrief, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { findSimilar } from '../lib/similar.js';
+import { takePeople } from '../lib/people.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
 function handoverJql() {
@@ -67,7 +68,7 @@ export function memoryFor(issue, past, now) {
   return {
     count: before.length,
     days: HISTORY_DAYS,
-    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null },
+    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null, ...(last.people ? { people: last.people } : {}) },
   };
 }
 
@@ -109,11 +110,14 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
     ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
     : [];
   const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
-  return { inPlant: true, machine: issue.machine, memory, lookupFailed: !past, similar };
+  return { inPlant: true, machine: issue.machine, memory: takePeople(memory).value, lookupFailed: !past, similar };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
-export async function previewHandover(shift, { now = new Date() } = {}) {
+export const previewHandover = async (shift, opts) => (await readHandover(shift, opts)).value;
+
+/** { value: the brief, people: whose names it holds }. */
+async function readHandover(shift, { now = new Date() } = {}) {
   const [{ issues: found, more }, siteUrl] = await Promise.all([
     searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r) }),
     getSiteUrl(),
@@ -128,7 +132,7 @@ export async function previewHandover(shift, { now = new Date() } = {}) {
     unread = open === null ? null : Math.max(0, open - issues.filter((i) => !i.done).length);
   }
   const brief = limitBrief(buildBrief({ issues, shift, now, siteUrl }), { unread, searched: SEARCH_MAX });
-  return attachMachineHistory(brief, siteUrl, now);
+  return takePeople(await attachMachineHistory(brief, siteUrl, now));
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
@@ -146,7 +150,7 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
  * the Confluence record and posts the automatic repeat-failure comments.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
-  const brief = await previewHandover(shift, { now });
+  const { value: brief, people } = await readHandover(shift, { now });
   if (publish) {
     brief.confluenceUrl = await publishHandoverPage(brief);
     brief.publishedAt = now.toISOString();
@@ -156,7 +160,7 @@ export async function generateHandover(shift, { now = new Date(), publish = true
     brief.confluenceUrl = kept?.confluenceUrl ?? null;
     brief.publishedAt = kept?.publishedAt ?? null;
   }
-  await saveBrief(brief);
+  await saveBrief(brief, people);
   if (publish) await markPublished(shift.key);
   if (publish) await flagRepeats(brief);
   return getBrief(shift.key);

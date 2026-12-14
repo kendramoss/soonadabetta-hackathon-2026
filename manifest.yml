@@ -25,6 +25,10 @@ modules:
     - key: vicis-handover-scheduler
       function: scheduler
       interval: fiveMinute
+    # Reports stored account IDs to Atlassian once a week; hourly so a clean-up or retry carries on (#176).
+    - key: vicis-privacy-report
+      function: privacyReport
+      interval: hour
 
   # ── Rovo agent: ask follow-up questions about the handover ──
   rovo:agent:
@@ -349,6 +353,8 @@ modules:
       handler: index.resolverHandler
     - key: scheduler
       handler: index.schedulerHandler
+    - key: privacyReport
+      handler: index.privacyHandler
     - key: actionShiftBrief
       handler: index.actionShiftBrief
     - key: actionCarryOvers
@@ -361,13 +367,6 @@ modules:
       handler: index.actionLeaveNote
     - key: actionWriteUpReport
       handler: index.actionWriteUpReport
-
-  # Forge's own LLM writes the handover draft at shift end (#106). If it fails, or names an issue
-  # that isn't in the shift's facts, the rule-based draft is used instead.
-  llm:
-    - key: vicis-llm
-      model:
-        - claude
 
 resources:
   - key: board
@@ -382,6 +381,8 @@ permissions:
     - read:jira-work
     - read:jira-user
     - storage:app
+    # Tell Atlassian which accounts the app stores, and hear which were closed or changed (#176).
+    - report:personal-data
     # "Set up demo data" (#41): creates the PLANT project, its components, issues and comments
     # as the person who clicks, plus the Confluence space and labelled pages.
     - write:jira-work

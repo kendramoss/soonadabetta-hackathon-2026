@@ -7,6 +7,7 @@ import { getPreviousShift } from '../lib/shifts.js';
 import { LANGUAGES, MAX_NOTE, TIDY_SYSTEM, checkTidy, checkTranslations, tidyNote, tidyProblem, translateSystem } from '../lib/noteFormat.js';
 import { aiChat, cappedMessage, logRefused } from './ai.js';
 import { getBrief } from './store.js';
+import { rememberPeople } from './privacy.js';
 
 /** The plant's known machines and open items, from the latest handover: what the rules can name. */
 export async function plantContext(now = new Date()) {
@@ -106,7 +107,10 @@ export async function getLanguage(accountId) {
 }
 export async function setLanguage(accountId, language) {
   if (language && !LANGUAGES.includes(language)) throw new Error('Pick a language from the list.');
-  if (language) await kvs.set(langKey(accountId), language);
+  if (language) {
+    await rememberPeople([accountId]);
+    await kvs.set(langKey(accountId), language);
+  }
   else await kvs.delete(langKey(accountId));
   return language || null;
 }

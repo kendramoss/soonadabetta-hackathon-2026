@@ -15,6 +15,7 @@ import {
   issueFields,
 } from '../lib/demoStory.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
+import { countIssues } from './jira.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -53,7 +54,9 @@ export async function demoStatus() {
   } catch (err) {
     console.warn('Counting demo issues failed', err);
   }
-  return { projectExists: true, projectKey: P(), seedCount };
+  // Whether the plant was ever in use: a quiet shift keeps the normal board (#173). Null: Jira didn't say.
+  const total = seedCount || (await countIssues(`project = "${P()}"`));
+  return { projectExists: true, projectKey: P(), seedCount, used: total === null ? null : total > 0 };
 }
 
 // Company-managed templates, so production lines can be Jira components.
