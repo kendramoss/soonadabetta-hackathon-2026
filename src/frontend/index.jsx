@@ -797,9 +797,9 @@ function ShiftSoFar({ current, onLoad, busy }) {
       </Section>
     );
   }
-  const raised = current.newThisShift?.length ?? 0;
-  const closed = current.resolvedThisShift?.length ?? 0;
-  const quiet = current.gaps?.length ?? 0;
+  const raised = current.counts?.new ?? current.newThisShift?.length ?? 0;
+  const closed = current.counts?.resolved ?? current.resolvedThisShift?.length ?? 0;
+  const quiet = current.counts?.quiet ?? current.gaps?.length ?? 0;
   // Must know first, then everything else still open, each once.
   const seen = new Set();
   const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
@@ -1883,6 +1883,7 @@ function App({ onAskVicis }) {
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
+                {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
               </Stack>
               <HandoverNotes
                 notes={brief.notes}
@@ -1954,6 +1955,9 @@ function App({ onAskVicis }) {
                 <Text size="small" color="color.text.subtle">
                   {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
                 </Text>
+              ) : null}
+              {(live ?? brief).limitNote ? (
+                <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
               <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
             </Stack>

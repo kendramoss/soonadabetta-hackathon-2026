@@ -287,6 +287,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 ## Limits and what's next
 
 - Vicis Works reads a plant's work from Jira. A plant that logs breakdowns only in a separate CMMS needs those issues in Jira first.
+- Each handover reads and ranks the 1,000 latest updated items and carries up to 300, Must know always included. Past that, it says how many open items are not in it.
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - Through an agent, the server checks that every Must know item is named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.

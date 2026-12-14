@@ -489,6 +489,7 @@ test('scheduler: a published handover costs no Jira call; one built by the board
 
   // Built by the board without its Confluence page: the next run publishes it.
   store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
+  store.delete(`published:PLANT:${shift.key}`);
   const run = await runScheduledHandover(soon);
   assert.equal(run.generated, shift.key);
   assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
@@ -595,4 +596,70 @@ test('admin-only resolvers refuse a person who is not a Jira admin (#143)', asyn
   for (const name of ['leaveNote', 'markRead', 'acknowledge', 'giveBackTurn', 'regenerate', 'createItem']) {
     await assert.rejects(resolvers[name]({ payload: { text: 'x', issueKey: 'PLANT-1', read: true }, context }), /access/, name);
   }
+});
+
+// ── Very busy plants (#168) and storage reads (#170) ──
+const { SEARCH_MAX } = await import('../src/services/handover.js');
+
+/** A Jira with `total` open issues, served in pages of 100; the last one is a safety issue. */
+const busyJira = (total, { count = total } = {}) => (call) => {
+  if (call.path === '/rest/api/3/search/approximate-count') return count === null ? { status: 500 } : { body: { count } };
+  if (call.path !== '/rest/api/3/search/jql' || call.body.jql.includes('labels in')) return plantJira()(call);
+  const from = Number(call.body.nextPageToken ?? 0);
+  const issues = Array.from({ length: Math.min(100, total - from) }, (_, i) => {
+    const n = from + i + 1;
+    return {
+      key: `PLANT-${n}`,
+      fields: {
+        summary: `Item ${n}`,
+        status: { name: 'To Do', statusCategory: { key: 'new' } },
+        labels: n === total ? ['safety'] : [],
+        created: '2026-12-01T00:00:00Z',
+        updated: '2026-12-07T00:00:00Z',
+      },
+    };
+  });
+  return { body: { issues, ...(from + 100 < total ? { nextPageToken: String(from + 100) } : {}) } };
+};
+const searchesFor = () => calls.filter((c) => c.path === '/rest/api/3/search/jql' && !c.body.jql.includes('labels in')).length;
+
+test('a small plant: no notice, one search, no count (#168)', async () => {
+  jira = busyJira(20);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(current.limitNote, undefined);
+  assert.equal(current.open.length, 20);
+  assert.match(current.open[0].url, /^https:\/\/plant\.example\/browse\/PLANT-\d+$/);
+  assert.equal(searchesFor(), 1);
+  assert.equal(calls.filter((c) => c.path.includes('approximate-count')).length, 0);
+});
+
+test('past 300 items: all are ranked, 300 are carried, and the handover says how many are not (#168)', async () => {
+  jira = busyJira(450);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(current.mustKnow[0].key, 'PLANT-450', 'a safety item past 300 still comes first');
+  assert.equal(current.open.length, 300);
+  assert.equal(current.counts.open, 450);
+  assert.equal(current.limitNote, '150 more open items are not in this handover. Every Must know item is.');
+});
+
+test('past the search limit: it stops there and points to Jira for the rest (#168)', async () => {
+  jira = busyJira(1300);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(searchesFor(), SEARCH_MAX / 100);
+  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis reads the 1,000 latest/);
+  // Jira can't count: still says something is missing.
+  jira = busyJira(1300, { count: null });
+  const again = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.match(again.current.limitNote, /^Some open items are not in this handover/);
+});
+
+test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
+  const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
+  const shift = getPreviousShift(soon);
+  assert.equal((await runScheduledHandover(soon)).generated, shift.key);
+  assert.ok(store.get(`published:PLANT:${shift.key}`));
+  store.delete(`brief:PLANT:${shift.key}`); // if it were read, the handover would be built again
+  calls.length = 0;
+  assert.deepEqual(await runScheduledHandover(soon), { skipped: 'already generated', shift: shift.key });
+  assert.equal(calls.length, 0);
 });

@@ -18,6 +18,12 @@ export async function saveBrief(brief) {
   if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
 }
 
+// A tiny mark that a shift's handover was published, for the 5-minute job (#170). Only needed while
+// that job still looks at the shift, so it expires by itself.
+const publishedKey = (shiftKey) => `published:${CONFIG.projectKey}:${shiftKey}`;
+export const wasPublished = async (shiftKey) => !!(await kvs.get(publishedKey(shiftKey)));
+export const markPublished = (shiftKey) => kvs.set(publishedKey(shiftKey), 1, { ttl: { value: 2, unit: 'DAYS' } });
+
 export async function getBrief(shiftKey) {
   const brief = unpackBrief(await kvs.get(briefKey(shiftKey)));
   if (!brief) return null;

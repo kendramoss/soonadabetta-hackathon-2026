@@ -41,6 +41,7 @@ export function renderHandoverPage(brief) {
     .join('');
   return [
     `<p>Built by Vicis Works on ${esc(formatLocal(brief.generatedAt))} (plant time).</p>`,
+    ...(brief.limitNote ? [`<p>${esc(brief.limitNote)}</p>`] : []),
     `<h2>Lines</h2><ul>${lines}</ul>`,
     ...(brief.notes?.length
       ? [`<h2>From the outgoing supervisor</h2><ul>${brief.notes
