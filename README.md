@@ -170,7 +170,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence; reports stored account IDs to Atlassian every week |
 | `rovo:agent` + 8 `action`s | Vicis: read the shift, draft and format notes, take the turn, leave notes, write up reports; Rovo asks the person to confirm each write |
 | `rovo:mcp` | The same eight actions as MCP tools, with an open `SKILL.md` |
-| `llm` (Forge LLM) | Built, and switched off in this release: Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
+| `llm` (Forge LLM) | Built, but not in this release's manifest, because Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
 | `jira:workflowValidator` | The two workflow checks: how it was fixed, and handover signed |
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
 | Forge storage (KVS) | Handovers, notes, read ticks, the turn record, the sign-off history, Plant settings |

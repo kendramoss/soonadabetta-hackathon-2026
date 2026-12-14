@@ -368,13 +368,6 @@ modules:
     - key: actionWriteUpReport
       handler: index.actionWriteUpReport
 
-  # Forge's own LLM writes the handover draft at shift end (#106). If it fails, or names an issue
-  # that isn't in the shift's facts, the rule-based draft is used instead.
-  llm:
-    - key: vicis-llm
-      model:
-        - claude
-
 resources:
   - key: board
     path: src/frontend/index.jsx
