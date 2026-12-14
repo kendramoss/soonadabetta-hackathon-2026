@@ -53,7 +53,7 @@ export function renderHandoverPage(brief) {
       : []),
     `<h2>Must know</h2>${table(brief.mustKnow)}`,
     `<h2>Carried over</h2>${table(brief.carryOvers)}`,
-    `<h2>Resolved this shift</h2>${table(brief.resolvedThisShift)}`,
+    `<h2>Fixed this shift</h2>${table(brief.resolvedThisShift)}`,
   ].join('\n');
 }
 

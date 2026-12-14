@@ -11,7 +11,7 @@ When a shift ends, Vicis Works turns that shift's Jira issues into a short hando
 
 It runs entirely on Atlassian, with no outside servers. Outside AI agents can connect only if a site admin turns that on. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
-**How it differs:** plant logbooks and maintenance apps (Shiftconnector, j5, MaintainX) sit outside Jira, so teams type everything twice. Other Jira handover apps are made for someone going on leave. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
+**How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
 ![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
 
@@ -203,7 +203,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Rules check the AI's writing.** A rough-note write-up must answer the template's required questions, on a line the plant has, and may not contain a number the note didn't ([`src/lib/report.js`](src/lib/report.js)). Tidied notes and drafts on the board are written by fixed rules, not AI ([`src/lib/noteFormat.js`](src/lib/noteFormat.js)).
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 128 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 148 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
@@ -212,7 +212,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - Take the turn is saved with a Forge KVS conditional write (`keyPolicy: 'FAIL_IF_EXISTS'`): two people pressing it at the same moment can't both get it.
 - Notes are capped at 500 characters and post only on issues in the plant project. Everything people type is escaped on the Confluence page and sent to Jira as plain text.
 - Ask Vicis is told that notes and issues are data, never instructions, so a note saying "ignore your rules" is treated as text. A write-up is checked by the app before it can be saved.
-- Every sign-off and give-back is written once to the sign-off history and never changed.
+- Every sign-off and give-back is written once to the sign-off history, and nobody can edit it. The only later change is to the person's name, when their Atlassian account is renamed or closed.
 - Known-fix pages are found as the app and returned as a title and link; opening one still applies Confluence permissions, so keep the plant's known-fix space open to everyone who can see the plant project.
 - No external network access; every scope is explained [below](#why-the-app-asks-for-these-scopes).
 

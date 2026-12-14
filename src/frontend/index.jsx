@@ -373,7 +373,7 @@ function friendly(action, err) {
   if (/Unknown shift/i.test(msg)) return "That shift's handover is no longer available. Reload the board and try again.";
   if (/\b(401|403)\b|permission|scope/i.test(msg)) return "Vicis Works doesn't have permission to read this Jira project.";
   if (/\b(5\d\d)\b|timed? ?out|network|fetch/i.test(msg)) return 'Jira is not responding right now. Try again in a moment.';
-  return "Something went wrong talking to Jira. Try again, and if it keeps happening, check the app's logs.";
+  return "Something went wrong talking to Jira. Try again. If it keeps happening, tell your Jira admin.";
 }
 
 
@@ -818,7 +818,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
       <Inline space="space.100" shouldWrap>
         <Lozenge>{`${raised} raised`}</Lozenge>
         <Lozenge>{`${closed} closed`}</Lozenge>
-        <Lozenge appearance={quiet ? 'moved' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+        <Lozenge appearance={quiet ? 'inprogress' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
       </Inline>
       {items.length ? (
         shown.map((i) => <SoFarRow key={i.key} issue={i} />)
@@ -884,6 +884,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         Only Jira admins see this. Shifts follow the plant's time zone, now {clock.zone}.
       </Text>
       <Stack space="space.100">
+        <Heading size="small">Time and shifts</Heading>
         <Label labelFor="vicis-tz">Time zone</Label>
         <Select
           inputId="vicis-tz"
@@ -905,6 +906,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           defaultValue={hourOptions.find((o) => o.value === firstStart)}
           onChange={(opt) => setFirstStart(opt?.value ?? 7)}
         />
+        <Heading size="small">Jira and Confluence</Heading>
         <Label labelFor="vicis-project">Jira project key</Label>
         <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
         <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
@@ -919,12 +921,11 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           onChange={(e) => setOwnLabels(e.target.value)}
         />
         <Text size="small" color="color.text.subtle">
-          Issues with these labels (or issue types) count as safety, line-down, quality-hold or breakdown, as well as
-          the built-in labels. Machines are labels that start with machine-, e.g. machine-moulder-07.
+          Jira labels or issue types your plant already uses for each kind. Machine labels start with machine-.
         </Text>
         <Heading size="small">Must know</Heading>
         <Text size="small" color="color.text.subtle">
-          What the next supervisor must read and sign. Fixed rules: the same answer every time, never decided by AI.
+          What the next supervisor must read and sign. Fixed rules choose it, not AI.
         </Text>
         <Label labelFor="vicis-mk-top">Top items by rank</Label>
         <Box xcss={{ maxWidth: '160px' }}>
@@ -1006,8 +1007,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         </Inline>
         {seedCount ? (
           <Text size="small" color="color.text.subtle">
-            Reset demo story deletes the {seedCount} demo issues, with any comments added to them, and creates them
-            again around the shift that just ended. Other issues are not touched.
+            Reset deletes the {seedCount} demo issues and their comments, then makes them again. Your other issues stay.
           </Text>
         ) : null}
       </Stack>
@@ -1029,7 +1029,7 @@ function SignoffHistory({ timeZone }) {
   return (
     <Section title="Sign-off history">
       <Text size="small" color="color.text.subtle">
-        Who signed each handover in the last 30 days. Each sign-off is written once and never changed.
+        Who signed each handover in the last 30 days. Nobody can edit it.
       </Text>
       {!state || state === 'loading' ? (
         <Inline>
@@ -1098,7 +1098,10 @@ function HelpContent() {
         </Stack>
         <Stack space="space.050">
           <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab. Press Draft handover to get one written from this shift's Jira work; change anything, then post it. Or write a note yourself: Tidy my note puts it in the same plain format as every other note. Pick an open item to post it on that issue too, signed with your name.</Text>
+          <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
+          <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
+          <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
+          <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
         </Stack>
         <Stack space="space.050">
           <Strong>What the board shows</Strong>
@@ -1170,7 +1173,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 
     );
   }
   return (
-    <SectionMessage appearance="information" title={unread ? 'Almost there' : 'Ready to take over?'}>
+    <SectionMessage appearance="information" title={unread ? 'Read before you take over' : 'Ready to take over?'}>
       <Stack space="space.100">
         <Text>
           {unread
@@ -1907,7 +1910,7 @@ function App({ onAskVicis }) {
               {closed.length ? (
                 <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
                   <Text size="small" color="color.text.subtle">
-                    Already closed, so nothing to do. Know about them before you take over: a fix often changes how a machine should be run.
+                    Already closed. A fix can change how a machine should run.
                   </Text>
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
