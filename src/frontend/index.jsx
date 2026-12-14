@@ -85,7 +85,8 @@ const card = xcss({
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const actPane = xcss({
   width: '360px',
-  minWidth: '320px',
+  // Same width on every tab: without this, a wide left panel squeezes it (#112).
+  minWidth: '360px',
   padding: 'space.200',
   borderRadius: 'border.radius.200',
   backgroundColor: 'color.background.accent.blue.subtlest',
@@ -288,6 +289,7 @@ async function uploadPhotos(issueKey, files) {
 /** Pick photos: pictures only, up to 10 MB each. */
 function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
+  const [ready, setReady] = useState([]);
   return (
     <Stack space="space.050">
       <FilePicker
@@ -297,9 +299,11 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const all = files ?? [];
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
+          setReady(ok.map((f) => f.name || 'photo'));
           onChange(ok);
         }}
       />
+      {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
       {skipped ? (
         <Text size="small" color="color.text.warning">
           {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
@@ -766,9 +770,12 @@ function SoFarRow({ issue }) {
         <IssueLink issueKey={issue.key} url={issue.url} />
         <Text>{issue.summary}</Text>
         {issue.quiet ? (
-          <Text size="small" color="color.text.warning">
-            No update yet
-          </Text>
+          // In its own box: a Text right after a Text gets a top margin and sat lower than the row.
+          <Box>
+            <Text size="small" color="color.text.warning">
+              No update yet
+            </Text>
+          </Box>
         ) : null}
         {hasMore ? (
           <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
@@ -1079,7 +1086,7 @@ function HelpContent() {
         <Stack space="space.050">
           <Strong>Starting your shift?</Strong>
           <Text>Open the Start of shift tab.</Text>
-          <Text>1. Read each Must know item and tick "I've read" under it.</Text>
+          <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
           <Text>2. Ask Vicis about anything that isn't clear.</Text>
           <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
         </Stack>
@@ -1092,11 +1099,11 @@ function HelpContent() {
           <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
           <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
           <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
-          <Text>Must know: ranked by plain rules, safety first.</Text>
           <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
-          <Text>Must know: the top items by rank, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
+          <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
           <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
-          <Text>Settings: check Jira again, and find the saved copies of past handovers.</Text>
+          <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
+          <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
         </Stack>
       </Stack>
     </Box>
@@ -2005,7 +2012,7 @@ function App({ onAskVicis }) {
                 onSave={saveNote}
                 onTidy={tidyNote}
                 busy={busy}
-                issues={brief.open ?? []}
+                issues={(live ?? brief).open ?? []}
                 draft={
                   <DraftHandover draft={data.draft} onDraft={draftNote} onPost={postDraft} onDiscard={discardDraft} busy={busy} />
                 }
@@ -2028,15 +2035,13 @@ function App({ onAskVicis }) {
             <Stack space="space.300">
               <Section title="Board up to date">
                 <Text>
-                  {`The board last checked Jira at ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}). It checks again by itself every 15 minutes. Now on: ${clock.current.label}.`}
+                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
                 </Text>
               </Section>
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
               <Section title="Saved copies of past handovers">
                 <Text>
-                  When a shift ends, its handover is saved as a page in Confluence, Atlassian's team wiki, so you can look back
-                  at any shift or show what was handed over in an audit. If a Jira admin checks Jira again later, the page is
-                  updated and Confluence keeps the earlier version in its page history.
+                  Each handover is saved as a Confluence page when its shift ends.
                 </Text>
                 {brief.confluenceUrl ? (
                   <Inline>
@@ -2046,8 +2051,7 @@ function App({ onAskVicis }) {
                   </Inline>
                 ) : (
                   <Text size="small" color="color.text.subtle">
-                    No saved copy for this shift yet: it is saved when the shift ends. If none ever appear, ask a Jira admin to
-                    install Vicis Works in Confluence too.
+                    No saved copy for this shift yet. If none ever appear, ask a Jira admin to install Vicis Works in Confluence.
                   </Text>
                 )}
               </Section>
