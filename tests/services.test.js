@@ -669,7 +669,7 @@ test('the saved Confluence page has the notes left for the next shift, after Mus
   assert.match(pages[0], /Must know[^]*From the outgoing supervisor[^]*Chase stores for the PP top-up\.[^]*Siti Rahman/);
 });
 
-test('new issues are read by ID for an hour, once each, and only from this plant (#181)', async () => {
+test('new issues are read by ID for a day, once each, and only from this plant (#181)', async () => {
   const now = new Date();
   await rememberNew([1, 2], { now });
   const moved = { ...rawIssue(2, []), key: 'OTHER-5' };
@@ -678,8 +678,19 @@ test('new issues are read by ID for an hour, once each, and only from this plant
   const brief = await previewHandover(shift, { now });
   assert.deepEqual(brief.open.map((i) => [i.key, i.summary]).sort(), [['PLANT-1', 'New title'], ['PLANT-3', 'Issue 3']]);
   calls.length = 0;
-  await previewHandover(shift, { now: new Date(now.getTime() + 61 * 60000) });
+  await previewHandover(shift, { now: new Date(now.getTime() + 25 * 3600000) });
   assert.equal(calls.filter((c) => c.path.endsWith('/bulkfetch')).length, 0);
+});
+
+test('on a busy day the newest issues are the ones read by ID (#181)', async () => {
+  const now = new Date();
+  for (let i = 1; i <= 60; i += 1) await rememberNew([i], { now: new Date(now.getTime() - (60 - i) * 60000) });
+  jira = laggingJira([], []);
+  await previewHandover(getShiftAt(now), { now });
+  const asked = calls.find((c) => c.path.endsWith('/bulkfetch')).body.issueIdsOrKeys;
+  assert.equal(asked.length, 50);
+  assert.equal(asked[0], '60');
+  assert.ok(!asked.includes('10'));
 });
 
 // ── Very busy plants (#168) and storage reads (#170) ──

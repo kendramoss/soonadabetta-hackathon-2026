@@ -203,7 +203,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Rules check the AI's writing.** A rough-note write-up must answer the template's required questions, on a line the plant has, and may not contain a number the note didn't ([`src/lib/report.js`](src/lib/report.js)). Tidied notes and drafts on the board are written by fixed rules, not AI ([`src/lib/noteFormat.js`](src/lib/noteFormat.js)).
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 155 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 156 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 

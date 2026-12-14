@@ -1,5 +1,5 @@
 // Issues Vicis Works created a moment ago (#181). Jira's search can miss a new issue for minutes,
-// and in a new project it can find it once and miss it the next time. So for an hour the app reads
+// and in a new project it can find it once and miss it the next time. So for a day the app reads
 // the issues it created by ID, which is always up to date, and adds them to what the search found.
 import apiModule, { route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
@@ -9,15 +9,17 @@ import { SEED_LABEL } from '../lib/demoStory.js';
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
 
-const KEEP_MS = 60 * 60 * 1000;
+const KEEP_MS = 24 * 60 * 60 * 1000;
 const MAX_IDS = 100; // what one bulk read takes
 const prefix = () => `new:${CONFIG.projectKey}:`;
+// Keys are read in A to Z order, so counting down puts the newest first.
+const newestFirst = (now) => String(1e13 - now.getTime()).padStart(13, '0');
 
 /** Remember issues just created. `story`: they are a whole demo story, replacing any earlier one. */
 export async function rememberNew(ids, { story = false, now = new Date() } = {}) {
   const clean = (Array.isArray(ids) ? ids : []).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0).slice(0, MAX_IDS);
   if (!clean.length) return;
-  await kvs.set(`${prefix()}${now.getTime()}:${clean[0]}`, { at: now.toISOString(), ids: clean, story }, { ttl: { value: 1, unit: 'DAYS' } });
+  await kvs.set(`${prefix()}${newestFirst(now)}:${clean[0]}`, { at: now.toISOString(), ids: clean, story }, { ttl: { value: 1, unit: 'DAYS' } });
 }
 
 /**
