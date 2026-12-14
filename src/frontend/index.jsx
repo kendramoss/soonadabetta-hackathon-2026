@@ -613,10 +613,11 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   return (
     <Box xcss={draftBox}>
       <Stack space="space.100">
-        <Inline space="space.100" alignBlock="center" spread="space-between">
-          <Label labelFor="vicis-draft">Draft handover. Change anything, then post it.</Label>
+        {/* The tag on its own row: beside the label it was cut off in the side panel. */}
+        <Inline>
           <Lozenge appearance="inprogress">Not posted yet</Lozenge>
         </Inline>
+        <Label labelFor="vicis-draft">Draft handover. Change anything, then post it.</Label>
         {draft.replaces ? (
           <Text size="small" color="color.text.subtle">
             {`Your ${plural(draft.replaces, 'earlier note')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any note it still contains word for word, so the next shift reads each thing once.`}
