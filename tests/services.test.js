@@ -62,9 +62,11 @@ const requester = () => ({
   requestConfluence: async () => respond({ status: 404 }),
 });
 const api = { asApp: requester, asUser: requester };
+// Atlassian's personal data report: each test sets `report` to answer it.
+let report = async () => [];
 mock.module('@forge/api', {
   defaultExport: api,
-  namedExports: { route: (strings, ...vals) => strings.reduce((s, str, i) => s + str + (i < vals.length ? encodeURIComponent(vals[i]) : ''), '') },
+  namedExports: { privacy: { reportPersonalData: (people) => report(people) }, route: (strings, ...vals) => strings.reduce((s, str, i) => s + str + (i < vals.length ? encodeURIComponent(vals[i]) : ''), '') },
 });
 // Resolver handlers are kept by name, so tests can call them as the board does.
 const resolvers = {};
@@ -684,4 +686,175 @@ test('scheduler: after publishing, later runs read the small mark, not the hando
   calls.length = 0;
   assert.deepEqual(await runScheduledHandover(soon), { skipped: 'already generated', shift: shift.key });
   assert.equal(calls.length, 0);
+});
+
+// ── Personal data report (#176) ──
+const { runPrivacyReport, rememberPeople } = await import('../src/services/privacy.js');
+const { getBrief: readBrief, saveBrief, addSignoff, addReads } = await import('../src/services/store.js');
+const { previewHandover, generateHandover } = await import('../src/services/handover.js');
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+const item = (key, extra = {}) => ({ key, summary: key, category: 'breakdown', assignee: null, lastCommentBy: null, photos: [], ...extra });
+const smallBrief = (key, open) => ({
+  generatedAt: NOW.toISOString(), shift: { key, label: key }, open, mustKnow: open.slice(0, 1), carryOvers: [], newThisShift: [], resolvedThisShift: [], gaps: [], counts: {},
+});
+
+test('privacy: nobody stored means no report', async () => {
+  report = async () => assert.fail('should not report');
+  assert.deepEqual(await runPrivacyReport(NOW), { skipped: 'nobody stored' });
+});
+
+test('privacy: every way of storing a person puts them on the list, with the oldest date', async () => {
+  jira = plantJira();
+  await addReads('s1', 'acc-read', ['PLANT-1']);
+  await addNote('s1', { text: 'x', by: 'Siti', accountId: 'acc-note', at: '2026-12-01T00:00:00Z' });
+  await addNote('s2', { text: 'y', by: 'Siti', accountId: 'acc-note', at: '2026-12-05T00:00:00Z' });
+  await addNote('s2', { text: 'demo', by: 'Raj', accountId: null }); // the demo story's made-up person
+  await addSignoff({ event: 'signed', accountId: 'acc-sign', displayName: 'Siti', at: NOW.toISOString() });
+  await saveBrief(smallBrief('s1', [item('PLANT-1', { assignee: 'Mei' })]), { 'acc-owner': 'Mei' });
+  let sent;
+  report = async (people) => ((sent = people), []);
+  assert.deepEqual(await runPrivacyReport(NOW), { reported: 4, closed: 0, updated: 0 });
+  assert.deepEqual(sent.map((p) => p.accountId).sort(), ['acc-note', 'acc-owner', 'acc-read', 'acc-sign']);
+  assert.equal(sent.find((p) => p.accountId === 'acc-note').updatedAt, '2026-12-01T00:00:00Z');
+});
+
+test('privacy: one report a week, not one an hour', async () => {
+  await rememberPeople(['acc-1']);
+  let reports = 0;
+  report = async () => ((reports += 1), []);
+  await runPrivacyReport(NOW);
+  assert.deepEqual(await runPrivacyReport(new Date(NOW.getTime() + 60 * 60 * 1000)), { skipped: 'not due' });
+  await runPrivacyReport(new Date(NOW.getTime() + WEEK));
+  assert.equal(reports, 2);
+});
+
+test('privacy: a closed account is erased everywhere, and the records stay', async () => {
+  const at = NOW.toISOString();
+  const who = { accountId: 'acc-x', displayName: 'Dan Lim', at };
+  await addNote('s1', { text: 'Keep it at 80%', by: 'Dan Lim', accountId: 'acc-x', at });
+  await addNote('s1', { text: 'Mine', by: 'Siti', accountId: 'acc-1', at });
+  store.set('notes:PLANT:s0', [{ text: 'old', by: 'Dan Lim', accountId: 'acc-x' }]);
+  store.set('ack:PLANT:s1', who);
+  store.set('ack:MILL:s9', who); // a project the plant used before
+  await addSignoff({ event: 'signed', shift: 'Night', ...who, confirmed: [{ key: 'PLANT-1' }] });
+  await addReads('s1', 'acc-x', ['PLANT-1']);
+  await addReads('s1', 'acc-1', ['PLANT-1']);
+  store.set('lang:acc-x', 'Malay');
+  const open = [item('PLANT-1', {
+    assignee: 'Dan Lim', lastCommentBy: 'Siti', photos: [{ id: '1', name: 'leak.jpg', by: 'Dan Lim' }], seenBefore: { count: 1, last: { key: 'PLANT-0', by: 'Dan Lim', fix: 'TC-3' } },
+  })];
+  await saveBrief(smallBrief('s1', open), { 'acc-x': 'Dan Lim', 'acc-1': 'Siti' });
+  report = async () => [{ accountId: 'acc-x', status: 'closed' }];
+  assert.deepEqual(await runPrivacyReport(NOW), { reported: 2, closed: 1, updated: 0, done: true });
+
+  const left = JSON.stringify([...store.entries()]);
+  assert.equal(left.includes('acc-x'), false);
+  assert.equal(left.includes('Dan Lim'), false);
+  const brief = await readBrief('s1');
+  assert.equal(brief.acknowledgement.displayName, 'Former user');
+  assert.equal(brief.open[0].lastCommentBy, 'Siti');
+  assert.equal(brief.open[0].seenBefore.last.fix, 'TC-3');
+  assert.deepEqual(brief.notes.map((n) => n.by).sort(), ['Former user', 'Siti']);
+  const [signed] = await getSignoffs({ since: new Date(0) });
+  assert.deepEqual([signed.displayName, signed.confirmed[0].key], ['Former user', 'PLANT-1']);
+  assert.ok(store.has('reads:PLANT:s1:acc-1'));
+});
+
+test('privacy: a changed name is updated, and reported with its new date', async () => {
+  jira = plantJira(); // Jira now says Siti Rahman
+  await addNote('s1', { text: 'x', by: 'Siti Ali', accountId: 'acc-1', at: '2026-12-01T00:00:00Z' });
+  await saveBrief(smallBrief('s1', [item('PLANT-1', { assignee: 'Siti Ali' })]), { 'acc-1': 'Siti Ali' });
+  report = async () => [{ accountId: 'acc-1', status: 'updated' }];
+  assert.equal((await runPrivacyReport(NOW)).updated, 1);
+  const brief = await readBrief('s1');
+  assert.equal(brief.notes[0].by, 'Siti Rahman');
+  assert.equal(brief.open[0].assignee, 'Siti Rahman');
+  assert.ok(store.get('person:acc-1').at > '2026-12-01T00:00:00Z');
+});
+
+test('privacy: if Jira cannot give the new name, nothing is lost and it is asked again', async () => {
+  jira = () => ({ status: 503 });
+  await addNote('s1', { text: 'x', by: 'Siti Ali', accountId: 'acc-1', at: '2026-12-01T00:00:00Z' });
+  report = async () => [{ accountId: 'acc-1', status: 'updated' }];
+  await runPrivacyReport(NOW);
+  assert.equal((await getNotes('s1'))[0].by, 'Siti Ali');
+  assert.equal(store.get('person:acc-1').at, '2026-12-01T00:00:00Z');
+});
+
+test('privacy: when two people share a name, a rename never puts it on the wrong one', async () => {
+  jira = plantJira();
+  await saveBrief(smallBrief('s1', [item('PLANT-1', { assignee: 'Ali' })]), { 'acc-1': 'Ali', 'acc-2': 'Ali' });
+  report = async () => [{ accountId: 'acc-1', status: 'updated' }];
+  await runPrivacyReport(NOW);
+  assert.equal((await readBrief('s1')).open[0].assignee, null);
+});
+
+test('privacy: a failed report waits, then tries again', async () => {
+  await rememberPeople(['acc-1']);
+  report = async () => Promise.reject({ status: 429, headers: { get: () => '7200' } });
+  assert.deepEqual(await runPrivacyReport(NOW), { failed: true });
+  assert.equal(store.get('privacy:next'), new Date(NOW.getTime() + 2 * 60 * 60 * 1000).toISOString());
+  report = async () => [];
+  assert.equal((await runPrivacyReport(new Date(NOW.getTime() + 2 * 60 * 60 * 1000))).reported, 1);
+});
+
+test('privacy: a big clean-up stops when its time is up and carries on next hour', async () => {
+  for (let n = 0; n < 25; n += 1) await saveBrief(smallBrief(`s${n}`, [item('PLANT-1', { assignee: 'Dan Lim' })]), { 'acc-x': 'Dan Lim' });
+  report = async () => [{ accountId: 'acc-x', status: 'closed' }];
+  const realNow = Date.now;
+  let clock = realNow();
+  Date.now = () => (clock += 20_000); // every look at the clock: 20 seconds gone
+  try {
+    assert.equal((await runPrivacyReport(NOW)).done, false);
+    assert.equal(JSON.stringify([...store.values()]).includes('Dan Lim'), true);
+    report = async () => assert.fail('no new report while a clean-up is under way');
+    let runs = 0;
+    while (!(await runPrivacyReport(NOW)).done) assert.ok((runs += 1) < 20);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(JSON.stringify([...store.entries()]).match(/Dan Lim|acc-x/), null);
+  assert.equal(store.has('privacy:job'), false);
+});
+
+test('privacy: a handover keeps account IDs in storage only, never for the board or agents', async () => {
+  const user = (accountId, displayName, accountType = 'atlassian') => ({ accountId, displayName, accountType });
+  const issue = {
+    key: 'PLANT-1',
+    fields: {
+      summary: 'Leak', labels: ['safety'], created: '2026-12-07T20:00:00Z', updated: '2026-12-07T20:00:00Z', status: { name: 'Open', statusCategory: { key: 'new' } },
+      assignee: user('acc-a', 'Mei'),
+      comment: { comments: [{ body: 'Taped off', author: user('acc-bot', 'Some app', 'app'), created: '2026-12-07T21:00:00Z' }] },
+      attachment: [{ id: '5', mimeType: 'image/png', filename: 'a.png', author: user('acc-p', 'Raj K') }, { id: '6', mimeType: 'image/png', filename: 'b.png', author: user('acc-gone', 'Former user') }],
+    },
+  };
+  const base = plantJira();
+  jira = (call) => (call.path.includes('/search') ? { body: { issues: [issue], isLast: true } } : base(call));
+  const shift = getPreviousShift(NOW);
+  assert.equal(JSON.stringify(await previewHandover(shift, { now: NOW })).includes('acc-'), false);
+  const brief = await generateHandover(shift, { now: NOW, publish: false });
+  assert.equal(brief.open[0].assignee, 'Mei');
+  assert.equal(JSON.stringify(brief).includes('acc-'), false);
+  assert.deepEqual(store.get(`brief:PLANT:${shift.key}`).people, { 'acc-a': 'Mei', 'acc-p': 'Raj K' });
+  assert.deepEqual([...store.keys()].filter((k) => k.startsWith('person:')).sort(), ['person:acc-a', 'person:acc-p']);
+});
+
+test('privacy: the Confluence installation never reports', async () => {
+  const { privacyHandler } = await import('../src/index.js');
+  await rememberPeople(['acc-1']);
+  report = async () => assert.fail('should not report');
+  assert.match((await privacyHandler({}, { installContext: 'ari:cloud:confluence::site/abc' })).body, /confluence installation/);
+});
+
+test('privacy: people stored before the report existed are found once', async () => {
+  store.set('note:PLANT:s1:x', { text: 'x', by: 'A', accountId: 'acc-n', at: '2026-11-01T00:00:00Z' });
+  store.set('notes:PLANT:s0', [{ text: 'x', by: 'A', accountId: 'acc-n', at: '2026-10-01T00:00:00Z' }, { text: 'demo', accountId: null }]);
+  store.set('reads:PLANT:s1:557058:abc-1', ['PLANT-1']);
+  store.set('lang:acc-l', 'Malay');
+  let sent;
+  report = async (people) => ((sent = people), []);
+  await runPrivacyReport(NOW);
+  assert.deepEqual(sent.map((p) => p.accountId).sort(), ['557058:abc-1', 'acc-l', 'acc-n']);
+  assert.equal(sent.find((p) => p.accountId === 'acc-n').updatedAt, '2026-10-01T00:00:00Z');
 });

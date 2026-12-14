@@ -2,6 +2,7 @@
 import { handler as resolverHandler } from './resolvers/index.js';
 import { runScheduledHandover } from './services/handover.js';
 import { loadSettings } from './services/settings.js';
+import { runPrivacyReport } from './services/privacy.js';
 import { checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { writeUpReport } from './services/report.js';
@@ -26,6 +27,17 @@ export async function schedulerHandler(_event, context) {
   // Runs every 5 minutes: log only what it did, not every skip.
   if (!result.skipped) console.log('Vicis scheduler:', JSON.stringify(result));
   // Scheduled triggers expect an HTTP-style response.
+  return { statusCode: 200, statusText: 'OK', body: JSON.stringify(result) };
+}
+
+/** Every hour: Atlassian's weekly report of stored account IDs, and the clean-up it asks for (#176). */
+export async function privacyHandler(_event, context) {
+  // Only the Jira installation stores anything about people (see schedulerHandler).
+  if (String(context?.installContext ?? '').includes(':confluence:')) {
+    return { statusCode: 200, statusText: 'OK', body: JSON.stringify({ skipped: 'confluence installation' }) };
+  }
+  const result = await runPrivacyReport();
+  if (!result.skipped) console.log('Vicis privacy report:', JSON.stringify(result));
   return { statusCode: 200, statusText: 'OK', body: JSON.stringify(result) };
 }
 

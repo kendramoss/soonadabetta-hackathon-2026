@@ -167,7 +167,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 |---|---|
 | `jira:globalPage` (UI Kit) | The Shift Board |
 | `jira:issueGlance` | *Happened before?* on each plant issue |
-| `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence |
+| `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence; reports stored account IDs to Atlassian every week |
 | `rovo:agent` + 8 `action`s | Vicis: read the shift, draft and format notes, take the turn, leave notes, write up reports; Rovo asks the person to confirm each write |
 | `rovo:mcp` | The same eight actions as MCP tools, with an open `SKILL.md` |
 | `llm` (Forge LLM) | Built, and switched off in this release: Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
@@ -248,6 +248,7 @@ If your site already has a `PLANT` project, change the project key under Plant s
 | `write:page:confluence` | Write each shift's handover page |
 | `write:space:confluence`, `write:label:confluence`, `read:label:confluence`, `write:confluence-content` | **Set up demo data** only: create the demo space and label its pages |
 | `storage:app` | Keep handovers, notes, read ticks, the turn record and Plant settings |
+| `report:personal-data` | Tell Atlassian which account IDs the app stores, and hear which accounts were closed or changed |
 
 The project and space scopes are used only when a Jira admin clicks **Set up demo data** or **Reset demo story**.
 
@@ -299,6 +300,8 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 ## Privacy and data
 
 Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift, the notes people leave, who ticked which item as read, who took the turn (the sign-off history), and each person's reading language. People are stored by their Atlassian account ID and display name. The board sends no text to an AI. What you ask in Rovo chat is handled by Atlassian's Rovo; another agent you connect over MCP uses its own AI. Nothing is deleted on a schedule: handovers, notes and the sign-off history are kept while the app is installed, so the record stays complete. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
+
+**When someone leaves.** Once a week the app tells Atlassian which account IDs it stores, as Atlassian asks of every app that keeps personal data. If an account was closed, the app removes that person's name and account ID from handovers, notes, turns, read ticks and the sign-off history, and shows "Former user" instead. The record itself stays. If a name changed, the app updates it. It does not change names typed inside a note, Jira comments or Confluence pages: those belong to the site.
 
 ## Why we built it
 
