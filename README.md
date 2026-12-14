@@ -9,7 +9,7 @@ When a shift ends, Vicis Works turns that shift's Jira issues into a short hando
 - **Remembers past fixes.** When a machine breaks the same way again, the board shows how it was fixed last time.
 - **Where your team already works.** The same handover is on a Jira board, in Rovo chat, in Confluence, and in any AI agent that connects over MCP.
 
-It runs entirely on Atlassian, so plant data never leaves your site. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
+It runs entirely on Atlassian, with no outside servers. Outside AI agents can connect only if a site admin turns that on. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
 **How it differs:** plant logbooks and maintenance apps (Shiftconnector, j5, MaintainX) sit outside Jira, so teams type everything twice. Other Jira handover apps are made for someone going on leave. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
