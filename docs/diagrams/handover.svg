@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b7fb5"/></marker>
+  </defs>
+  <rect width="1200" height="640" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">How a handover moves with Vicis Works</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">From the work already logged in Jira to a turn taken, signed and kept.</text>
+
+  <!-- step boxes -->
+  <g font-size="18" fill="#1b2430">
+    <rect x="48" y="140" width="250" height="190" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/>
+    <text x="70" y="178" font-size="15" font-weight="700" fill="#0c66e4">1 · During the shift</text>
+    <text x="70" y="212" font-weight="700">Work is logged in Jira</text>
+    <text x="70" y="244" fill="#4a5563">Breakdowns, safety issues,</text>
+    <text x="70" y="268" fill="#4a5563">quality holds, comments,</text>
+    <text x="70" y="292" fill="#4a5563">as the plant already does</text>
+
+    <rect x="338" y="140" width="250" height="190" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/>
+    <text x="360" y="178" font-size="15" font-weight="700" fill="#0c66e4">2 · End of shift</text>
+    <text x="360" y="212" font-weight="700">Outgoing leaves notes</text>
+    <text x="360" y="244" fill="#4a5563">On the issue it concerns,</text>
+    <text x="360" y="268" fill="#4a5563">signed with their name;</text>
+    <text x="360" y="292" fill="#4a5563">gaps are named for them</text>
+
+    <rect x="628" y="140" width="250" height="190" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/>
+    <text x="650" y="178" font-size="15" font-weight="700" fill="#0c66e4">3 · Shift ends</text>
+    <text x="650" y="212" font-weight="700">Vicis builds the handover</text>
+    <text x="650" y="244" fill="#4a5563">Ranked by plain rules:</text>
+    <text x="650" y="268" fill="#4a5563">safety, lines down, quality,</text>
+    <text x="650" y="292" fill="#4a5563">then breakdowns</text>
+
+    <rect x="918" y="140" width="234" height="190" rx="10" fill="#e3f8ee" stroke="#1b8a5a" stroke-width="2.5"/>
+    <text x="940" y="178" font-size="15" font-weight="700" fill="#1b8a5a">4 · Next shift starts</text>
+    <text x="940" y="212" font-weight="700">Take the turn</text>
+    <text x="940" y="244" fill="#4a5563">Each Must know item is</text>
+    <text x="940" y="268" fill="#4a5563">read and signed first</text>
+  </g>
+  <g stroke="#5b7fb5" stroke-width="2.5" fill="none" marker-end="url(#a)">
+    <path d="M300 235H334"/><path d="M590 235H624"/><path d="M880 235H914"/>
+  </g>
+
+  <!-- channels -->
+  <text x="48" y="398" font-size="19" font-weight="700" fill="#1b2430">The same handover, wherever people look</text>
+  <g font-size="17" fill="#1b2430">
+    <rect x="48" y="420" width="262" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="68" y="456" font-weight="700">Shift Board in Jira</text>
+    <text x="68" y="484" fill="#4a5563">Start of shift, Lines,</text>
+    <text x="68" y="508" fill="#4a5563">End of shift</text>
+
+    <rect x="330" y="420" width="262" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="350" y="456" font-weight="700">Vicis in Rovo chat</text>
+    <text x="350" y="484" fill="#4a5563">"Has Moulder-07</text>
+    <text x="350" y="508" fill="#4a5563">overheated before?"</text>
+
+    <rect x="612" y="420" width="262" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="632" y="456" font-weight="700">Any MCP agent</text>
+    <text x="632" y="484" fill="#4a5563">Eight tools and an</text>
+    <text x="632" y="508" fill="#4a5563">open SKILL.md</text>
+
+    <rect x="894" y="420" width="258" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+    <text x="914" y="456" font-weight="700">Confluence record</text>
+    <text x="914" y="484" fill="#4a5563">One page per handover,</text>
+    <text x="914" y="508" fill="#4a5563">kept as handed over</text>
+  </g>
+  <text x="48" y="596" font-size="16" fill="#4a5563">Plant memory runs through all four: when a machine fails the same way again, last time's fix comes with it.</text>
+</svg>

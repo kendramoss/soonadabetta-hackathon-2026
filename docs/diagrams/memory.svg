@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <rect width="1200" height="580" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Plant memory: Moulder-07 has done this before</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">Same machine, same kind of failure, in the last 120 days: last time's fix comes with tonight's alarm.</text>
+
+  <line x1="80" y1="250" x2="1120" y2="250" stroke="#c9d1da" stroke-width="4"/>
+  <circle cx="160" cy="250" r="12" fill="#8a96a6"/>
+  <circle cx="560" cy="250" r="12" fill="#8a96a6"/>
+  <circle cx="1040" cy="250" r="16" fill="#0c66e4"/>
+  <g font-size="17" font-weight="700" fill="#4a5563">
+    <text x="160" y="214" text-anchor="middle">88 days ago</text>
+    <text x="560" y="214" text-anchor="middle">41 days ago</text>
+    <text x="1040" y="210" text-anchor="middle" fill="#0c66e4">Tonight, 03:10</text>
+  </g>
+
+  <g font-size="17">
+    <rect x="48" y="290" width="340" height="132" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="1.5"/>
+    <text x="68" y="324" font-weight="700" fill="#1b2430">Temperature alarm</text>
+    <text x="68" y="354" fill="#4a5563">Cooling tower pump had tripped.</text>
+    <text x="68" y="380" fill="#4a5563">Fix: reset the pump.</text>
+
+    <rect x="408" y="290" width="380" height="132" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="1.5"/>
+    <text x="428" y="324" font-weight="700" fill="#1b2430">Overheating, zone 3</text>
+    <text x="428" y="354" fill="#4a5563">Failing thermocouple TC-3 and a</text>
+    <text x="428" y="378" fill="#4a5563">partly blocked cooling filter.</text>
+    <text x="428" y="402" fill="#4a5563">Fix: replaced TC-3, cleaned filter.</text>
+
+    <rect x="808" y="290" width="344" height="132" rx="10" fill="#eaf2ff" stroke="#0c66e4" stroke-width="2.5"/>
+    <text x="828" y="324" font-weight="700" fill="#1b2430">Zone 3 at 265°C</text>
+    <text x="828" y="354" fill="#4a5563">Filter cleaned, back at 80% speed</text>
+    <text x="828" y="378" fill="#4a5563">until TC-3 is checked</text>
+  </g>
+
+  <rect x="408" y="452" width="744" height="88" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
+  <text x="428" y="486" font-size="18" font-weight="700" fill="#1b2430">Happened before? 2 times in 120 days</text>
+  <text x="428" y="514" font-size="17" fill="#4a5563">Last time: failing TC-3 and a blocked filter. On the board, the issue and in Vicis.</text>
+  <path d="M560 436V452" stroke="#5b7fb5" stroke-width="2"/>
+  <path d="M980 436V452" stroke="#5b7fb5" stroke-width="2"/>
+</svg>

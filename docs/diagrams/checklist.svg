@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b7fb5"/></marker></defs>
+  <rect width="1200" height="600" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Read and sign, before you take the turn</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">The Start of shift checklist, as the incoming supervisor sees it.</text>
+
+  <!-- checklist card -->
+  <rect x="48" y="130" width="640" height="420" rx="14" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/>
+  <text x="76" y="172" font-size="20" font-weight="700" fill="#1b2430">Must know</text>
+  <text x="560" y="172" font-size="17" fill="#4a5563">2 of 3 read</text>
+  <rect x="76" y="186" width="584" height="8" rx="4" fill="#dfe4ea"/>
+  <rect x="76" y="186" width="389" height="8" rx="4" fill="#0c66e4"/>
+
+  <g font-size="18">
+    <rect x="76" y="214" width="584" height="74" rx="10" fill="#ffffff" stroke="#c9d1da" stroke-width="1.5"/>
+    <rect x="96" y="236" width="28" height="28" rx="6" fill="#0c66e4"/><path d="M103 250l6 6 10-12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="140" y="236" width="70" height="28" rx="5" fill="#fff1ee" stroke="#c8341f" stroke-width="1.5"/><text x="152" y="256" font-size="15" font-weight="700" fill="#c8341f">Safety</text>
+    <text x="224" y="257" fill="#1b2430">Oil leak on the walkway by Conveyor-2</text>
+
+    <rect x="76" y="300" width="584" height="74" rx="10" fill="#ffffff" stroke="#c9d1da" stroke-width="1.5"/>
+    <rect x="96" y="322" width="28" height="28" rx="6" fill="#0c66e4"/><path d="M103 336l6 6 10-12" stroke="#fff" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="140" y="322" width="112" height="28" rx="5" fill="#eaf2ff" stroke="#0c66e4" stroke-width="1.5"/><text x="152" y="342" font-size="15" font-weight="700" fill="#0c66e4">Quality hold</text>
+    <text x="266" y="343" fill="#1b2430">Short shots on batch 4471</text>
+
+    <rect x="76" y="386" width="584" height="74" rx="10" fill="#ffffff" stroke="#c9d1da" stroke-width="1.5"/>
+    <rect x="96" y="408" width="28" height="28" rx="6" fill="#ffffff" stroke="#8a96a6" stroke-width="2"/>
+    <rect x="140" y="408" width="98" height="28" rx="5" fill="#f3f5f7" stroke="#8a96a6" stroke-width="1.5"/><text x="152" y="428" font-size="15" font-weight="700" fill="#4a5563">Breakdown</text>
+    <text x="252" y="429" fill="#1b2430">Moulder-07 overheating, zone 3</text>
+  </g>
+
+  <rect x="76" y="478" width="214" height="48" rx="8" fill="#dfe4ea"/>
+  <path d="M100 496h14v14h-14z" fill="#8a96a6"/><path d="M103 496v-4a4 4 0 0 1 8 0v4" stroke="#8a96a6" stroke-width="2.5" fill="none"/>
+  <text x="124" y="509" font-size="18" font-weight="700" fill="#6b7685">Take the turn</text>
+  <text x="306" y="509" font-size="16" fill="#4a5563">One item left to read</text>
+
+  <!-- notes -->
+  <g font-size="18" fill="#1b2430">
+    <text x="760" y="214" font-weight="700">The top three by the ranking rules</text>
+    <text x="760" y="240" fill="#4a5563" font-size="16">Safety first, then lines down, quality,</text>
+    <text x="760" y="262" fill="#4a5563" font-size="16">then breakdowns</text>
+
+    <text x="760" y="314" font-weight="700">Plus every other open safety</text>
+    <text x="760" y="338" font-weight="700">or line-down item</text>
+    <text x="760" y="364" fill="#4a5563" font-size="16">However many there are</text>
+
+    <text x="760" y="418" font-weight="700" fill="#1b8a5a">Unlocks when every item is ticked</text>
+    <text x="760" y="444" fill="#4a5563" font-size="16">Then the turn records who took</text>
+    <text x="760" y="466" fill="#4a5563" font-size="16">over, and when</text>
+  </g>
+  <g stroke="#5b7fb5" stroke-width="2" fill="none" marker-end="url(#a)">
+    <path d="M750 236C720 236 712 250 694 250"/><path d="M750 414C720 414 712 502 694 502"/>
+  </g>
+</svg>
