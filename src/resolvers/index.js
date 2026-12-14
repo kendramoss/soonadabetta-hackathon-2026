@@ -147,7 +147,12 @@ define('demoSetup', async ({ payload, context }) => {
     }
     return setupProject(context.accountId);
   }
-  if (step === 'issue') return setupIssue(shiftKey, Number(index));
+  if (step === 'issue') {
+    const made = await setupIssue(shiftKey, Number(index));
+    // So that a setup stopped halfway can be cleaned up by the next try.
+    await rememberNew([made.id]);
+    return made;
+  }
   if (step === 'confluence') return setupConfluence();
   if (step === 'finish') {
     const now = new Date();

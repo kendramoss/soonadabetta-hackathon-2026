@@ -1,14 +1,15 @@
 // Workflow checks (#123): two validators a Jira admin can put on a transition in the plant's
 // own workflow. Each returns { result, errorMessage } as jira:workflowValidator expects.
 import { normaliseIssue } from '../lib/brief.js';
-import { searchIssues } from './jira.js';
+import { readIssue } from './jira.js';
 import { getLatestBrief } from './store.js';
 
 const NEEDS_FIX = new Set(['breakdown', 'line-down']);
 
 async function loadIssue(key) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key ?? '')) return null;
-  const [raw] = await searchIssues(`key = "${key}"`, { max: 1 });
+  // By key, not a search: the fix comment may have been added a second ago.
+  const raw = await readIssue(key);
   return raw ? normaliseIssue(raw) : null;
 }
 

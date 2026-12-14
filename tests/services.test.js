@@ -91,6 +91,9 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { rememberNew } = await import('../src/services/fresh.js');
+const { setupProject } = await import('../src/services/demo.js');
+const { lineHistory } = await import('../src/actions/index.js');
+const { checkFixRequired } = await import('../src/services/workflowChecks.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
 
@@ -368,8 +371,7 @@ test('plant memory for one issue: same machine, same kind, earlier, newest fix f
 
 test('the issue glance says when an issue is not in the plant project', async () => {
   assert.deepEqual(await issueMemory('OTHER-1'), { inPlant: false, projectKey: 'PLANT' });
-  const search = calls.find((c) => c.path === '/rest/api/3/search/jql');
-  assert.match(search.body.jql, /project = "PLANT" AND key = "OTHER-1"/);
+  assert.equal(calls.length, 0, 'and reads nothing from the other project');
 });
 
 // ── Efficiency (#86, #87, #88) ──
@@ -680,6 +682,36 @@ test('new issues are read by ID for a day, once each, and only from this plant (
   calls.length = 0;
   await previewHandover(shift, { now: new Date(now.getTime() + 25 * 3600000) });
   assert.equal(calls.filter((c) => c.path.endsWith('/bulkfetch')).length, 0);
+});
+
+test('new issues are found by key and in past fixes while the search is behind (#183)', async () => {
+  const now = new Date();
+  const ago = (days) => new Date(now - days * 86400000).toISOString();
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: ago(0.1) });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: ago(40) });
+  const deleted = [];
+  const lagging = laggingJira([open, fixed]);
+  jira = (call) => {
+    const key = call.path.match(/^\/rest\/api\/3\/issue\/(PLANT-\d+)(\?|$)/)?.[1];
+    if (call.method === 'DELETE') return deleted.push(key), { status: key === 'PLANT-2' ? 404 : 204 };
+    if (key) return key === 'PLANT-1' ? { body: open } : { status: 404 };
+    if (/component/.test(call.path)) return { body: [] };
+    return lagging(call);
+  };
+  await rememberNew([1, 2], { story: true, now });
+  // "Happened before?" on the issue.
+  const glance = await issueMemory('PLANT-1');
+  assert.equal(glance.inPlant, true);
+  assert.equal(glance.memory.last.key, 'PLANT-2');
+  // What Ask Vicis and other agents get.
+  const { history } = await lineHistory({ machine: 'moulder-07' });
+  assert.deepEqual(history.map((i) => i.key), ['PLANT-1', 'PLANT-2']);
+  // A workflow check reads the issue itself.
+  assert.equal((await checkFixRequired({ issue: { key: 'PLANT-1' } })).result, false, 'no fix comment yet');
+  // Reset demo story deletes them too, and one that is already gone doesn't stop it.
+  const { removed } = await setupProject('acc-1');
+  assert.deepEqual(deleted, ['PLANT-1', 'PLANT-2']);
+  assert.equal(removed, 2);
 });
 
 test('on a busy day the newest issues are the ones read by ID (#181)', async () => {

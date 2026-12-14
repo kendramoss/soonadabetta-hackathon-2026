@@ -56,6 +56,16 @@ export async function searchPages(jql, { max = 300, map = (issue) => issue } = {
   return { issues, more: !!nextPageToken };
 }
 
+/** One issue by key, always up to date (a search can be minutes behind). Null when there is none. */
+export async function readIssue(key) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=${ISSUE_FIELDS.join(',')}&properties=vicis`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Reading ${key} failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return res.json();
+}
+
 /** About how many issues match (Jira's fast count), or null when Jira can't say. */
 export async function countIssues(jql) {
   try {

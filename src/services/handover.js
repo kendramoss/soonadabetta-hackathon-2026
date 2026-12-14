@@ -2,7 +2,7 @@ import { CONFIG } from '../lib/config.js';
 import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brief.js';
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
+import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
 import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
@@ -26,17 +26,21 @@ const HISTORY_DAYS = 120;
 const KIND = { 'line-down': 'failure', breakdown: 'failure' };
 export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
+/** A plant search plus the issues Vicis Works just created, which the search can miss (#181, #183). */
+export async function searchWithNew(jql, { max, fresh } = {}) {
+  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newIssues(ISSUE_FIELDS)]);
+  return [...issues, ...raw.filter((r) => !skip(r))];
+}
+
 /** Fixed issues on these machines, newest first (null when Jira can't be searched). */
 async function pastFixes(machines, siteUrl, fresh) {
   const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
   try {
-    const raw = await searchIssues(
+    const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
-      { max: 100 },
+      { max: 100, fresh },
     );
-    const { issues, skip } = fresh ?? (await newIssues(ISSUE_FIELDS));
-    const added = issues.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && machines.includes(i.machine));
-    return [...added, ...raw.filter((r) => !skip(r)).map((r) => normaliseIssue(r, siteUrl))];
+    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && machines.includes(i.machine));
   } catch (err) {
     console.warn('Machine history lookup failed', err);
     return null;
@@ -79,11 +83,11 @@ export function memoryFor(issue, past, now) {
 /** Every fixed plant issue in the history window, for "looks like" matching (null if Jira fails). */
 async function allPastFixes(siteUrl) {
   try {
-    const raw = await searchIssues(
+    const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND resolved >= -${HISTORY_DAYS}d ORDER BY resolved DESC`,
       { max: 300 },
     );
-    return raw.map((r) => normaliseIssue(r, siteUrl));
+    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done);
   } catch (err) {
     console.warn('Past fixes lookup failed', err);
     return null;
@@ -103,10 +107,12 @@ export async function similarPast(issue, { siteUrl, exclude = [] } = {}) {
 
 /** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
 export async function issueMemory(issueKey, { now = new Date() } = {}) {
-  const siteUrl = await getSiteUrl();
-  const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
-  if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
-  const issue = normaliseIssue(raw[0], siteUrl);
+  const none = { inPlant: false, projectKey: CONFIG.projectKey };
+  if (!issueKey.startsWith(`${CONFIG.projectKey}-`)) return none;
+  const [siteUrl, raw] = await Promise.all([getSiteUrl(), readIssue(issueKey)]);
+  // An issue moved out of the plant still answers to its old key.
+  if (!raw?.key?.startsWith(`${CONFIG.projectKey}-`)) return none;
+  const issue = normaliseIssue(raw, siteUrl);
   const past = issue.machine ? await pastFixes([issue.machine], siteUrl) : [];
   const memory = issue.machine && past ? memoryFor(issue, past, now) : null;
   // Rule matches are shown already: "looks like" adds only the others.

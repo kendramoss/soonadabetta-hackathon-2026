@@ -15,6 +15,7 @@ import {
   issueFields,
 } from '../lib/demoStory.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
+import { newIssues } from './fresh.js';
 import { countIssues } from './jira.js';
 
 // CommonJS interop: see src/resolvers/index.js.
@@ -117,10 +118,15 @@ async function removeSeededIssues() {
     }),
     'Finding old demo issues',
   );
-  for (const issue of found?.issues ?? []) {
-    await body(await jira(route`/rest/api/3/issue/${issue.key}`, { method: 'DELETE' }), `Deleting ${issue.key}`);
+  // Plus the demo issues made in the last day, which the search can still miss (#183).
+  const recent = (await newIssues(['labels'])).issues.filter((i) => i.fields?.labels?.includes(SEED_LABEL));
+  const keys = [...new Set([...(found?.issues ?? []), ...recent].map((i) => i.key))];
+  for (const key of keys) {
+    const res = await jira(route`/rest/api/3/issue/${key}`, { method: 'DELETE' });
+    // Already gone: the search can also still list an issue that was deleted.
+    if (res.status !== 404) await body(res, `Deleting ${key}`);
   }
-  return found?.issues?.length ?? 0;
+  return keys.length;
 }
 
 /** Step 1: project, components, and a clean slate. Fixes the shift the story is anchored on. */
