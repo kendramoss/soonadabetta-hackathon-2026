@@ -29,7 +29,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 
 ## One night on Line 3
 
-This is the demo story the app sets up on your own site, placed on the shift that just ended.
+This is a made-up demo story, not a real plant. The app sets it up on your own site, placed on the shift that just ended.
 
 At 00:30 a hydraulic oil leak spreads across the walkway beside Conveyor-2. At 03:10 Moulder-07's barrel zone 3 hits 265°C. Maintenance finds the cooling water filter half blocked, cleans it and restarts at 80% speed, with one rule: don't go back to full speed until thermocouple TC-3 is checked. At 04:00 quality quarantines 1,200 cap housings with short shots. At 06:35 Raj, the night supervisor, leaves a note: keep Moulder-07 at 80%.
 
@@ -90,7 +90,7 @@ A plant on three shifts hands over three times a day. Each handover is a chance 
 
 When it doesn't, the cost can be severe. The UK Health and Safety Executive notes that the Cullen Report into the Piper Alpha disaster found failure of information transmission at shift handover to be one contributing factor, and that most handover accidents involved planned maintenance work ([HSE, shift handover](https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm)). In a plant that already logs its breakdowns, safety issues and quality holds in Jira, the information exists. What is missing is a handover built from it.
 
-**Who it's for:** many plants still hand over on paper logbooks, whiteboards or group chats, apart from the system where the work is logged. Vicis Works is for production and maintenance supervisors whose maintenance, safety and quality work is already in Jira or Jira Service Management, so the handover costs no extra typing. Plants that log breakdowns only in a separate CMMS need those issues in Jira first (see [Limits](#limits-and-whats-next)).
+**Who it's for:** plants that hand over by word of mouth, paper logbook, whiteboard or group chat, apart from the system where the work is logged. Vicis Works is for production and maintenance supervisors whose maintenance, safety and quality work is already in Jira or Jira Service Management, so the handover costs no extra typing. Plants that log breakdowns only in a separate CMMS need those issues in Jira first (see [Limits](#limits-and-whats-next)).
 
 ## Built the way a good handover works
 
@@ -294,7 +294,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - Through an agent, the server checks that every Must know item is named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
-- Nobody outside the team has used it in a real plant yet.
+- No real plant has used it yet. Every name, machine and incident in the demo is made up.
 - Next: Ask Vicis finds past failures described in different words; a handover per line; an import from common CMMS exports.
 
 ## Privacy and data

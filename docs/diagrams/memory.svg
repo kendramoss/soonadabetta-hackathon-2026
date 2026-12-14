@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 580" width="1200" height="580" font-family="Segoe UI, Helvetica, Arial, sans-serif">
   <rect width="1200" height="580" fill="#ffffff"/>
   <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Plant memory: Moulder-07 has done this before</text>
-  <text x="48" y="96" font-size="19" fill="#4a5563">Same machine, same kind of failure, in the last 120 days: last time's fix comes with tonight's alarm.</text>
+  <text x="48" y="96" font-size="19" fill="#4a5563">Demo plant example. Same machine, same kind of failure, in the last 120 days.</text>
 
   <line x1="80" y1="250" x2="1120" y2="250" stroke="#c9d1da" stroke-width="4"/>
   <circle cx="160" cy="250" r="12" fill="#8a96a6"/>
