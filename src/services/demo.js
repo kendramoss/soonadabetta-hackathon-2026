@@ -70,19 +70,24 @@ async function ensureProject(accountId) {
   if (existing.ok) return false;
   if (existing.status !== 404) await body(existing, 'Reading the project');
   let lastError;
-  for (const template of PROJECT_TEMPLATES) {
-    const res = await jira(route`/rest/api/3/project`, {
+  // Jira allows each project name once, so the key goes in the name if the plain one is taken (#179).
+  let name = DEMO_PROJECT_NAME;
+  const create = (template) =>
+    jira(route`/rest/api/3/project`, {
       method: 'POST',
-      body: JSON.stringify({
-        key: P(),
-        name: DEMO_PROJECT_NAME,
-        leadAccountId: accountId,
-        assigneeType: 'UNASSIGNED',
-        ...template,
-      }),
+      body: JSON.stringify({ key: P(), name, leadAccountId: accountId, assigneeType: 'UNASSIGNED', ...template }),
     });
+  for (const template of PROJECT_TEMPLATES) {
+    let res = await create(template);
+    let text = res.ok ? '' : await res.text();
+    // The field is named, not the message: Jira words the message in the site's language.
+    if (res.status === 400 && name === DEMO_PROJECT_NAME && text.includes('"projectName"')) {
+      name = `${DEMO_PROJECT_NAME} (${P()})`;
+      res = await create(template);
+      text = res.ok ? '' : await res.text();
+    }
     if (res.ok) return true;
-    lastError = `Creating the ${P()} project failed (${res.status}): ${(await res.text()).slice(0, 300)}`;
+    lastError = `Creating the ${P()} project failed (${res.status}): ${text.slice(0, 300)}`;
     console.warn(lastError);
   }
   throw new Error(lastError);
