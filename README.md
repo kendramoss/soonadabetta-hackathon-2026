@@ -173,7 +173,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | `llm` (Forge LLM) | Built, but not in this release's manifest, because Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
 | `jira:workflowValidator` | The two workflow checks: how it was fixed, and handover signed |
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
-| Forge storage (KVS) | Handovers, notes, read ticks, the turn record, the sign-off history, Plant settings |
+| Forge storage (KVS) | Handovers, notes, read ticks, the turn record, the sign-off history, Plant settings, and for a day the ID numbers of issues the app just created |
 
 No outside servers: the app declares no external network access, runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
@@ -201,6 +201,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **One set of actions, three ways in.** The board, the Rovo agent and the MCP tools call the same service functions, with the same rules for reading and writing.
 - **Rules, not a model, decide what matters.** Ranking is plain code in [`src/lib/brief.js`](src/lib/brief.js): safety first, then lines that are down, quality holds, breakdowns, with points for priority, activity and age.
 - **Rules check the AI's writing.** A rough-note write-up must answer the template's required questions, on a line the plant has, and may not contain a number the note didn't ([`src/lib/report.js`](src/lib/report.js)). Tidied notes and drafts on the board are written by fixed rules, not AI ([`src/lib/noteFormat.js`](src/lib/noteFormat.js)).
+- **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **Tested.** 157 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
@@ -247,7 +248,7 @@ If your site already has a `PLANT` project, change the project key under Plant s
 | `read:space:confluence`, `read:page:confluence`, `search:confluence` | Find known-fix pages for a machine (plant memory) |
 | `write:page:confluence` | Write each shift's handover page |
 | `write:space:confluence`, `write:label:confluence`, `read:label:confluence`, `write:confluence-content` | **Set up demo data** only: create the demo space and label its pages |
-| `storage:app` | Keep handovers, notes, read ticks, the turn record and Plant settings |
+| `storage:app` | Keep handovers, notes, read ticks, the turn record, Plant settings and the ID numbers of new issues |
 | `report:personal-data` | Tell Atlassian which account IDs the app stores, and hear which accounts were closed or changed |
 
 The project and space scopes are used only when a Jira admin clicks **Set up demo data** or **Reset demo story**.
