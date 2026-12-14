@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -1581,6 +1581,7 @@ function App({ onAskVicis }) {
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
+  const saving = useRef({}); // the read tick being saved, so the next one waits for it
   const [adding, setAdding] = useState(null); // { line, n }: the line to start Add an item on; n remounts the form
   const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
 
@@ -1918,8 +1919,15 @@ function App({ onAskVicis }) {
       return { ...d, myReads: [...keys] };
     };
     setData(flip(read));
-    const result = await run('markRead', { shiftKey: brief.shift.key, issueKey, read }, 'saving the tick');
-    setData(result ? (d) => ({ ...d, myReads: result.myReads }) : flip(!read));
+    // One save at a time (#187): each save rewrites the whole list, so two at once could lose a tick.
+    // The server's list is shown only after the last one, so a tick still waiting is not undone.
+    const save = (saving.current.last ?? Promise.resolve()).then(() =>
+      run('markRead', { shiftKey: brief.shift.key, issueKey, read }, 'saving the tick'),
+    );
+    saving.current.last = save;
+    const result = await save;
+    if (!result) setData(flip(!read));
+    else if (saving.current.last === save) setData((d) => ({ ...d, myReads: result.myReads }));
   };
 
   // Every open item once, in the board's order: Must know first, then the rest.

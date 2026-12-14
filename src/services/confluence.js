@@ -12,19 +12,33 @@ const esc = (s) =>
 const STATUS_COLOUR = { red: 'Red', amber: 'Yellow', green: 'Green' };
 const STATUS_WORD = { red: 'Stopped', amber: 'Watch', green: 'Running' };
 
-function issueRow(i) {
-  return `<tr><td><a href="${esc(i.url)}">${esc(i.key)}</a></td><td>${esc(CATEGORY_LABEL[i.category])}</td><td>${esc(
-    i.line,
-  )}</td><td>${esc(i.summary)}${
-    i.seenBefore ? ` <em>(repeat: ${i.seenBefore.count + 1} times in ${i.seenBefore.days} days; last fix: ${esc(i.seenBefore.last.fix ?? i.seenBefore.last.key)})</em>` : ''
-  }</td><td>${esc(i.lastComment ?? '')}</td></tr>`;
+// Notes are background reading: small grey text, so the issue itself stands out.
+const quiet = (html) => `<p data-font-size="small"><span style="color: rgb(98,111,134);">${html}</span></p>`;
+
+function pastFix({ count, days, last }) {
+  return quiet(`Happened before: ${count} time${count === 1 ? '' : 's'} in ${days} days. Last fix: ${esc(last.fix ?? last.key)}`);
 }
+
+// Column widths in pixels, 760 in total. The note column is there only when an issue has a note.
+const WIDTHS = { withNotes: [108, 112, 72, 212, 256], noNotes: [108, 112, 72, 468] };
 
 function table(issues) {
   if (!issues.length) return '<p><em>None.</em></p>';
-  return `<table><tbody><tr><th>Issue</th><th>Type</th><th>Line</th><th>Summary</th><th>Latest note</th></tr>${issues
-    .map(issueRow)
-    .join('')}</tbody></table>`;
+  const notes = issues.some((i) => i.lastComment);
+  const cols = (notes ? WIDTHS.withNotes : WIDTHS.noNotes).map((w) => `<col style="width: ${w}.0px;" />`).join('');
+  const rows = issues
+    .map(
+      (i) =>
+        `<tr><td><p><a href="${esc(i.url)}">${esc(i.key)}</a></p></td><td><p>${esc(CATEGORY_LABEL[i.category])}</p></td><td><p>${esc(
+          i.line,
+        )}</p></td><td><p>${esc(i.summary)}</p>${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
+          notes ? `<td>${i.lastComment ? quiet(esc(i.lastComment)) : '<p />'}</td>` : ''
+        }</tr>`,
+    )
+    .join('');
+  return `<table data-table-width="760"><colgroup>${cols}</colgroup><tbody><tr><th>Issue</th><th>Type</th><th>Line</th><th>Summary</th>${
+    notes ? '<th>Latest note</th>' : ''
+  }</tr>${rows}</tbody></table>`;
 }
 
 /** Confluence storage-format body for a handover page. */

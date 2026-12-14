@@ -49,3 +49,22 @@ test('handover page escapes issue text', () => {
   assert.match(html, /<em>None\.<\/em>/);
   assert.match(html, /ac:name="colour">Red</);
 });
+
+test('notes and past fixes are small grey text, and the note column shows only when needed', () => {
+  const issue = { key: 'PLANT-1', url: 'https://x/1', category: 'breakdown', line: 'Line 3', summary: 'Too hot', lastComment: null };
+  const page = (mustKnow) =>
+    renderHandoverPage({ generatedAt: '2026-12-07T15:00:00Z', lines: [], mustKnow, carryOvers: [], resolvedThisShift: [] });
+
+  const plain = page([issue]);
+  assert.doesNotMatch(plain, /Latest note/);
+  assert.equal(plain.match(/<col /g).length, 4);
+
+  const full = page([
+    { ...issue, lastComment: 'Run <slow>', seenBefore: { count: 2, days: 120, last: { key: 'PLANT-9', fix: 'New "TC-3"' } } },
+    issue,
+  ]);
+  assert.match(full, /Latest note/);
+  assert.equal(full.match(/<col /g).length, 5);
+  assert.match(full, /data-font-size="small"><span[^>]*>Run &lt;slow&gt;</);
+  assert.match(full, /data-font-size="small"><span[^>]*>Happened before: 2 times in 120 days\. Last fix: New &quot;TC-3&quot;</);
+});
