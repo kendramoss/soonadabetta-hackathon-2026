@@ -180,38 +180,6 @@ export async function setupIssue(shiftKey, index) {
   return { key, id };
 }
 
-/**
- * Step 4: does Jira's search show the whole story yet? It can lag behind by seconds to minutes,
- * most of all in a new project, and a handover built too early is empty (#181). Ready means: every
- * new issue is there, none from an earlier setup is left, and the finished ones show as done.
- */
-export async function storyReady(shiftKey, issueIds) {
-  const shift = getShiftByKey(shiftKey);
-  if (!shift) throw new Error(`Unknown shift ${shiftKey}`);
-  const res = await jira(route`/rest/api/3/search/jql`, {
-    method: 'POST',
-    body: JSON.stringify({
-      jql: `project = "${P()}" AND labels = "${SEED_LABEL}"`,
-      fields: ['status'],
-      maxResults: 100,
-      reconcileIssues: issueIds,
-    }),
-  });
-  // The search can also refuse a project it doesn't know yet: that is "not ready", not a failure.
-  if (!res.ok) {
-    console.warn(`Demo issues not searchable yet (${res.status}): ${(await res.text()).slice(0, 200)}`);
-    return { ready: false };
-  }
-  const issues = (await res.json()).issues ?? [];
-  const wanted = new Set(issueIds.map(String));
-  const done = issues.filter((i) => i.fields?.status?.statusCategory?.key === 'done').length;
-  const ready =
-    issues.length === wanted.size &&
-    issues.every((i) => wanted.has(String(i.id))) &&
-    done === demoStory(shift).filter((i) => i.done).length;
-  return { ready };
-}
-
 async function ensureSpace() {
   const found = await body(await wiki(route`/wiki/api/v2/spaces?keys=${S()}`), 'Reading the Confluence space');
   if (found?.results?.[0]) return found.results[0];

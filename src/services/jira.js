@@ -1,5 +1,6 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { rememberNew } from './fresh.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -28,10 +29,8 @@ export async function searchIssues(jql, opts) {
 /**
  * The same search, also saying whether Jira had more than `max`. `map` runs on each page as it
  * arrives, so a long search keeps the small mapped items in memory, not Jira's full answers.
- * `justChanged`: IDs of issues created moments ago (50 at most). Jira's search can take minutes to
- * see them unless they are named (#181).
  */
-export async function searchPages(jql, { max = 300, map = (issue) => issue, justChanged = [] } = {}) {
+export async function searchPages(jql, { max = 300, map = (issue) => issue } = {}) {
   const issues = [];
   let nextPageToken;
   do {
@@ -43,7 +42,6 @@ export async function searchPages(jql, { max = 300, map = (issue) => issue, just
         fields: ISSUE_FIELDS,
         properties: ['vicis'],
         maxResults: 100,
-        ...(justChanged.length ? { reconcileIssues: justChanged } : {}),
         ...(nextPageToken ? { nextPageToken } : {}),
       }),
     });
@@ -133,7 +131,11 @@ export async function createPlantIssue(fieldsFor) {
   let opts = { issueType: 'Task', withPriority: true };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const res = await send(opts);
-    if (res.ok) return res.json();
+    if (res.ok) {
+      const created = await res.json();
+      await rememberNew([created.id]).catch((err) => console.warn('New issue not remembered', err));
+      return created;
+    }
     const text = await res.text();
     if (res.status !== 400) throw new Error(`Creating the issue failed (${res.status}): ${text.slice(0, 300)}`);
     if (/priority/i.test(text) && opts.withPriority) opts = { ...opts, withPriority: false };

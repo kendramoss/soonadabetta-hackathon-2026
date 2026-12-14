@@ -89,6 +89,7 @@ const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
+const { rememberNew } = await import('../src/services/fresh.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
 
@@ -622,17 +623,46 @@ test('admin-only resolvers refuse a person who is not a Jira admin (#143)', asyn
   }
 });
 
-test('issues created moments ago are named in the search, so the board is not empty (#181)', async () => {
-  const context = { accountId: 'acc-1' };
-  const reconciled = () => calls.filter((c) => c.path === '/rest/api/3/search/jql').map((c) => c.body.reconcileIssues);
-  const shiftKey = getPreviousShift(new Date()).key;
-  await resolvers.demoSetup({ payload: { step: 'finish', shiftKey, issueIds: ['10001', 10002, 'x', null, -1] }, context });
-  assert.deepEqual(reconciled(), [[10001, 10002]]);
+// ── New issues that Jira's search doesn't show yet (#181) ──
+const rawIssue = (id, labels, { done = false, opened = '2026-12-01T00:00:00Z', summary = `Issue ${id}` } = {}) => ({
+  id: String(id),
+  key: `PLANT-${id}`,
+  fields: { summary, labels, status: { name: 'x', statusCategory: { key: done ? 'done' : 'new' } }, created: opened, updated: new Date().toISOString() },
+  ...(done ? { properties: { vicis: { openedAt: opened, resolvedAt: opened } } } : {}),
+});
+const laggingJira = (created, searched = []) => (call) => {
+  if (call.path === '/rest/api/3/search/jql') return { body: { issues: call.body.jql.includes('labels in') ? [] : searched } };
+  if (call.path === '/rest/api/3/issue/bulkfetch') return { body: { issues: created.filter((i) => call.body.issueIdsOrKeys.includes(i.id)) } };
+  return plantJira()(call);
+};
 
+test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
+  const now = new Date();
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(now - 3600000).toISOString() });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: new Date(now - 40 * 86400000).toISOString() });
+  const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
+  jira = laggingJira([open, fixed], [deleted]);
+  const context = { accountId: 'acc-1' };
+  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['1', '2', 'x', null] };
+  const { brief } = await resolvers.demoSetup({ payload, context });
+  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-1']);
+  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-2', 'and plant memory finds the earlier fix');
+  // The live view right after it, too.
+  const { current } = await resolvers.currentShift({ payload: undefined, context });
+  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-1']);
+});
+
+test('new issues are read by ID for an hour, once each, and only from this plant (#181)', async () => {
+  const now = new Date();
+  await rememberNew([1, 2], { now });
+  const moved = { ...rawIssue(2, []), key: 'OTHER-5' };
+  jira = laggingJira([rawIssue(1, ['safety'], { summary: 'New title' }), moved], [rawIssue(1, ['safety'], { summary: 'Old title' }), rawIssue(3, [])]);
+  const shift = getShiftAt(now);
+  const brief = await previewHandover(shift, { now });
+  assert.deepEqual(brief.open.map((i) => [i.key, i.summary]).sort(), [['PLANT-1', 'New title'], ['PLANT-3', 'Issue 3']]);
   calls.length = 0;
-  await resolvers.currentShift({ payload: { issueIds: ['10003'] }, context });
-  await resolvers.currentShift({ payload: undefined, context });
-  assert.deepEqual(reconciled(), [[10003], undefined]);
+  await previewHandover(shift, { now: new Date(now.getTime() + 61 * 60000) });
+  assert.equal(calls.filter((c) => c.path.endsWith('/bulkfetch')).length, 0);
 });
 
 // ── Very busy plants (#168) and storage reads (#170) ──

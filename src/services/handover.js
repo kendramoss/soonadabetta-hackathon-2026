@@ -2,9 +2,10 @@ import { CONFIG } from '../lib/config.js';
 import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brief.js';
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
+import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
 import { getBrief, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
+import { newIssues } from './fresh.js';
 import { findSimilar } from '../lib/similar.js';
 import { takePeople } from '../lib/people.js';
 
@@ -25,14 +26,16 @@ const KIND = { 'line-down': 'failure', breakdown: 'failure' };
 export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
 /** Fixed issues on these machines, newest first (null when Jira can't be searched). */
-async function pastFixes(machines, siteUrl, justChanged) {
+async function pastFixes(machines, siteUrl, fresh) {
   const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
   try {
     const raw = await searchIssues(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
-      { max: 100, justChanged },
+      { max: 100 },
     );
-    return raw.map((r) => normaliseIssue(r, siteUrl));
+    const { issues, skip } = fresh ?? (await newIssues(ISSUE_FIELDS));
+    const added = issues.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && machines.includes(i.machine));
+    return [...added, ...raw.filter((r) => !skip(r)).map((r) => normaliseIssue(r, siteUrl))];
   } catch (err) {
     console.warn('Machine history lookup failed', err);
     return null;
@@ -43,10 +46,10 @@ async function pastFixes(machines, siteUrl, justChanged) {
  * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
  * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
  */
-async function attachMachineHistory(brief, siteUrl, now, justChanged) {
+async function attachMachineHistory(brief, siteUrl, now, fresh) {
   const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
   if (!machines.length) return brief;
-  const past = await pastFixes(machines, siteUrl, justChanged);
+  const past = await pastFixes(machines, siteUrl, fresh);
   if (!past) return brief;
   const memory = (issue) => memoryFor(issue, past, now);
   const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
@@ -117,11 +120,14 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
 export const previewHandover = async (shift, opts) => (await readHandover(shift, opts)).value;
 
 /** { value: the brief, people: whose names it holds }. */
-async function readHandover(shift, { now = new Date(), justChanged } = {}) {
-  const [{ issues: found, more }, siteUrl] = await Promise.all([
-    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r), justChanged }),
+async function readHandover(shift, { now = new Date() } = {}) {
+  // First, because the search results are sorted out page by page as they arrive.
+  const fresh = await newIssues(ISSUE_FIELDS, now);
+  const [{ issues: searched, more }, siteUrl] = await Promise.all([
+    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => (fresh.skip(r) ? null : normaliseIssue(r)) }),
     getSiteUrl(),
   ]);
+  const found = [...fresh.issues.map((r) => normaliseIssue(r)), ...searched.filter(Boolean)];
   // Mapped before the site address is known, so each url is still only "/browse/KEY".
   const site = siteUrl.replace(/\/$/, '');
   const issues = found.map((i) => ({ ...i, url: `${site}${i.url}` }));
@@ -132,7 +138,7 @@ async function readHandover(shift, { now = new Date(), justChanged } = {}) {
     unread = open === null ? null : Math.max(0, open - issues.filter((i) => !i.done).length);
   }
   const brief = limitBrief(buildBrief({ issues, shift, now, siteUrl }), { unread, searched: SEARCH_MAX });
-  return takePeople(await attachMachineHistory(brief, siteUrl, now, justChanged));
+  return takePeople(await attachMachineHistory(brief, siteUrl, now, fresh));
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
@@ -149,8 +155,8 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
  * whatever triggers it: the 5-minute job, the first board view, Vicis, an admin rebuild) it also writes
  * the Confluence record and posts the automatic repeat-failure comments.
  */
-export async function generateHandover(shift, { now = new Date(), publish = true, justChanged } = {}) {
-  const { value: brief, people } = await readHandover(shift, { now, justChanged });
+export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
+  const { value: brief, people } = await readHandover(shift, { now });
   if (publish) {
     brief.confluenceUrl = await publishHandoverPage(brief);
     brief.publishedAt = now.toISOString();

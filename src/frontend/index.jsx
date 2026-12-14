@@ -1601,25 +1601,10 @@ function App({ onAskVicis }) {
       }
       setProgress('Adding the Confluence pages…');
       const pages = await invoke('demoSetup', { step: 'confluence' });
-      // Jira's search may not show the new issues for a while. Building too early gives an empty
-      // board, so wait for it: up to about two minutes (#181).
       setProgress('Building the handover…');
-      let ready = false;
-      for (let tries = 0; !ready && tries < 40; tries += 1) {
-        ({ ready } = await invoke('demoSetup', { step: 'ready', shiftKey: first.shiftKey, issueIds }));
-        if (ready) break;
-        if (tries === 2) setProgress('Waiting for Jira to show the new issues…');
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-      }
       await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey, issueIds });
       setData(await invoke('getBoard'));
-      if (!ready) {
-        setError({
-          title: 'Demo created, but Jira is still catching up',
-          message: 'Some items may be missing. Wait a minute, then click Check Jira again on the Settings tab.',
-          retry: null,
-        });
-      } else if (pages?.error) {
+      if (pages?.error) {
         setError({
           title: 'Demo ready, without the Confluence pages',
           message:
@@ -1906,9 +1891,8 @@ function App({ onAskVicis }) {
     const { saved } = await addPhotos(result.key, photos);
     setAdding((a) => ({ line: null, n: (a?.n ?? 0) + 1 }));
     setAdded({ ...result, photos: saved });
-    // The Lines view is live, so the new card shows once this shift is read again. Named, because
-    // Jira's search may not see a new issue for a while (#181).
-    run('currentShift', { issueIds: [result.id] }, 'loading this shift').then(apply('currentShift'));
+    // The Lines view is live, so the new card shows once this shift is read again.
+    loadCurrent();
   };
   const saveSettings = async (settings) => {
     const result = await run('saveSettings', settings, 'saving Plant settings');
