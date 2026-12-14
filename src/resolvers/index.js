@@ -157,7 +157,7 @@ define('demoSetup', async ({ payload, context }) => {
     // notes and handover on a different shift from the story.
     const shift = shiftKey ? getShiftByKey(shiftKey) : getPreviousShift(now);
     await clearAcknowledgement(shift.key); // a reset story starts with nobody having taken the turn
-    const built = await generateHandover(shift, { now });
+    const built = await generateHandover(shift, { now, publish: false });
     // The night supervisor's notes for the next shift, on the issues they are about.
     const notes = demoNotes(shift).map(({ match, ...note }) => ({
       ...note,
@@ -165,6 +165,8 @@ define('demoSetup', async ({ payload, context }) => {
       issueKey: (built.open ?? []).find((i) => i.summary.startsWith(match))?.key ?? null,
     }));
     await setNotes(shift.key, notes);
+    // Published last, so the Confluence page has the notes too.
+    await generateHandover(shift, { now });
     return { brief: await getBrief(shift.key), clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);

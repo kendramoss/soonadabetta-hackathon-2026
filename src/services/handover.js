@@ -3,10 +3,11 @@ import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brie
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
 import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
-import { getBrief, markPublished, saveBrief, wasPublished } from './store.js';
+import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
 import { findSimilar } from '../lib/similar.js';
+import { machineName } from '../lib/noteFormat.js';
 import { takePeople } from '../lib/people.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
@@ -113,7 +114,7 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
     ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
     : [];
   const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
-  return { inPlant: true, machine: issue.machine, memory: takePeople(memory).value, lookupFailed: !past, similar };
+  return { inPlant: true, machine: machineName(issue.machine), memory: takePeople(memory).value, lookupFailed: !past, similar };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
@@ -158,7 +159,7 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const { value: brief, people } = await readHandover(shift, { now });
   if (publish) {
-    brief.confluenceUrl = await publishHandoverPage(brief);
+    brief.confluenceUrl = await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) });
     brief.publishedAt = now.toISOString();
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
@@ -190,7 +191,7 @@ export async function flagRepeats(brief) {
     if (await kvs.get(key)) continue;
     const { count, days, last } = issue.seenBefore;
     const times = count + 1;
-    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${issue.machine} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
+    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${machineName(issue.machine)} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
     try {
       await addComment(issue.key, text.slice(0, 1000));
       await kvs.set(key, new Date().toISOString());

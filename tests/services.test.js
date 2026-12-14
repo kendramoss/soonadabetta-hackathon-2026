@@ -46,6 +46,7 @@ mock.module('@forge/llm', {
 
 // ── Fake Jira: each test sets `jira` to answer requests ──
 let jira = () => ({ status: 404, body: {} });
+let wiki = () => ({ status: 404, body: {} });
 const calls = [];
 const respond = ({ status = 200, body = {} }) => ({
   ok: status >= 200 && status < 300,
@@ -59,7 +60,7 @@ const requester = () => ({
     calls.push(call);
     return respond(jira(call));
   },
-  requestConfluence: async () => respond({ status: 404 }),
+  requestConfluence: async (path, opts = {}) => respond(wiki({ path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null })),
 });
 const api = { asApp: requester, asUser: requester };
 // Atlassian's personal data report: each test sets `report` to answer it.
@@ -122,6 +123,7 @@ beforeEach(async () => {
   store.clear();
   calls.length = 0;
   jira = plantJira();
+  wiki = () => ({ status: 404, body: {} });
   await loadSettings();
 });
 
@@ -279,7 +281,7 @@ test('repeat failures get one automatic comment, with the last fix', async () =>
   const brief = { open: [{ key: 'PLANT-7', machine: 'moulder-07', isNew: true, done: false, seenBefore: { count: 2, days: 120, last: { key: 'PLANT-3', summary: 'Moulder-07 overheating', fix: 'Replaced TC-3.' } } }] };
   assert.deepEqual(await flagRepeats(brief), ['PLANT-7']);
   const posted = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment'));
-  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time moulder-07 .* Replaced TC-3\./);
+  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time Moulder-07 .* Replaced TC-3\./);
   assert.deepEqual(await flagRepeats(brief), []); // once per issue
 });
 
@@ -650,6 +652,21 @@ test('demo setup: the board has the whole story even when the search finds nothi
   // The live view right after it, too.
   const { current } = await resolvers.currentShift({ payload: undefined, context });
   assert.deepEqual(current.open.map((i) => i.key), ['PLANT-1']);
+});
+
+test('the saved Confluence page has the notes left for the next shift, after Must know (#182)', async () => {
+  const pages = [];
+  wiki = ({ path, method, body }) => {
+    if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
+    if (method === 'GET') return { body: { results: [] } };
+    pages.push(body.body.value);
+    return { body: { _links: { base: 'https://x/wiki', webui: '/p' } } };
+  };
+  const shift = getPreviousShift(NOW);
+  await setNotes(shift.key, [{ text: 'Chase stores for the PP top-up.', by: 'Siti Rahman', at: NOW.toISOString(), issueKey: null }]);
+  await generateHandover(shift, { now: NOW });
+  assert.equal(pages.length, 1);
+  assert.match(pages[0], /Must know[^]*From the outgoing supervisor[^]*Chase stores for the PP top-up\.[^]*Siti Rahman/);
 });
 
 test('new issues are read by ID for an hour, once each, and only from this plant (#181)', async () => {
