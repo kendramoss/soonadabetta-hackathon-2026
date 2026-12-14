@@ -13,7 +13,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 
 **How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
-![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
+![The Shift Board on the demo plant: two of three Must know items are ticked as read, so Take the turn is still locked](docs/screenshots/shift-board.png)
 
 **Try it:** [five-minute guide](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
 
@@ -56,6 +56,8 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
 2. Tick **I've read** under each Must know item. The tracker fills.
 3. Click **Take the turn**. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+
+![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
 
 ### 3. A night shift with no updates
 
@@ -122,6 +124,8 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
+
+![A saved handover in Confluence: line status, the Must know issues and their latest notes](docs/screenshots/confluence-handover.png)
 
 ## Designed for the floor
 
