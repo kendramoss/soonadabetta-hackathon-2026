@@ -93,6 +93,18 @@ export async function removeOwnNotes(shiftKey, accountId, draftText, normalize =
   return entries.length;
 }
 
+/**
+ * Remove one person's own note (#172). Not once the next supervisor has signed: what they read
+ * stays as they read it. Returns 'removed', 'signed' or 'missing'.
+ */
+export async function removeNote(shiftKey, accountId, at) {
+  const mine = (await noteEntries(shiftKey)).filter((e) => accountId && e.value?.accountId === accountId && e.value.at === at);
+  if (!mine.length) return 'missing';
+  if (await kvs.get(ackKey(shiftKey))) return 'signed';
+  await Promise.all(mine.map((e) => kvs.delete(e.key)));
+  return 'removed';
+}
+
 /** Replace a shift's notes (used by the demo reset). */
 export async function setNotes(shiftKey, notes) {
   const old = await noteEntries(shiftKey);

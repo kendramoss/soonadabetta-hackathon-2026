@@ -356,7 +356,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Messages the app writes for people (validation, permissions): show them as they are.
 const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues)/;
+  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues|This shift already has|can't be removed)/;
 function userMessage(msg) {
   const m = msg.match(USER_ERRORS);
   if (!m) return null;
@@ -654,18 +654,58 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
 }
 
 /** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
-function LeftForNext({ notes, timeZone }) {
+function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy }) {
   const list = notes ?? [];
+  const [asking, setAsking] = useState(null); // the note being removed, by its time
+  const remove = async (n) => {
+    await onRemove(n);
+    setAsking(null);
+  };
   return (
     <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
+      {signed && list.length ? (
+        <Text size="small" color="color.text.subtle">
+          The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
+        </Text>
+      ) : null}
       {list.length ? (
         list.map((n) => (
-          <Box key={n.at} xcss={noteCard}>
-            <Stack space="space.050">
+          <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
+            <Stack space="space.100">
               <NoteText note={n} />
-              <Text size="small" color="color.text.subtle">
-                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
-              </Text>
+              <Inline space="space.100" alignBlock="center" spread="space-between">
+                <Text size="small" color="color.text.subtle">
+                  {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+                </Text>
+                {me && n.accountId === me && !signed && asking !== n.at ? (
+                  <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
+                    Remove
+                  </Button>
+                ) : null}
+              </Inline>
+              {me && n.accountId === me && !signed && asking === n.at ? (
+                <SectionMessage appearance="information" title="Remove this note?">
+                  <Stack space="space.100">
+                    <Text>
+                      {[
+                        "The next shift won't see it on the board.",
+                        n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
+                        savedCopy && 'If it is in the saved Confluence copy, it stays there.',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    </Text>
+                    <Inline space="space.100">
+                      <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
+                        Remove
+                      </LoadingButton>
+                      <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
+                        Keep
+                      </Button>
+                    </Inline>
+                  </Stack>
+                </SectionMessage>
+              ) : null}
             </Stack>
           </Box>
         ))
@@ -1214,7 +1254,7 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
       <Stack space="space.100">
         <Text>
           {projectExists
-            ? `The ${projectKey} project has no open or recent issues.`
+            ? `The ${projectKey} project is empty.`
             : `This site has no ${projectKey} project yet.`}{' '}
           Vicis Works can create a demo plastics-moulding plant: the {projectKey} Jira project with 12 issues telling the
           story of the shift that just ended in your time zone, and a Confluence space with two known-fix pages. It takes
@@ -1746,11 +1786,12 @@ function App({ onAskVicis }) {
   const tz = data.clock?.timeZone;
   const aiOn = (data.ai?.limit ?? 0) > 0;
 
-  // No project, or a project with nothing in it: show only the setup, not an empty board
-  // that would claim every line is running and it was "a quiet shift".
+  // No project, or a project that never had an item or a note: show only the setup. A plant in use
+  // with nothing open gets the normal board: people still leave notes and take the turn (#173).
   const brief = data.brief;
   const isEmpty =
-    !data.needsSetup && !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length;
+    !data.needsSetup && !(brief.open ?? []).length && !brief.resolvedThisShift.length && !brief.newThisShift.length &&
+    !(brief.notes ?? []).length && !(data.myNotes ?? []).length && !!data.setup && (!data.setup.projectExists || data.setup.used === false);
   if (data.needsSetup || isEmpty) {
     const setup = data.needsSetup ? data : data.setup;
     return (
@@ -1762,8 +1803,7 @@ function App({ onAskVicis }) {
           </Text>
           {isEmpty && setup?.projectExists ? (
             <Text>
-              Nothing in {setup.projectKey} is open, and nothing was raised or closed around the last shift. In a real plant
-              project that is a quiet shift. To try Vicis Works with a sample night shift, set up the demo data.
+              Nothing has been added to {setup.projectKey} yet. To try Vicis Works with a made-up plant, set up the demo data.
             </Text>
           ) : null}
         </Stack>
@@ -1810,6 +1850,16 @@ function App({ onAskVicis }) {
     if (result && note.issueKey) loadCurrent();
     return !!result;
   };
+  const removeNote = async (note) => {
+    const result = await run('removeNote', { at: note.at }, 'removing the note');
+    if (!result) return;
+    setData((d) => ({
+      ...d,
+      ...result,
+      // Early in a shift the same notes are also on Start of shift.
+      brief: result.notesShift === d.brief.shift.key ? { ...d.brief, notes: result.myNotes } : d.brief,
+    }));
+  };
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
   const draftNote = () =>
     run('draftHandover', undefined, 'drafting the handover').then((result) =>
@@ -1848,6 +1898,8 @@ function App({ onAskVicis }) {
   const myReads = new Set(data.myReads ?? []);
   const readCount = mustKnow.filter((i) => myReads.has(i.key)).length;
   const taken = !!brief.acknowledgement;
+  // Early in a shift, new notes still join the handover on screen (the server's noteShift).
+  const notesHandedOver = data.notesShift === brief.shift.key;
 
   const toggleRead = async (issueKey, read) => {
     // Tick at once; the server's answer then becomes the truth (or the tick is undone on failure).
@@ -1892,7 +1944,7 @@ function App({ onAskVicis }) {
   const tabs = [
     {
       id: 'start',
-      label: taken ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
+      label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
           readLabel="What happened"
@@ -2020,7 +2072,15 @@ function App({ onAskVicis }) {
           read={
             <Stack space="space.300">
               <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
-              <LeftForNext notes={data.myNotes} timeZone={tz} />
+              <LeftForNext
+                notes={data.myNotes}
+                timeZone={tz}
+                me={data.me}
+                signed={notesHandedOver && taken}
+                savedCopy={notesHandedOver && !!brief.confluenceUrl}
+                onRemove={removeNote}
+                busy={busy}
+              />
             </Stack>
           }
           act={

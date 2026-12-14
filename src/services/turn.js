@@ -5,7 +5,7 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { MAX_NOTES, plainNoteCount, addNote, addReads, addSignoff, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addSignoff, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -99,6 +99,18 @@ export const NOTE_GRACE_MIN = 45;
 export function noteShift(now) {
   const current = getShiftAt(now);
   return now.getTime() - current.start.getTime() < NOTE_GRACE_MIN * 60 * 1000 ? getPreviousShift(now) : current;
+}
+
+/**
+ * Take back your own note (#172), until the next supervisor takes the turn. A copy posted as a Jira
+ * comment stays in Jira: comments belong to the site.
+ */
+export async function removeMyNote(accountId, { at, now = new Date() } = {}) {
+  const shift = noteShift(now);
+  const result = await removeNote(shift.key, accountId, String(at ?? ''));
+  if (result === 'signed') throw new Error("The next supervisor has signed, so this note can't be removed. Add a new note to correct it.");
+  if (result === 'missing') throw new Error("This note can't be removed: it isn't yours, or it has already gone to the next shift.");
+  return { removed: true, shiftKey: shift.key };
 }
 
 async function commentOnIssue(issueKey, text) {

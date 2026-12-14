@@ -858,3 +858,42 @@ test('privacy: people stored before the report existed are found once', async ()
   assert.deepEqual(sent.map((p) => p.accountId).sort(), ['557058:abc-1', 'acc-l', 'acc-n']);
   assert.equal(sent.find((p) => p.accountId === 'acc-n').updatedAt, '2026-10-01T00:00:00Z');
 });
+
+// ── Removing your own note (#172) and quiet plants (#173) ──
+test('removeNote: only your own, and not after the next supervisor has signed (#172)', async () => {
+  const context = { accountId: 'acc-1' };
+  const shift = noteShift(new Date());
+  await addNote(shift.key, { text: 'Mine', accountId: 'acc-1', at: '2026-12-08T01:00:00.000Z' });
+  await addNote(shift.key, { text: 'Theirs', accountId: 'acc-2', at: '2026-12-08T02:00:00.000Z' });
+  await assert.rejects(resolvers.removeNote({ payload: { at: '2026-12-08T02:00:00.000Z' }, context }), /can't be removed/);
+  await assert.rejects(resolvers.removeNote({ payload: {}, context }), /can't be removed/);
+
+  store.set(`ack:PLANT:${shift.key}`, { accountId: 'acc-3' });
+  await assert.rejects(resolvers.removeNote({ payload: { at: '2026-12-08T01:00:00.000Z' }, context }), /has signed/);
+  assert.equal((await getNotes(shift.key)).length, 2, 'nothing removed yet');
+
+  store.delete(`ack:PLANT:${shift.key}`);
+  const { myNotes } = await resolvers.removeNote({ payload: { at: '2026-12-08T01:00:00.000Z' }, context });
+  assert.deepEqual(myNotes.map((n) => n.text), ['Theirs']);
+});
+
+test('removeNote is refused without access to the plant project (#172)', async () => {
+  jira = plantJira({ browse: false });
+  await assert.rejects(resolvers.removeNote({ payload: { at: 'x' }, context: { accountId: 'acc-1' } }), /access/);
+});
+
+test('an empty handover says whether the project was ever used (#173)', async () => {
+  const context = { accountId: 'acc-1' };
+  const board = async (count) => {
+    const shift = getPreviousShift(new Date());
+    store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, new Date().toISOString()), open: [], resolvedThisShift: [], newThisShift: [] });
+    jira = (call) =>
+      call.path !== '/rest/api/3/search/approximate-count' ? plantJira()(call)
+      : call.body.jql.includes('labels') ? { body: { count: 0 } }
+      : count === null ? { status: 500 } : { body: { count } };
+    return (await resolvers.getBoard({ context })).setup.used;
+  };
+  assert.equal(await board(0), false, 'brand new: offer the demo');
+  assert.equal(await board(7), true, 'in use: a quiet shift');
+  assert.equal(await board(null), null, 'unknown: never hide the board');
+});
