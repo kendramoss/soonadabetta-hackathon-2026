@@ -35,6 +35,15 @@ mock.module('@forge/kvs', {
   },
 });
 
+// ── Forge LLM: answers at once, counting calls ──
+let llmCalls = 0;
+mock.module('@forge/llm', {
+  namedExports: {
+    list: async () => ({ models: [{ model: 'claude-sonnet-test', status: 'active' }] }),
+    chat: async () => ((llmCalls += 1), { choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+  },
+});
+
 // ── Fake Jira: each test sets `jira` to answer requests ──
 let jira = () => ({ status: 404, body: {} });
 const calls = [];
@@ -76,7 +85,7 @@ const { saveSettings, loadSettings } = await import('../src/services/settings.js
 const { aiChat, aiUsage } = await import('../src/services/ai.js');
 const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
-const { CONFIG } = await import('../src/lib/config.js');
+const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
@@ -106,6 +115,7 @@ const plantJira = ({ admin = true, browse = true, comment = true, permissionsSta
 };
 
 beforeEach(async () => {
+  FEATURES.builtInAi = false; // as shipped (#170)
   store.clear();
   calls.length = 0;
   jira = plantJira();
@@ -143,12 +153,14 @@ test('notes saved at the same moment are both kept (#91)', async () => {
   assert.deepEqual((await getNotes(shiftKey)).map((n) => n.text).sort(), ['first', 'second']);
 });
 
-test('notes: older list still read, newest 20 kept, setNotes replaces both', async () => {
+test('notes: older list still read, none hidden, setNotes replaces both', async () => {
   const shiftKey = getShiftAt(NOW).key;
   store.set(`notes:PLANT:${shiftKey}`, [{ text: 'old list', at: '2026-01-01T00:00:00.000Z' }]);
   for (let i = 0; i < 25; i++) await addNote(shiftKey, { text: `n${i}`, at: new Date(NOW.getTime() + i * 1000).toISOString() });
   const notes = await getNotes(shiftKey);
-  assert.equal(notes.length, 20);
+  // leaveNote refuses past 20 (#146); getNotes itself never hides one.
+  assert.equal(notes.length, 26);
+  assert.equal(notes[0].text, 'old list');
   assert.equal(notes.at(-1).text, 'n24');
   const at = NOW.toISOString();
   await setNotes(shiftKey, [{ text: 'a', at }, { text: 'b', at }]);
@@ -478,6 +490,7 @@ test('scheduler: a published handover costs no Jira call; one built by the board
 
   // Built by the board without its Confluence page: the next run publishes it.
   store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
+  store.delete(`published:PLANT:${shift.key}`);
   const run = await runScheduledHandover(soon);
   assert.equal(run.generated, shift.key);
   assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
@@ -507,6 +520,7 @@ test('getBoard builds a missing handover without publishing it, and skips the de
 });
 
 test('built-in AI: a daily limit per site; past it the rules do the work (#130)', async () => {
+  FEATURES.builtInAi = true;
   await saveSettings({ aiDailyLimit: 0 });
   assert.deepEqual(await aiChat({ system: 's', user: 'u', now: NOW }), { capped: true, limit: 0 });
   const tidy = await tidyMyNote({ text: 'chk m7 b4 4pm', now: NOW });
@@ -515,6 +529,52 @@ test('built-in AI: a daily limit per site; past it the rules do the work (#130)'
   assert.match(tidy.capped, /turned off in Plant settings/);
   assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
   await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);
+});
+
+test('built-in AI: many calls at once still stop at the daily limit (#146)', async () => {
+  FEATURES.builtInAi = true;
+  await saveSettings({ aiDailyLimit: 3 });
+  llmCalls = 0;
+  const results = await Promise.all(Array.from({ length: 10 }, () => aiChat({ system: 's', user: 'u', now: NOW })));
+  assert.equal(results.filter((r) => !r.capped).length, 3);
+  assert.equal(llmCalls, 3, 'the model was called only within the limit');
+  assert.equal((await aiUsage(NOW)).left, 0);
+});
+
+test('built-in AI is off on every site: no setting turns it on, and the model is never called (#170)', async () => {
+  const context = { accountId: 'acc-1' };
+  await saveSettings({ aiDailyLimit: 500 });
+  llmCalls = 0;
+  assert.equal((await aiChat({ system: 's', user: 'u', now: NOW })).capped, true);
+  const { tidy, ai } = await resolvers.tidyNote({ payload: { text: 'chk m7 b4 4pm' }, context });
+  assert.equal(tidy.by, 'rules');
+  assert.equal(tidy.capped, undefined, 'no message about a limit nobody can change');
+  assert.equal(ai.available, false);
+  const { draft } = await resolvers.draftHandover({ context });
+  assert.equal(draft.by, 'rules');
+  assert.ok(draft.text);
+  const shift = getPreviousShift(new Date());
+  store.set(`brief:PLANT:${shift.key}`, emptyBrief(shift, new Date().toISOString()));
+  await addNote(shift.key, { text: 'Check TC-3.', at: new Date().toISOString() });
+  await resolvers.translateNotes({ payload: { language: (await resolvers.getBoard({ context })).languages[0] }, context });
+  assert.equal(llmCalls, 0);
+});
+
+test('leaveNote: the 21st note in a shift is refused, not hidden (#146)', async () => {
+  for (let i = 0; i < 20; i += 1) {
+    await leaveNote('acc-1', { text: `Note number ${i}.`, now: new Date(NOW.getTime() + i * 1000) });
+  }
+  await assert.rejects(
+    leaveNote('acc-1', { text: 'One more.', issueKey: 'PLANT-4', now: new Date(NOW.getTime() + 30000) }),
+    /already has 20 notes/,
+  );
+  assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'nothing posted on the issue');
+  const notes = await getNotes(getShiftAt(NOW).key);
+  assert.equal(notes.length, 20);
+  assert.equal(notes[0].text, 'Note number 0.', 'the oldest note still shows');
+  // A posted draft is still allowed: it replaces the writer's own notes.
+  const done = await leaveNote('acc-1', { text: 'Morning shift handover.\n- Note: Note number 0.', drafted: true, now: new Date(NOW.getTime() + 40000) });
+  assert.equal(done.saved, true);
 });
 
 test('a posted draft replaces only the own notes it still contains (#131)', async () => {
@@ -558,4 +618,70 @@ test('admin-only resolvers refuse a person who is not a Jira admin (#143)', asyn
   for (const name of ['leaveNote', 'markRead', 'acknowledge', 'giveBackTurn', 'regenerate', 'createItem']) {
     await assert.rejects(resolvers[name]({ payload: { text: 'x', issueKey: 'PLANT-1', read: true }, context }), /access/, name);
   }
+});
+
+// ── Very busy plants (#168) and storage reads (#170) ──
+const { SEARCH_MAX } = await import('../src/services/handover.js');
+
+/** A Jira with `total` open issues, served in pages of 100; the last one is a safety issue. */
+const busyJira = (total, { count = total } = {}) => (call) => {
+  if (call.path === '/rest/api/3/search/approximate-count') return count === null ? { status: 500 } : { body: { count } };
+  if (call.path !== '/rest/api/3/search/jql' || call.body.jql.includes('labels in')) return plantJira()(call);
+  const from = Number(call.body.nextPageToken ?? 0);
+  const issues = Array.from({ length: Math.min(100, total - from) }, (_, i) => {
+    const n = from + i + 1;
+    return {
+      key: `PLANT-${n}`,
+      fields: {
+        summary: `Item ${n}`,
+        status: { name: 'To Do', statusCategory: { key: 'new' } },
+        labels: n === total ? ['safety'] : [],
+        created: '2026-12-01T00:00:00Z',
+        updated: '2026-12-07T00:00:00Z',
+      },
+    };
+  });
+  return { body: { issues, ...(from + 100 < total ? { nextPageToken: String(from + 100) } : {}) } };
+};
+const searchesFor = () => calls.filter((c) => c.path === '/rest/api/3/search/jql' && !c.body.jql.includes('labels in')).length;
+
+test('a small plant: no notice, one search, no count (#168)', async () => {
+  jira = busyJira(20);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(current.limitNote, undefined);
+  assert.equal(current.open.length, 20);
+  assert.match(current.open[0].url, /^https:\/\/plant\.example\/browse\/PLANT-\d+$/);
+  assert.equal(searchesFor(), 1);
+  assert.equal(calls.filter((c) => c.path.includes('approximate-count')).length, 0);
+});
+
+test('past 300 items: all are ranked, 300 are carried, and the handover says how many are not (#168)', async () => {
+  jira = busyJira(450);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(current.mustKnow[0].key, 'PLANT-450', 'a safety item past 300 still comes first');
+  assert.equal(current.open.length, 300);
+  assert.equal(current.counts.open, 450);
+  assert.equal(current.limitNote, '150 more open items are not in this handover. Every Must know item is.');
+});
+
+test('past the search limit: it stops there and points to Jira for the rest (#168)', async () => {
+  jira = busyJira(1300);
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.equal(searchesFor(), SEARCH_MAX / 100);
+  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis reads the 1,000 latest/);
+  // Jira can't count: still says something is missing.
+  jira = busyJira(1300, { count: null });
+  const again = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.match(again.current.limitNote, /^Some open items are not in this handover/);
+});
+
+test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
+  const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
+  const shift = getPreviousShift(soon);
+  assert.equal((await runScheduledHandover(soon)).generated, shift.key);
+  assert.ok(store.get(`published:PLANT:${shift.key}`));
+  store.delete(`brief:PLANT:${shift.key}`); // if it were read, the handover would be built again
+  calls.length = 0;
+  assert.deepEqual(await runScheduledHandover(soon), { skipped: 'already generated', shift: shift.key });
+  assert.equal(calls.length, 0);
 });

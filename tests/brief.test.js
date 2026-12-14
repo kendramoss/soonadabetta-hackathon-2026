@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBrief, normaliseIssue, adfToText, summariseForAgent } from '../src/lib/brief.js';
+import { photosOf } from '../src/lib/brief.js';
 import { getShiftByKey } from '../src/lib/shifts.js';
 
 const shift = getShiftByKey('2026-12-07-C'); // 23:00 Mon → 07:00 Tue MYT
@@ -108,6 +109,10 @@ test('agent summary is compact', () => {
   const s = summariseForAgent(buildBrief({ issues: scenario(), shift }));
   assert.equal(s.mustKnow[0].category, 'Safety');
   assert.ok(!('score' in s.mustKnow[0]));
+  // Another language (#108): a fixed English first line, and the names that are never translated.
+  assert.equal(s.otherLanguages.firstLine, 'Translated by Ask Vicis. The English in Jira is the record.');
+  assert.ok(s.otherLanguages.keepAsWritten.some((n) => /^Line /.test(n)), 'line names kept');
+  assert.ok(s.otherLanguages.keepAsWritten.every((n) => typeof n === 'string' && n !== 'Unassigned'));
 });
 
 test('adfToText handles plain strings and nested docs', () => {
@@ -211,4 +216,21 @@ test('Must know follows the plant\'s rules; safety stays in whatever they say (#
   const longOpen = buildBrief({ issues: scenario(), shift, cfg: cfg({ mustKnowTop: 1, mustKnowAlways: [], mustKnowAfterShifts: 3 }) });
   assert.ok(longOpen.mustKnow.some((i) => i.shiftsOpen >= 3), 'an item open 3 shifts joins');
   assert.equal(longOpen.mustKnow.filter((i) => i.category !== 'safety').every((i) => i.shiftsOpen >= 3), true);
+});
+
+test('photos: image attachments only, newest first, at most four, ids and names (#169)', () => {
+  const at = (n) => `2026-12-0${n}T08:00:00.000Z`;
+  const photos = photosOf([
+    { id: 1, filename: 'old.jpg', mimeType: 'image/jpeg', created: at(1), author: { displayName: 'Raj' } },
+    { id: 2, filename: 'manual.pdf', mimeType: 'application/pdf', created: at(9) },
+    { id: 3, filename: 'b.png', mimeType: 'image/png', created: at(3) },
+    { id: 4, filename: 'c.png', mimeType: 'image/png', created: at(4) },
+    { id: 5, filename: 'd.png', mimeType: 'image/png', created: at(5) },
+    { id: 6, filename: 'e.png', mimeType: 'image/png', created: at(6), author: { displayName: 'Siti' } },
+  ]);
+  assert.deepEqual(photos.map((p) => p.id), ['6', '5', '4', '3']);
+  assert.deepEqual(photos[0], { id: '6', name: 'e.png', by: 'Siti', at: at(6) });
+  assert.deepEqual(photosOf(undefined), []);
+  const issue = normaliseIssue({ key: 'PLANT-1', fields: { summary: 's', attachment: [{ id: 9, filename: 'leak.jpg', mimeType: 'image/jpeg' }] } });
+  assert.equal(issue.photos[0].name, 'leak.jpg');
 });

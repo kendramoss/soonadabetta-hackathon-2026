@@ -16,10 +16,20 @@ export const ISSUE_FIELDS = [
   'updated',
   'resolutiondate',
   'comment',
+  // Photos on the issue (#169): listed on the board, loaded by the person's browser.
+  'attachment',
 ];
 
 /** Run a JQL search with the enhanced search API, following pagination. */
-export async function searchIssues(jql, { max = 300 } = {}) {
+export async function searchIssues(jql, opts) {
+  return (await searchPages(jql, opts)).issues;
+}
+
+/**
+ * The same search, also saying whether Jira had more than `max`. `map` runs on each page as it
+ * arrives, so a long search keeps the small mapped items in memory, not Jira's full answers.
+ */
+export async function searchPages(jql, { max = 300, map = (issue) => issue } = {}) {
   const issues = [];
   let nextPageToken;
   do {
@@ -38,11 +48,26 @@ export async function searchIssues(jql, { max = 300 } = {}) {
       throw new Error(`Jira search failed (${res.status}): ${await res.text()}`);
     }
     const data = await res.json();
-    issues.push(...(data.issues ?? []));
+    issues.push(...(data.issues ?? []).map(map));
     nextPageToken = data.nextPageToken;
   } while (nextPageToken && issues.length < max);
   if (nextPageToken) console.warn(`Jira search stopped at ${issues.length} issues (limit ${max}): ${jql}`);
-  return issues;
+  return { issues, more: !!nextPageToken };
+}
+
+/** About how many issues match (Jira's fast count), or null when Jira can't say. */
+export async function countIssues(jql) {
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/search/approximate-count`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jql }),
+    });
+    return res.ok ? (await res.json()).count ?? null : null;
+  } catch (err) {
+    console.warn('Counting issues failed', err);
+    return null;
+  }
 }
 
 /**

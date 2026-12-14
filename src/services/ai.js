@@ -4,12 +4,15 @@
 // A plant's own agent (Rovo, or Claude and others over MCP) writes with its own AI and never
 // comes here.
 import { kvs } from '@forge/kvs';
-import { CONFIG } from '../lib/config.js';
+import { CONFIG, FEATURES } from '../lib/config.js';
 import { localDateString } from '../lib/shifts.js';
 
 // Loaded only when AI is asked for: the SDK reaches for the Forge runtime as soon as it loads.
 let llmModule;
 const loadLlm = async () => (llmModule ??= await import('@forge/llm'));
+
+/** AI calls allowed today on this site: none at all while the owner's switch is off (#170). */
+const dailyLimit = () => (FEATURES.builtInAi ? Number(CONFIG.aiDailyLimit ?? 0) : 0);
 
 let modelId;
 /** The newest active Claude Sonnet model Forge offers, else any active model. */
@@ -24,17 +27,39 @@ async function pickModel() {
 }
 
 const usageKey = (now) => `ai-usage:${localDateString(now.getTime())}`;
+// One key per use of the day ("slot"), claimed with FAIL_IF_EXISTS, so many calls at once can't
+// all read the same count and all go over the limit (#146).
+const slotKey = (now, n) => `${usageKey(now)}:${n}`;
 
 /** Today's AI calls on this site, plant time, and the limit. */
 export async function aiUsage(now = new Date()) {
+  if (!FEATURES.builtInAi) return { available: false, used: 0, limit: 0, left: 0 };
   const used = Number((await kvs.get(usageKey(now))) ?? 0);
-  const limit = Number(CONFIG.aiDailyLimit ?? 0);
-  return { used, limit, left: Math.max(limit - used, 0) };
+  const limit = dailyLimit();
+  return { available: true, used, limit, left: Math.max(limit - used, 0) };
+}
+
+/** Claim the next free use of today, or false when the limit is reached. */
+async function claimUse(now, limit) {
+  let n = Number((await kvs.get(usageKey(now))) ?? 0);
+  while (n < limit) {
+    try {
+      await kvs.set(slotKey(now, n), 1, { keyPolicy: 'FAIL_IF_EXISTS', ttl: { value: 2, unit: 'DAYS' } });
+      // The count is for showing "uses left"; the slots are what hold the limit.
+      await kvs.set(usageKey(now), n + 1);
+      return true;
+    } catch (err) {
+      // Someone else took this slot (or storage failed): if it is there now, try the next one.
+      if (!(await kvs.get(slotKey(now, n)))) throw err;
+      n += 1;
+    }
+  }
+  return false;
 }
 
 /** Message for a person when today's AI calls are used up. */
 export const cappedMessage = (limit, instead = 'the fixed rules did this') =>
-  limit > 0
+  !FEATURES.builtInAi ? null : limit > 0
     ? `Today's ${limit} AI uses on this site are used up, so ${instead}. They reset at midnight, plant time.`
     : `AI is turned off in Plant settings, so ${instead}.`;
 
@@ -46,10 +71,9 @@ const textOf = (content) =>
  * when the limit is reached. Throws when the model fails; callers fall back to the rules.
  */
 export async function aiChat({ system, user, purpose, maxTokens = 4000, now = new Date() }) {
-  const { used, limit } = await aiUsage(now);
-  if (used >= limit) return { capped: true, limit };
-  // Counted before the call: a failed call still used tokens. Not atomic; a few over is harmless.
-  await kvs.set(usageKey(now), used + 1);
+  const limit = dailyLimit();
+  // Counted before the call: a failed call still used tokens.
+  if (!(await claimUse(now, limit))) return { capped: true, limit };
   const model = await pickModel();
   if (!model) throw new Error('No AI model is available.');
   const llm = await loadLlm();

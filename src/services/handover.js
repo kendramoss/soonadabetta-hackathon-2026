@@ -1,9 +1,9 @@
 import { CONFIG } from '../lib/config.js';
-import { AUTO_PREFIX, buildBrief, normaliseIssue } from '../lib/brief.js';
+import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brief.js';
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { addComment, getSiteUrl, projectExists, searchIssues } from './jira.js';
-import { getBrief, saveBrief } from './store.js';
+import { addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
+import { getBrief, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { findSimilar } from '../lib/similar.js';
 
@@ -11,6 +11,10 @@ import { findSimilar } from '../lib/similar.js';
 function handoverJql() {
   return `project = "${CONFIG.projectKey}" AND (updated >= -${CONFIG.lookbackHours}h OR statusCategory != Done) ORDER BY updated DESC`;
 }
+
+// How many issues a handover reads and ranks (#168): 10 Jira calls at most. What it carries is
+// capped separately (limitBrief), so reading more does not make the stored handover bigger.
+export const SEARCH_MAX = 1000;
 
 const HISTORY_DAYS = 120;
 
@@ -110,9 +114,21 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
 export async function previewHandover(shift, { now = new Date() } = {}) {
-  const [raw, siteUrl] = await Promise.all([searchIssues(handoverJql()), getSiteUrl()]);
-  const issues = raw.map((r) => normaliseIssue(r, siteUrl));
-  return attachMachineHistory(buildBrief({ issues, shift, now, siteUrl }), siteUrl, now);
+  const [{ issues: found, more }, siteUrl] = await Promise.all([
+    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r) }),
+    getSiteUrl(),
+  ]);
+  // Mapped before the site address is known, so each url is still only "/browse/KEY".
+  const site = siteUrl.replace(/\/$/, '');
+  const issues = found.map((i) => ({ ...i, url: `${site}${i.url}` }));
+  // Past the search limit, ask Jira how many open items were not read, so the handover can say so.
+  let unread = 0;
+  if (more) {
+    const open = await countIssues(`project = "${CONFIG.projectKey}" AND statusCategory != Done`);
+    unread = open === null ? null : Math.max(0, open - issues.filter((i) => !i.done).length);
+  }
+  const brief = limitBrief(buildBrief({ issues, shift, now, siteUrl }), { unread, searched: SEARCH_MAX });
+  return attachMachineHistory(brief, siteUrl, now);
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
@@ -141,6 +157,7 @@ export async function generateHandover(shift, { now = new Date(), publish = true
     brief.publishedAt = kept?.publishedAt ?? null;
   }
   await saveBrief(brief);
+  if (publish) await markPublished(shift.key);
   if (publish) await flagRepeats(brief);
   return getBrief(shift.key);
 }
@@ -188,7 +205,13 @@ export async function runScheduledHandover(now = new Date()) {
   const shift = getPreviousShift(now);
   const sinceEnd = now.getTime() - shift.end.getTime();
   if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
-  if (isPublished(await getBrief(shift.key))) return { skipped: 'already generated', shift: shift.key };
+  // The small mark first: loading the whole handover every 5 minutes used up Forge's free reads (#170).
+  const already = { skipped: 'already generated', shift: shift.key };
+  if (await wasPublished(shift.key)) return already;
+  if (isPublished(await getBrief(shift.key))) {
+    await markPublished(shift.key);
+    return already;
+  }
   // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
   if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const brief = await generateHandover(shift, { now });

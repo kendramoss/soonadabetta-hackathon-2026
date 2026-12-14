@@ -18,6 +18,12 @@ export async function saveBrief(brief) {
   if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
 }
 
+// A tiny mark that a shift's handover was published, for the 5-minute job (#170). Only needed while
+// that job still looks at the shift, so it expires by itself.
+const publishedKey = (shiftKey) => `published:${CONFIG.projectKey}:${shiftKey}`;
+export const wasPublished = async (shiftKey) => !!(await kvs.get(publishedKey(shiftKey)));
+export const markPublished = (shiftKey) => kvs.set(publishedKey(shiftKey), 1, { ttl: { value: 2, unit: 'DAYS' } });
+
 export async function getBrief(shiftKey) {
   const brief = unpackBrief(await kvs.get(briefKey(shiftKey)));
   if (!brief) return null;
@@ -32,7 +38,9 @@ const noteKeyPrefix = (shiftKey) => `note:${CONFIG.projectKey}:${shiftKey}:`;
 const noteKey = (shiftKey, at) => `${noteKeyPrefix(shiftKey)}${at}-${Math.random().toString(36).slice(2, 10)}`;
 // Before #91 a shift's notes were one list under this key; it is still read so older notes show.
 const legacyNotesKey = (shiftKey) => `notes:${CONFIG.projectKey}:${shiftKey}`;
-const MAX_NOTES = 20;
+// Plain notes per shift (#146): past this a new note is refused with a message, never dropped
+// silently. A posted draft replaces its writer's own notes, so drafts stay allowed.
+export const MAX_NOTES = 20;
 
 async function noteEntries(shiftKey) {
   const entries = [];
@@ -49,7 +57,12 @@ async function noteEntries(shiftKey) {
 
 export async function getNotes(shiftKey) {
   const [legacy, entries] = await Promise.all([kvs.get(legacyNotesKey(shiftKey)), noteEntries(shiftKey)]);
-  return [...(legacy ?? []), ...entries.map((e) => e.value)].slice(-MAX_NOTES);
+  return [...(legacy ?? []), ...entries.map((e) => e.value)];
+}
+
+/** How many plain (not drafted) notes a shift holds. */
+export async function plainNoteCount(shiftKey) {
+  return (await getNotes(shiftKey)).filter((n) => !n?.drafted).length;
 }
 
 export async function addNote(shiftKey, note) {

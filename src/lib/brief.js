@@ -96,7 +96,22 @@ export function normaliseIssue(raw, siteUrl = '') {
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    photos: photosOf(f.attachment),
   };
+}
+
+/** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
+export const MAX_PHOTOS = 4;
+/**
+ * Image attachments, newest first: only ids and names are kept. The board loads each picture
+ * through the person's own Jira session, so Jira's permissions apply to it (#169).
+ */
+export function photosOf(attachments) {
+  return (attachments ?? [])
+    .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
+    .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
+    .slice(0, MAX_PHOTOS)
+    .map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);
@@ -223,16 +238,52 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       new: newThisShift.length,
       resolved: resolvedThisShift.length,
       carriedOver: carryOvers.length,
+      quiet: ranked.filter((i) => i.quiet).length,
       safety: openAtHandover.filter((i) => i.category === 'safety').length,
     },
   };
 }
 
+/** The most items one handover carries, and the most raised or fixed items it lists. */
+export const MAX_ITEMS = 300;
+const MAX_SHIFT_ITEMS = 100;
+
+/**
+ * Keep a very busy plant's handover to MAX_ITEMS (#168), so it fits storage and the board stays
+ * quick. The lowest-ranked open items go first; Must know is never cut. Line status and counts were
+ * worked out from every item read. `unread`: open items past the search limit (null = not known).
+ */
+export function limitBrief(brief, { unread = 0, searched = 1000, max = MAX_ITEMS } = {}) {
+  const resolvedThisShift = brief.resolvedThisShift.slice(0, MAX_SHIFT_ITEMS);
+  const newThisShift = brief.newThisShift.slice(0, MAX_SHIFT_ITEMS);
+  const must = new Set(brief.mustKnow.map((i) => i.key));
+  let room = Math.max(0, max - resolvedThisShift.length - must.size);
+  const open = brief.open.filter((i) => must.has(i.key) || room-- > 0);
+  const cut = brief.open.length - open.length;
+  const limited = cut || unread !== 0 ? { limitNote: limitNote(cut, unread, searched) } : {};
+  const kept = new Set(open.map((i) => i.key));
+  const keep = (list) => list.filter((i) => kept.has(i.key));
+  return { ...brief, open, carryOvers: keep(brief.carryOvers), gaps: keep(brief.gaps), newThisShift, resolvedThisShift, ...limited };
+}
+
+/** One line for people: how many open items are not in the handover. */
+function limitNote(cut, unread, searched) {
+  const n = cut + (unread ?? 0);
+  const items = unread === null ? 'Some open items are' : `${n} more open item${n === 1 ? ' is' : 's are'}`;
+  return unread === 0
+    ? `${items} not in this handover. Every Must know item is.`
+    : `${items} not in this handover. Vicis reads the ${searched.toLocaleString('en-US')} latest updated items, so check Jira for older ones.`;
+}
+
+/** Everything a reader should be told is missing from a handover, or null. */
+export const leftOutNote = (brief) =>
+  [brief.limitNote, brief.storedTrim?.dropped ? trimNote(brief.storedTrim.dropped) : null].filter(Boolean).join(' ') || null;
+
 /** A compact version for Rovo actions, so the agent gets signal, not noise. */
 /** What to tell people when the stored handover left out its lowest-ranked open items (#115). */
 export const trimNote = (n) =>
   `${n} lower-ranked open item${n === 1 ? ' was' : 's were'} left out of this stored handover to fit storage. ` +
-  'Every Must know item is in it. The Lines tab on the Shift Board shows them all.';
+  'The Lines tab on the Shift Board shows them.';
 
 export function summariseForAgent(brief) {
   const slim = (i) => ({
@@ -261,7 +312,7 @@ export function summariseForAgent(brief) {
     resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
     counts: brief.counts,
     // A busy plant's stored handover may leave out its lowest-ranked items (#115): say so.
-    ...(brief.storedTrim?.dropped ? { leftOut: trimNote(brief.storedTrim.dropped) } : {}),
+    ...(leftOutNote(brief) ? { leftOut: leftOutNote(brief) } : {}),
     acknowledgement: brief.acknowledgement ?? null,
     // Open items nobody updated during the shift: ask whether to leave a note on them.
     gaps: brief.gaps ?? [],
@@ -273,7 +324,28 @@ export function summariseForAgent(brief) {
       issueKey: n.issueKey,
       ...(n.drafted ? { draftedByVicis: true } : {}),
     })),
+    // For a reader in another language (#108): the agent translates, but these stay exactly as written.
+    otherLanguages: {
+      firstLine: TRANSLATED_FIRST_LINE,
+      keepAsWritten: keptNames(brief),
+    },
   };
+}
+
+/** The line a translated brief starts with, always in English. */
+export const TRANSLATED_FIRST_LINE = 'Translated by Ask Vicis. The English in Jira is the record.';
+
+/**
+ * Line names in the brief: never translated ("Line 3" stays "Line 3"). Machines are left out: the
+ * brief holds them as label ids ("moulder-07"), and agents already keep the names they read.
+ */
+function keptNames(brief) {
+  const names = new Set();
+  for (const l of brief.lines ?? []) if (l?.line && l.line !== 'Unassigned') names.add(l.line);
+  for (const list of [brief.open ?? [], brief.mustKnow ?? [], brief.carryOvers ?? []]) {
+    for (const i of list) if (i.line && i.line !== 'Unassigned') names.add(i.line);
+  }
+  return [...names].sort();
 }
 
 export { CATEGORY_LABEL };

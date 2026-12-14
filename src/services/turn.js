@@ -5,7 +5,7 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { addNote, addReads, addSignoff, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addSignoff, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -143,13 +143,18 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
 
   if (key) await requireComment(accountId, access);
 
-  const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
-  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
-
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
   // note written then goes with the handover that was just given, not the next one.
   const shift = noteShift(now);
+  // Checked before anything is posted, so a refused note never lands on the issue alone (#146).
+  if (!drafted && (await plainNoteCount(shift.key)) >= MAX_NOTES) {
+    throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft the handover to put them into one note.`);
+  }
+
+  const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
+  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
+
   const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
   // A posted draft that still contains this person's earlier notes replaces them, so the next shift
   // reads each thing once (#131). Notes it left out stay. Comments already on Jira issues stay.

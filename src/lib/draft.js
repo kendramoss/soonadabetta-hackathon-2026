@@ -34,9 +34,9 @@ export function draftFacts(brief, { notes = [] } = {}) {
   return {
     shift: brief.shift?.label ?? '',
     counts: {
-      raised: (brief.newThisShift ?? []).length,
-      fixed: (brief.resolvedThisShift ?? []).length,
-      stillOpen: (brief.open ?? brief.carryOvers ?? []).length,
+      raised: brief.counts?.new ?? (brief.newThisShift ?? []).length,
+      fixed: brief.counts?.resolved ?? (brief.resolvedThisShift ?? []).length,
+      stillOpen: brief.counts?.open ?? (brief.open ?? brief.carryOvers ?? []).length,
     },
     mustKnow: (brief.mustKnow ?? []).slice(0, MAX_ITEMS).map(item),
     // Raised this shift and not already in Must know, so nothing is said twice.
