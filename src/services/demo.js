@@ -15,7 +15,7 @@ import {
   issueFields,
 } from '../lib/demoStory.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
-import { newIssues } from './fresh.js';
+import { demoIssueKeys } from './fresh.js';
 import { countIssues } from './jira.js';
 
 // CommonJS interop: see src/resolvers/index.js.
@@ -52,6 +52,8 @@ export async function demoStatus() {
       body: JSON.stringify({ jql: `project = "${P()}" AND labels = "${SEED_LABEL}"` }),
     });
     if (count.ok) seedCount = (await count.json()).count ?? 0;
+    // Jira's count can miss new issues too (#185).
+    if (!seedCount) seedCount = (await demoIssueKeys()).length;
   } catch (err) {
     console.warn('Counting demo issues failed', err);
   }
@@ -118,9 +120,8 @@ async function removeSeededIssues() {
     }),
     'Finding old demo issues',
   );
-  // Plus the demo issues made in the last day, which the search can still miss (#183).
-  const recent = (await newIssues(['labels'])).issues.filter((i) => i.fields?.labels?.includes(SEED_LABEL));
-  const keys = [...new Set([...(found?.issues ?? []), ...recent].map((i) => i.key))];
+  // Plus the ones the app remembers making, which the search can miss (#183, #185).
+  const keys = [...new Set([...(found?.issues ?? []).map((i) => i.key), ...(await demoIssueKeys())])];
   for (const key of keys) {
     const res = await jira(route`/rest/api/3/issue/${key}`, { method: 'DELETE' });
     // Already gone: the search can also still list an issue that was deleted.
