@@ -9,6 +9,7 @@ import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } 
 import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
 import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
+import { rememberNew } from '../services/fresh.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
 import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
@@ -139,22 +140,29 @@ define('refreshBoard', async ({ payload, context }) => {
  */
 define('demoSetup', async ({ payload, context }) => {
   await requireAdmin(context.accountId);
-  const { step, shiftKey, index, timeZone } = payload ?? {};
+  const { step, shiftKey, index, timeZone, issueIds } = payload ?? {};
   if (step === 'project') {
     if (timeZone && !(await hasSavedSettings())) {
       await saveSettings({ timeZone }).catch((err) => console.warn('Keeping the default time zone', err));
     }
     return setupProject(context.accountId);
   }
-  if (step === 'issue') return setupIssue(shiftKey, Number(index));
+  if (step === 'issue') {
+    const made = await setupIssue(shiftKey, Number(index));
+    // So that a setup stopped halfway can be cleaned up by the next try.
+    await rememberNew([made.id]);
+    return made;
+  }
   if (step === 'confluence') return setupConfluence();
   if (step === 'finish') {
     const now = new Date();
+    // Jira's search may not show the new issues yet: without this the board can be empty (#181).
+    await rememberNew(issueIds, { story: true, now });
     // The shift the issues were built around: a click just before a shift change must not put the
     // notes and handover on a different shift from the story.
     const shift = shiftKey ? getShiftByKey(shiftKey) : getPreviousShift(now);
     await clearAcknowledgement(shift.key); // a reset story starts with nobody having taken the turn
-    const built = await generateHandover(shift, { now });
+    const built = await generateHandover(shift, { now, publish: false });
     // The night supervisor's notes for the next shift, on the issues they are about.
     const notes = demoNotes(shift).map(({ match, ...note }) => ({
       ...note,
@@ -162,6 +170,8 @@ define('demoSetup', async ({ payload, context }) => {
       issueKey: (built.open ?? []).find((i) => i.summary.startsWith(match))?.key ?? null,
     }));
     await setNotes(shift.key, notes);
+    // Published last, so the Confluence page has the notes too.
+    await generateHandover(shift, { now });
     return { brief: await getBrief(shift.key), clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);

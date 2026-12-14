@@ -2,10 +2,12 @@ import { CONFIG } from '../lib/config.js';
 import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brief.js';
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { addComment, countIssues, getSiteUrl, projectExists, searchIssues, searchPages } from './jira.js';
-import { getBrief, markPublished, saveBrief, wasPublished } from './store.js';
+import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
+import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
+import { newIssues } from './fresh.js';
 import { findSimilar } from '../lib/similar.js';
+import { machineName } from '../lib/noteFormat.js';
 import { takePeople } from '../lib/people.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
@@ -24,15 +26,21 @@ const HISTORY_DAYS = 120;
 const KIND = { 'line-down': 'failure', breakdown: 'failure' };
 export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
+/** A plant search plus the issues Vicis Works just created, which the search can miss (#181, #183). */
+export async function searchWithNew(jql, { max, fresh } = {}) {
+  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newIssues(ISSUE_FIELDS)]);
+  return [...issues, ...raw.filter((r) => !skip(r))];
+}
+
 /** Fixed issues on these machines, newest first (null when Jira can't be searched). */
-async function pastFixes(machines, siteUrl) {
+async function pastFixes(machines, siteUrl, fresh) {
   const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
   try {
-    const raw = await searchIssues(
+    const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
-      { max: 100 },
+      { max: 100, fresh },
     );
-    return raw.map((r) => normaliseIssue(r, siteUrl));
+    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && machines.includes(i.machine));
   } catch (err) {
     console.warn('Machine history lookup failed', err);
     return null;
@@ -43,10 +51,10 @@ async function pastFixes(machines, siteUrl) {
  * Plant memory on the board: for each open issue on a machine, the earlier fixed issues on the
  * same machine, so "this has happened before, and here is how it was fixed" shows without asking.
  */
-async function attachMachineHistory(brief, siteUrl, now) {
+async function attachMachineHistory(brief, siteUrl, now, fresh) {
   const machines = [...new Set((brief.open ?? []).map((i) => i.machine).filter(Boolean))];
   if (!machines.length) return brief;
-  const past = await pastFixes(machines, siteUrl);
+  const past = await pastFixes(machines, siteUrl, fresh);
   if (!past) return brief;
   const memory = (issue) => memoryFor(issue, past, now);
   const withMemory = (list) => list.map((i) => ({ ...i, seenBefore: memory(i) }));
@@ -75,11 +83,11 @@ export function memoryFor(issue, past, now) {
 /** Every fixed plant issue in the history window, for "looks like" matching (null if Jira fails). */
 async function allPastFixes(siteUrl) {
   try {
-    const raw = await searchIssues(
+    const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND resolved >= -${HISTORY_DAYS}d ORDER BY resolved DESC`,
       { max: 300 },
     );
-    return raw.map((r) => normaliseIssue(r, siteUrl));
+    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done);
   } catch (err) {
     console.warn('Past fixes lookup failed', err);
     return null;
@@ -99,10 +107,12 @@ export async function similarPast(issue, { siteUrl, exclude = [] } = {}) {
 
 /** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
 export async function issueMemory(issueKey, { now = new Date() } = {}) {
-  const siteUrl = await getSiteUrl();
-  const raw = await searchIssues(`project = "${CONFIG.projectKey}" AND key = "${issueKey}"`, { max: 1 });
-  if (!raw.length) return { inPlant: false, projectKey: CONFIG.projectKey };
-  const issue = normaliseIssue(raw[0], siteUrl);
+  const none = { inPlant: false, projectKey: CONFIG.projectKey };
+  if (!issueKey.startsWith(`${CONFIG.projectKey}-`)) return none;
+  const [siteUrl, raw] = await Promise.all([getSiteUrl(), readIssue(issueKey)]);
+  // An issue moved out of the plant still answers to its old key.
+  if (!raw?.key?.startsWith(`${CONFIG.projectKey}-`)) return none;
+  const issue = normaliseIssue(raw, siteUrl);
   const past = issue.machine ? await pastFixes([issue.machine], siteUrl) : [];
   const memory = issue.machine && past ? memoryFor(issue, past, now) : null;
   // Rule matches are shown already: "looks like" adds only the others.
@@ -110,7 +120,7 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
     ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
     : [];
   const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
-  return { inPlant: true, machine: issue.machine, memory: takePeople(memory).value, lookupFailed: !past, similar };
+  return { inPlant: true, machine: machineName(issue.machine), memory: takePeople(memory).value, lookupFailed: !past, similar };
 }
 
 /** Build a brief from live Jira data without storing it (for a shift still in progress). */
@@ -118,10 +128,13 @@ export const previewHandover = async (shift, opts) => (await readHandover(shift,
 
 /** { value: the brief, people: whose names it holds }. */
 async function readHandover(shift, { now = new Date() } = {}) {
-  const [{ issues: found, more }, siteUrl] = await Promise.all([
-    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => normaliseIssue(r) }),
+  // First, because the search results are sorted out page by page as they arrive.
+  const fresh = await newIssues(ISSUE_FIELDS, now);
+  const [{ issues: searched, more }, siteUrl] = await Promise.all([
+    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => (fresh.skip(r) ? null : normaliseIssue(r)) }),
     getSiteUrl(),
   ]);
+  const found = [...fresh.issues.map((r) => normaliseIssue(r)), ...searched.filter(Boolean)];
   // Mapped before the site address is known, so each url is still only "/browse/KEY".
   const site = siteUrl.replace(/\/$/, '');
   const issues = found.map((i) => ({ ...i, url: `${site}${i.url}` }));
@@ -132,7 +145,7 @@ async function readHandover(shift, { now = new Date() } = {}) {
     unread = open === null ? null : Math.max(0, open - issues.filter((i) => !i.done).length);
   }
   const brief = limitBrief(buildBrief({ issues, shift, now, siteUrl }), { unread, searched: SEARCH_MAX });
-  return takePeople(await attachMachineHistory(brief, siteUrl, now));
+  return takePeople(await attachMachineHistory(brief, siteUrl, now, fresh));
 }
 
 /** Fetch, build, store (and optionally publish) the brief for one shift. */
@@ -152,7 +165,7 @@ export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS }
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const { value: brief, people } = await readHandover(shift, { now });
   if (publish) {
-    brief.confluenceUrl = await publishHandoverPage(brief);
+    brief.confluenceUrl = await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) });
     brief.publishedAt = now.toISOString();
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
@@ -184,7 +197,7 @@ export async function flagRepeats(brief) {
     if (await kvs.get(key)) continue;
     const { count, days, last } = issue.seenBefore;
     const times = count + 1;
-    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${issue.machine} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
+    const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${machineName(issue.machine)} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
     try {
       await addComment(issue.key, text.slice(0, 1000));
       await kvs.set(key, new Date().toISOString());

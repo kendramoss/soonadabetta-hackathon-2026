@@ -43,6 +43,7 @@ export function renderHandoverPage(brief) {
     `<p>Built by Vicis Works on ${esc(formatLocal(brief.generatedAt))} (plant time).</p>`,
     ...(brief.limitNote ? [`<p>${esc(brief.limitNote)}</p>`] : []),
     `<h2>Lines</h2><ul>${lines}</ul>`,
+    `<h2>Must know</h2>${table(brief.mustKnow)}`,
     ...(brief.notes?.length
       ? [`<h2>From the outgoing supervisor</h2><ul>${brief.notes
           .map((n) => `<li>${esc(n.text)} <em>(${esc(n.by)}${n.issueKey ? `, about ${esc(n.issueKey)}` : ''})</em></li>`)
@@ -51,7 +52,6 @@ export function renderHandoverPage(brief) {
     ...(brief.gaps?.length
       ? [`<h2>No update during the shift</h2><ul>${brief.gaps.map((g) => `<li>${esc(g.key)} ${esc(g.summary)}</li>`).join('')}</ul>`]
       : []),
-    `<h2>Must know</h2>${table(brief.mustKnow)}`,
     `<h2>Carried over</h2>${table(brief.carryOvers)}`,
     `<h2>Fixed this shift</h2>${table(brief.resolvedThisShift)}`,
   ].join('\n');

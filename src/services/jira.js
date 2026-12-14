@@ -1,5 +1,6 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { rememberNew } from './fresh.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -53,6 +54,16 @@ export async function searchPages(jql, { max = 300, map = (issue) => issue } = {
   } while (nextPageToken && issues.length < max);
   if (nextPageToken) console.warn(`Jira search stopped at ${issues.length} issues (limit ${max}): ${jql}`);
   return { issues, more: !!nextPageToken };
+}
+
+/** One issue by key, always up to date (a search can be minutes behind). Null when there is none. */
+export async function readIssue(key) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=${ISSUE_FIELDS.join(',')}&properties=vicis`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Reading ${key} failed (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return res.json();
 }
 
 /** About how many issues match (Jira's fast count), or null when Jira can't say. */
@@ -130,7 +141,11 @@ export async function createPlantIssue(fieldsFor) {
   let opts = { issueType: 'Task', withPriority: true };
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const res = await send(opts);
-    if (res.ok) return res.json();
+    if (res.ok) {
+      const created = await res.json();
+      await rememberNew([created.id]).catch((err) => console.warn('New issue not remembered', err));
+      return created;
+    }
     const text = await res.text();
     if (res.status !== 400) throw new Error(`Creating the issue failed (${res.status}): ${text.slice(0, 300)}`);
     if (/priority/i.test(text) && opts.withPriority) opts = { ...opts, withPriority: false };

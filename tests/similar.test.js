@@ -28,7 +28,7 @@ test('ideas: different words, same idea', () => {
 test('findSimilar: "oil on the floor by C2" looks like the Conveyor-2 hydraulic leak', () => {
   const found = findSimilar({ key: 'PLANT-90', summary: 'oil on the floor by C2', openedAt: '2026-12-01T00:00:00Z' }, past, { machines });
   assert.equal(found[0].key, 'PLANT-23');
-  assert.match(found[0].why, /same machine \(conveyor-2\)/);
+  assert.match(found[0].why, /same machine \(Conveyor-2\)/);
   assert.match(found[0].why, /oil \/ hydraulic/);
   assert.equal(found[0].fix, 'Replaced the tensioner hose.');
   assert.ok(!found.some((f) => f.key === 'PLANT-24'), 'same machine but a different problem');

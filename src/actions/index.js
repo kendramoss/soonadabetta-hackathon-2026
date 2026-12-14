@@ -2,8 +2,8 @@
 import { CONFIG } from '../lib/config.js';
 import { normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
-import { freshBrief, previewHandover, similarPast } from '../services/handover.js';
-import { getSiteUrl, searchIssues } from '../services/jira.js';
+import { freshBrief, previewHandover, searchWithNew, similarPast } from '../services/handover.js';
+import { getSiteUrl } from '../services/jira.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
 
@@ -105,7 +105,7 @@ export async function lineHistory(payload = {}) {
   // in code, so "conveyor", "Moulder 7" or "L3" still work. (created is never earlier than the
   // real event time, so this window never drops an issue that the code filter would keep.)
   const jql = `project = ${jqlString(CONFIG.projectKey)} AND created >= -${days}d AND (labels is not EMPTY OR component is not EMPTY) ORDER BY created DESC`;
-  const [raw, siteUrl] = await Promise.all([searchIssues(jql, { max: 1000 }), getSiteUrl()]);
+  const [raw, siteUrl] = await Promise.all([searchWithNew(jql, { max: 1000 }), getSiteUrl()]);
   const all = raw.map((r) => normaliseIssue(r, siteUrl));
 
   const allMachines = [...new Set(all.map((i) => i.machine).filter(Boolean))].sort();

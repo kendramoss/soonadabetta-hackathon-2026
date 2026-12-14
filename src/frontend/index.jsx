@@ -1593,14 +1593,16 @@ function App({ onAskVicis }) {
       // viewer's own last shift.
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const first = await invoke('demoSetup', { step: 'project', timeZone });
+      const issueIds = [];
       for (let i = 0; i < first.total; i += 1) {
         setProgress(`Creating demo issues (${i + 1} of ${first.total})…`);
-        await invoke('demoSetup', { step: 'issue', shiftKey: first.shiftKey, index: i });
+        const made = await invoke('demoSetup', { step: 'issue', shiftKey: first.shiftKey, index: i });
+        issueIds.push(made.id);
       }
       setProgress('Adding the Confluence pages…');
       const pages = await invoke('demoSetup', { step: 'confluence' });
       setProgress('Building the handover…');
-      await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey });
+      await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey, issueIds });
       setData(await invoke('getBoard'));
       if (pages?.error) {
         setError({

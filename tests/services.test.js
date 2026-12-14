@@ -46,6 +46,7 @@ mock.module('@forge/llm', {
 
 // ── Fake Jira: each test sets `jira` to answer requests ──
 let jira = () => ({ status: 404, body: {} });
+let wiki = () => ({ status: 404, body: {} });
 const calls = [];
 const respond = ({ status = 200, body = {} }) => ({
   ok: status >= 200 && status < 300,
@@ -59,7 +60,7 @@ const requester = () => ({
     calls.push(call);
     return respond(jira(call));
   },
-  requestConfluence: async () => respond({ status: 404 }),
+  requestConfluence: async (path, opts = {}) => respond(wiki({ path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null })),
 });
 const api = { asApp: requester, asUser: requester };
 // Atlassian's personal data report: each test sets `report` to answer it.
@@ -89,6 +90,10 @@ const { tidyMyNote } = await import('../src/services/notes.js');
 const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
+const { rememberNew } = await import('../src/services/fresh.js');
+const { setupProject } = await import('../src/services/demo.js');
+const { lineHistory } = await import('../src/actions/index.js');
+const { checkFixRequired } = await import('../src/services/workflowChecks.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
 const { getNotes, addNote, setNotes, getSignoffs } = await import('../src/services/store.js');
 
@@ -121,6 +126,7 @@ beforeEach(async () => {
   store.clear();
   calls.length = 0;
   jira = plantJira();
+  wiki = () => ({ status: 404, body: {} });
   await loadSettings();
 });
 
@@ -278,7 +284,7 @@ test('repeat failures get one automatic comment, with the last fix', async () =>
   const brief = { open: [{ key: 'PLANT-7', machine: 'moulder-07', isNew: true, done: false, seenBefore: { count: 2, days: 120, last: { key: 'PLANT-3', summary: 'Moulder-07 overheating', fix: 'Replaced TC-3.' } } }] };
   assert.deepEqual(await flagRepeats(brief), ['PLANT-7']);
   const posted = calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment'));
-  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time moulder-07 .* Replaced TC-3\./);
+  assert.match(posted[0].body.body.content[0].content[0].text, /^Vicis Works \(automatic\): this is the 3rd time Moulder-07 .* Replaced TC-3\./);
   assert.deepEqual(await flagRepeats(brief), []); // once per issue
 });
 
@@ -365,8 +371,7 @@ test('plant memory for one issue: same machine, same kind, earlier, newest fix f
 
 test('the issue glance says when an issue is not in the plant project', async () => {
   assert.deepEqual(await issueMemory('OTHER-1'), { inPlant: false, projectKey: 'PLANT' });
-  const search = calls.find((c) => c.path === '/rest/api/3/search/jql');
-  assert.match(search.body.jql, /project = "PLANT" AND key = "OTHER-1"/);
+  assert.equal(calls.length, 0, 'and reads nothing from the other project');
 });
 
 // ── Efficiency (#86, #87, #88) ──
@@ -620,6 +625,104 @@ test('admin-only resolvers refuse a person who is not a Jira admin (#143)', asyn
   for (const name of ['leaveNote', 'markRead', 'acknowledge', 'giveBackTurn', 'regenerate', 'createItem']) {
     await assert.rejects(resolvers[name]({ payload: { text: 'x', issueKey: 'PLANT-1', read: true }, context }), /access/, name);
   }
+});
+
+// ── New issues that Jira's search doesn't show yet (#181) ──
+const rawIssue = (id, labels, { done = false, opened = '2026-12-01T00:00:00Z', summary = `Issue ${id}` } = {}) => ({
+  id: String(id),
+  key: `PLANT-${id}`,
+  fields: { summary, labels, status: { name: 'x', statusCategory: { key: done ? 'done' : 'new' } }, created: opened, updated: new Date().toISOString() },
+  ...(done ? { properties: { vicis: { openedAt: opened, resolvedAt: opened } } } : {}),
+});
+const laggingJira = (created, searched = []) => (call) => {
+  if (call.path === '/rest/api/3/search/jql') return { body: { issues: call.body.jql.includes('labels in') ? [] : searched } };
+  if (call.path === '/rest/api/3/issue/bulkfetch') return { body: { issues: created.filter((i) => call.body.issueIdsOrKeys.includes(i.id)) } };
+  return plantJira()(call);
+};
+
+test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
+  const now = new Date();
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(now - 3600000).toISOString() });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: new Date(now - 40 * 86400000).toISOString() });
+  const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
+  jira = laggingJira([open, fixed], [deleted]);
+  const context = { accountId: 'acc-1' };
+  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['1', '2', 'x', null] };
+  const { brief } = await resolvers.demoSetup({ payload, context });
+  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-1']);
+  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-2', 'and plant memory finds the earlier fix');
+  // The live view right after it, too.
+  const { current } = await resolvers.currentShift({ payload: undefined, context });
+  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-1']);
+});
+
+test('the saved Confluence page has the notes left for the next shift, after Must know (#182)', async () => {
+  const pages = [];
+  wiki = ({ path, method, body }) => {
+    if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
+    if (method === 'GET') return { body: { results: [] } };
+    pages.push(body.body.value);
+    return { body: { _links: { base: 'https://x/wiki', webui: '/p' } } };
+  };
+  const shift = getPreviousShift(NOW);
+  await setNotes(shift.key, [{ text: 'Chase stores for the PP top-up.', by: 'Siti Rahman', at: NOW.toISOString(), issueKey: null }]);
+  await generateHandover(shift, { now: NOW });
+  assert.equal(pages.length, 1);
+  assert.match(pages[0], /Must know[^]*From the outgoing supervisor[^]*Chase stores for the PP top-up\.[^]*Siti Rahman/);
+});
+
+test('new issues are read by ID for a day, once each, and only from this plant (#181)', async () => {
+  const now = new Date();
+  await rememberNew([1, 2], { now });
+  const moved = { ...rawIssue(2, []), key: 'OTHER-5' };
+  jira = laggingJira([rawIssue(1, ['safety'], { summary: 'New title' }), moved], [rawIssue(1, ['safety'], { summary: 'Old title' }), rawIssue(3, [])]);
+  const shift = getShiftAt(now);
+  const brief = await previewHandover(shift, { now });
+  assert.deepEqual(brief.open.map((i) => [i.key, i.summary]).sort(), [['PLANT-1', 'New title'], ['PLANT-3', 'Issue 3']]);
+  calls.length = 0;
+  await previewHandover(shift, { now: new Date(now.getTime() + 25 * 3600000) });
+  assert.equal(calls.filter((c) => c.path.endsWith('/bulkfetch')).length, 0);
+});
+
+test('new issues are found by key and in past fixes while the search is behind (#183)', async () => {
+  const now = new Date();
+  const ago = (days) => new Date(now - days * 86400000).toISOString();
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: ago(0.1) });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: ago(40) });
+  const deleted = [];
+  const lagging = laggingJira([open, fixed]);
+  jira = (call) => {
+    const key = call.path.match(/^\/rest\/api\/3\/issue\/(PLANT-\d+)(\?|$)/)?.[1];
+    if (call.method === 'DELETE') return deleted.push(key), { status: key === 'PLANT-2' ? 404 : 204 };
+    if (key) return key === 'PLANT-1' ? { body: open } : { status: 404 };
+    if (/component/.test(call.path)) return { body: [] };
+    return lagging(call);
+  };
+  await rememberNew([1, 2], { story: true, now });
+  // "Happened before?" on the issue.
+  const glance = await issueMemory('PLANT-1');
+  assert.equal(glance.inPlant, true);
+  assert.equal(glance.memory.last.key, 'PLANT-2');
+  // What Ask Vicis and other agents get.
+  const { history } = await lineHistory({ machine: 'moulder-07' });
+  assert.deepEqual(history.map((i) => i.key), ['PLANT-1', 'PLANT-2']);
+  // A workflow check reads the issue itself.
+  assert.equal((await checkFixRequired({ issue: { key: 'PLANT-1' } })).result, false, 'no fix comment yet');
+  // Reset demo story deletes them too, and one that is already gone doesn't stop it.
+  const { removed } = await setupProject('acc-1');
+  assert.deepEqual(deleted, ['PLANT-1', 'PLANT-2']);
+  assert.equal(removed, 2);
+});
+
+test('on a busy day the newest issues are the ones read by ID (#181)', async () => {
+  const now = new Date();
+  for (let i = 1; i <= 60; i += 1) await rememberNew([i], { now: new Date(now.getTime() - (60 - i) * 60000) });
+  jira = laggingJira([], []);
+  await previewHandover(getShiftAt(now), { now });
+  const asked = calls.find((c) => c.path.endsWith('/bulkfetch')).body.issueIdsOrKeys;
+  assert.equal(asked.length, 50);
+  assert.equal(asked[0], '60');
+  assert.ok(!asked.includes('10'));
 });
 
 // ── Very busy plants (#168) and storage reads (#170) ──

@@ -3,6 +3,7 @@
 // kind of words (oil, leak). This only suggests "looks like PLANT-23"; the fixed rules still decide
 // what is ranked first, and the person can ignore the suggestion.
 import { tokens } from './match.js';
+import { machineName } from './noteFormat.js';
 
 // Words that mean the same thing on the floor. Each word maps to one idea.
 const IDEAS = {
@@ -81,7 +82,7 @@ export function findSimilar(issue, past, { machines = [], exclude = [] } = {}) {
     const overlap = shared.length / Math.max(1, Math.min(mine.size, theirs.size));
     const score = overlap + (machine ? 0.6 : 0) + (p.line && p.line === issue.line ? 0.1 : 0);
     const why = [];
-    if (machine) why.push(`same machine (${machine})`);
+    if (machine) why.push(`same machine (${machineName(machine)})`);
     why.push(`same words: ${shared.map((k) => (mine.get(k) === theirs.get(k) ? mine.get(k) : `${mine.get(k)} / ${theirs.get(k)}`)).join(', ')}`);
     scored.push({ p, score, why });
   }
