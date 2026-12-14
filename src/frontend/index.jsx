@@ -306,7 +306,7 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
       />
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
       {skipped ? (
-        <Text size="small" color="color.text.warning">
+        <Text size="small" color="color.text.subtle">
           {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
         </Text>
       ) : null}
@@ -815,7 +815,7 @@ function SoFarRow({ issue }) {
         {issue.quiet ? (
           // In its own box: a Text right after a Text gets a top margin and sat lower than the row.
           <Box>
-            <Text size="small" color="color.text.warning">
+            <Text size="small" color="color.text.subtle">
               No update yet
             </Text>
           </Box>
@@ -1126,37 +1126,43 @@ function SignoffHistory({ timeZone }) {
 /** The public site: support, privacy and terms. */
 const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
+// Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
+const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
 /** The help panel: what each of the two supervisors does here, and what the board shows. */
 function HelpContent() {
   return (
     <Box xcss={helpPanel}>
       <Stack space="space.200">
-        <Stack space="space.050">
-          <Strong>Starting your shift?</Strong>
-          <Text>Open the Start of shift tab.</Text>
-          <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
-          <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-          <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
-        </Stack>
-        <Stack space="space.050">
-          <Strong>Ending your shift?</Strong>
-          <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
-          <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-          <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
-          <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
-        </Stack>
-        <Stack space="space.050">
-          <Strong>What the board shows</Strong>
-          <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
-          <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
-          <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
-          <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
-          <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
-          <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
-          <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-          <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
-        </Stack>
+        <Box xcss={helpText}>
+          <Stack space="space.200">
+            <Stack space="space.050">
+              <Strong>Starting your shift?</Strong>
+              <Text>Open the Start of shift tab.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
+              <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
+              <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
+            </Stack>
+            <Stack space="space.050">
+              <Strong>Ending your shift?</Strong>
+              <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
+              <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
+              <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
+              <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
+            </Stack>
+            <Stack space="space.050">
+              <Strong>What the board shows</Strong>
+              <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
+              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
+              <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
+              <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
+              <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
+              <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
+              <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+            </Stack>
+          </Stack>
+        </Box>
         <Text>
           More help: <Link href={`${SITE}/support.html`} openNewTab>Support</Link>, <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> and <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>.
         </Text>
