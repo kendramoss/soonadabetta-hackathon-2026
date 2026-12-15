@@ -1154,7 +1154,7 @@ function HandoverNotes({ notes, timeZone, translation }) {
   if (!notes?.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="Handover notes" count={notes.length} countNoun={['note', 'notes']}>
+    <Section title="Notes" count={notes.length} countNoun={['note', 'notes']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
@@ -1310,8 +1310,12 @@ function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy })
     await onRemove(n);
     setAsking(null);
   };
+  // Who left them: "Notes left by Siti (you), Raj".
+  const authors = [];
+  for (const n of list) if (!authors.some((a) => a.id === n.accountId)) authors.push({ id: n.accountId, name: n.by });
+  const by = authors.map((a) => (me && a.id === me ? `${a.name} (you)` : a.name)).filter(Boolean);
   return (
-    <Section title="Notes left" count={list.length} countNoun={['note', 'notes']}>
+    <Section title={by.length ? `Notes left by ${by.join(', ')}` : 'Notes left'} count={list.length} countNoun={['note', 'notes']}>
       {signed && list.length ? (
         <Text size="small" color="color.text.subtle">
           The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
@@ -2635,7 +2639,7 @@ function App({ onAskVicis }) {
                 translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
               />
               {closed.length ? (
-                <Section title="Fixed last shift" count={closed.length}>
+                <Section title="Fixed" count={closed.length}>
                   <Text size="small" color="color.text.subtle">
                     Already closed. A fix can change how a machine should run.
                   </Text>
@@ -2789,7 +2793,7 @@ function App({ onAskVicis }) {
                 </Text>
               </Section>
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="Past handovers">
+              <Section title="History">
                 <Text>
                   Each handover is saved as a Confluence page when its shift ends.
                 </Text>
