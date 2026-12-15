@@ -120,9 +120,14 @@ export async function clearAcknowledgement(shiftKey) {
   await kvs.delete(ackKey(shiftKey));
 }
 
-/** Whether a shift has a stored handover: one read, without its turn and notes. */
-export async function briefExists(shiftKey) {
-  return !!(await kvs.get(briefKey(shiftKey)));
+/**
+ * The Must know keys of a stored handover, or null when there is none: one read, without its turn
+ * and notes. Read ticks are kept only for these, so one person's list can't grow without limit.
+ */
+export async function mustKnowKeys(shiftKey) {
+  const stored = await kvs.get(briefKey(shiftKey));
+  if (!stored) return null;
+  return stored.mustKnowKeys ?? (stored.mustKnow ?? []).map((i) => i.key);
 }
 
 export async function getLatestBrief() {

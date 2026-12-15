@@ -215,9 +215,13 @@ test('checkAccess reads admin, browse and comment from Jira', async () => {
   assert.deepEqual(await checkAccess(null), { admin: false, browse: false, comment: false, checked: true });
 });
 
-test('checkAccess fails open for reading and closed for changes when Jira cannot answer', async () => {
-  jira = plantJira({ permissionsStatus: 500 });
-  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: true, comment: false, checked: false });
+test('when Jira cannot confirm access, reading is refused too (#195)', async () => {
+  jira = plantJira({ permissionsStatus: 429 });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, comment: false, checked: false });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.getBoard({ context }), /couldn't confirm your access/);
+  await assert.rejects(resolvers.currentShift({ context }), /couldn't confirm your access/);
+  assert.match((await actionShiftBrief({ shift: 'latest' }, { principal: { accountId: 'acc-1' } })).error, /couldn't confirm/);
 });
 
 test('leaveNote on an issue needs permission to comment there', async () => {
@@ -291,9 +295,8 @@ test('repeat failures get one automatic comment, with the last fix', async () =>
 test('write actions are refused when Jira cannot confirm access', async () => {
   jira = plantJira({ permissionsStatus: 500 });
   const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-1' } });
-  assert.match(note.error, /nothing was changed/);
-  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
-  assert.equal(brief.error?.includes('nothing was changed') ?? false, false); // reading still works
+  assert.match(note.error, /shows and changes nothing/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
 });
 
 test('the Confluence installation never runs the scheduler (only the Jira one does)', async () => {
@@ -352,6 +355,9 @@ test('read ticks refuse bad issue keys and unknown shifts', async () => {
   const context = { accountId: 'acc-1' };
   await assert.rejects(resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'oops', read: true }, context }), /not an issue key/);
   await assert.rejects(resolvers.markRead({ payload: { shiftKey: 'nope', issueKey: 'PLANT-1', read: true }, context }), /Unknown shift/);
+  // Only Must know items can be ticked, so the stored list can't be filled with other keys (#141).
+  await assert.rejects(resolvers.markRead({ payload: { shiftKey: shift.key, issueKey: 'PLANT-999', read: true }, context }), /not a Must know item/);
+  assert.equal(store.has(`reads:PLANT:${shift.key}:acc-1`), false, 'nothing stored');
 });
 
 test('plant memory for one issue: same machine, same kind, earlier, newest fix first', () => {
@@ -372,6 +378,19 @@ test('plant memory for one issue: same machine, same kind, earlier, newest fix f
 test('the issue glance says when an issue is not in the plant project', async () => {
   assert.deepEqual(await issueMemory('OTHER-1'), { inPlant: false, projectKey: 'PLANT' });
   assert.equal(calls.length, 0, 'and reads nothing from the other project');
+});
+
+test('a machine label ending in a backslash stays inside its JQL string (#141)', async () => {
+  const raw = { ...rawIssue(5, ['machine-x\\', 'breakdown']), key: 'PLANT-5' };
+  jira = (call) => {
+    if (call.path.startsWith('/rest/api/3/issue/PLANT-5')) return { body: raw };
+    if (call.path === '/rest/api/3/search/jql') return { body: { issues: [] } };
+    return plantJira()(call);
+  };
+  await issueMemory('PLANT-5');
+  const search = calls.find((c) => c.path === '/rest/api/3/search/jql' && c.body.jql.includes('labels in'));
+  assert.ok(search, 'the machine history was searched');
+  assert.match(search.body.jql, /labels in \("machine-x\\\\"\)/);
 });
 
 // ── Efficiency (#86, #87, #88) ──

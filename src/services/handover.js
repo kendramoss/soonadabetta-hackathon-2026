@@ -34,7 +34,9 @@ export async function searchWithNew(jql, { max, fresh } = {}) {
 
 /** Fixed issues on these machines, newest first (null when Jira can't be searched). */
 async function pastFixes(machines, siteUrl, fresh) {
-  const labels = machines.map((m) => `"machine-${m.replace(/"/g, '')}"`).join(', ');
+  // Labels come from issues anyone in the project can edit: escape backslashes as well as quotes,
+  // or a label ending in \ would end the string early and change the search.
+  const labels = machines.map((m) => `"machine-${m.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
   try {
     const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,

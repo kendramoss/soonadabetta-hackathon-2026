@@ -13,7 +13,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 
 **How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
 
-![Vicis in Rovo chat beside the Shift Board, briefing the incoming supervisor on the night shift](docs/screenshots/shift-board-with-vicis.png)
+![The Shift Board on the demo plant: two of three Must know items are ticked as read, so Take the turn is still locked](docs/screenshots/shift-board.png)
 
 **Try it:** [five-minute guide](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
 
@@ -56,6 +56,8 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
 2. Tick **I've read** under each Must know item. The tracker fills.
 3. Click **Take the turn**. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+
+![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
 
 ### 3. A night shift with no updates
 
@@ -122,6 +124,8 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
+
+![A saved handover in Confluence: line status, the Must know issues and their latest notes](docs/screenshots/confluence-handover.png)
 
 ## Designed for the floor
 
@@ -293,6 +297,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 - Each handover reads and ranks the 1,000 latest updated items and carries up to 300, Must know always included. Past that, it says how many open items are not in it.
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
+- The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
 - Through an agent, the server checks that every Must know item is named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
