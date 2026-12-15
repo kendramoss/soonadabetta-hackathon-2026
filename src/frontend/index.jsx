@@ -1154,7 +1154,7 @@ function HandoverNotes({ notes, timeZone, translation }) {
   if (!notes?.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="From the outgoing supervisor" count={notes.length} countNoun={['note', 'notes']}>
+    <Section title="Handover notes" count={notes.length} countNoun={['note', 'notes']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
@@ -1182,7 +1182,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
   if (!notes?.length || !options.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="Read the notes in another language">
+    <Section title="Translate">
       {/* A label, not only a placeholder, so a screen reader names the box after a pick (#151). */}
       <Label labelFor="vicis-language">Language</Label>
       <Select
@@ -1311,7 +1311,7 @@ function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy })
     setAsking(null);
   };
   return (
-    <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
+    <Section title="Notes left" count={list.length} countNoun={['note', 'notes']}>
       {signed && list.length ? (
         <Text size="small" color="color.text.subtle">
           The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
@@ -1394,7 +1394,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
     }
   };
   return (
-    <Section title="Write the handover">
+    <Section title="Handover">
       {draft}
       <Text size="small" color="color.text.subtle">
         or write a note yourself
@@ -1486,10 +1486,10 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const [all, setAll] = useState(false);
   if (!current) {
     return (
-      <Section title="This shift so far">
+      <Section title="So far">
         <Inline>
           <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
-            Show this shift so far
+            Show
           </LoadingButton>
         </Inline>
       </Section>
@@ -1503,7 +1503,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
   const shown = all ? items : items.slice(0, 3);
   return (
-    <Section title="This shift so far">
+    <Section title="So far">
       <Inline space="space.100" shouldWrap>
         <Lozenge>{`${raised} raised`}</Lozenge>
         <Lozenge>{`${closed} closed`}</Lozenge>
@@ -1573,7 +1573,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         Only Jira admins see this. Shifts follow the plant's time zone, now {clock.zone}.
       </Text>
       <Stack space="space.100">
-        <Heading size="small">Time and shifts</Heading>
+        <Heading size="small">Shifts</Heading>
         <Label labelFor="vicis-tz">Time zone</Label>
         <Select
           inputId="vicis-tz"
@@ -2086,7 +2086,7 @@ function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
   const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers, photos });
   const req = (label, required) => (required ? `${label} (required)` : label);
   return (
-    <Section title="Add an item">
+    <Section title="New item">
           <Stack space="space.200">
             <Text size="small" color="color.text.subtle">Every item uses a template, so each issue has the same parts in the same place.</Text>
             <Stack space="space.100">
@@ -2615,7 +2615,7 @@ function App({ onAskVicis }) {
       label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
-          readLabel="What happened"
+          readLabel="Last shift"
           actLabel="Your part"
           read={
             <Stack space="space.300">
@@ -2635,7 +2635,7 @@ function App({ onAskVicis }) {
                 translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
               />
               {closed.length ? (
-                <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+                <Section title="Fixed last shift" count={closed.length}>
                   <Text size="small" color="color.text.subtle">
                     Already closed. A fix can change how a machine should run.
                   </Text>
@@ -2686,7 +2686,7 @@ function App({ onAskVicis }) {
       label: `Lines (${lineItems.length})`,
       panel: (
         <TwoPanel
-          readLabel="Lines now"
+          readLabel="Right now"
           actLabel="Your part"
           read={
             <Stack space="space.200">
@@ -2710,7 +2710,7 @@ function App({ onAskVicis }) {
           act={
             <Stack space="space.200">
               {added ? (
-                <SectionMessage appearance="success" title="Item added">
+                <SectionMessage appearance="success" title="Added">
                   <Text>
                     <IssueLink issueKey={added.key} url={added.url} />{' '}
                     {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
@@ -2779,17 +2779,17 @@ function App({ onAskVicis }) {
       label: 'Settings',
       panel: (
         <TwoPanel
-          readLabel="Status and records"
+          readLabel="Status"
           actLabel="Your part"
           read={
             <Stack space="space.300">
-              <Section title="Board up to date">
+              <Section title="Up to date">
                 <Text>
                   {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
                 </Text>
               </Section>
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="Saved copies of past handovers">
+              <Section title="Past handovers">
                 <Text>
                   Each handover is saved as a Confluence page when its shift ends.
                 </Text>
