@@ -373,3 +373,5 @@ forge logs                       # scheduler and action logs
 ## License
 
 [MIT](LICENSE).
+
+Atlassian, Jira, Confluence and Rovo are trademarks of Atlassian. Vicis Works is an independent app, not made or endorsed by Atlassian.
