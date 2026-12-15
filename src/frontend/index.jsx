@@ -881,7 +881,7 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   return (
     <Stack space="space.100">
       {lead && photos.length > 1 ? <PhotoGallery photos={photos} onOpen={openPhoto} /> : null}
-      {lead && photos.length === 1 ? <PhotoLead photo={first} onOpen={openPhoto} /> : null}
+      {lead && photos.length === 1 ? <PhotoLead photo={first} onOpen={openPhoto} count={all.length > 1 ? `Photo 1 of ${all.length}` : null} /> : null}
       {thumbs.length ? (
         <Inline space="space.100" shouldWrap>
           {thumbs.map((p) => (
@@ -1545,6 +1545,7 @@ function zoneOptions(current) {
 }
 
 function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -1691,17 +1692,41 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           >
             Save settings
           </LoadingButton>
-          {seedCount ? (
-            <LoadingButton appearance="subtle" onClick={onReset} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
-              Reset demo story
-            </LoadingButton>
-          ) : null}
           {progress ? <Text>{progress}</Text> : null}
         </Inline>
+        {/* Set apart from Save settings, and asks first: it deletes and re-makes the demo issues (#209). */}
         {seedCount ? (
-          <Text size="small" color="color.text.subtle">
-            Reset deletes the {seedCount} demo issues and their comments, then makes them again. Your other issues stay.
-          </Text>
+          <Inline>
+            <LoadingButton onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+              Reset demo story
+            </LoadingButton>
+          </Inline>
+        ) : null}
+        {confirmReset ? (
+          <ModalTransition>
+            <Modal onClose={() => setConfirmReset(false)} width="small" label="Reset the demo story?">
+              <ModalHeader>
+                <ModalTitle>Reset the demo story?</ModalTitle>
+              </ModalHeader>
+              <ModalBody>
+                <Text>{`This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
+              </ModalBody>
+              <ModalFooter>
+                <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  appearance="primary"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    onReset();
+                  }}
+                >
+                  Reset
+                </Button>
+              </ModalFooter>
+            </Modal>
+          </ModalTransition>
         ) : null}
       </Stack>
     </Section>
@@ -1800,18 +1825,19 @@ function HelpContent() {
               <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
               <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
               <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
-              <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
+              <Text>Pick an open item to also post your note on that Jira issue, with your name, and to add photos to it.</Text>
             </Stack>
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
               <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
               <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
-              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
+              <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
+              <Text>New item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
               <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
               <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
               <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
               <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-              <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+              <Text>Saved handovers: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
             </Stack>
           </Stack>
         </Box>
@@ -2044,11 +2070,6 @@ function BoardCard({ issue, live = false }) {
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        {issue.photos?.length > 1 ? (
-          <Text size="small" color="color.text.subtle">
-            {`${issue.photos.length} photos`}
-          </Text>
-        ) : null}
         {issue.seenBefore ? (
           <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
             <Text size="small" color="color.text.accent.blue">
@@ -2646,7 +2667,6 @@ function App({ onAskVicis }) {
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
                       <Inline space="space.100" alignBlock="center" shouldWrap>
-                        <Lozenge appearance="success">Fixed</Lozenge>
                         <IssueLink issueKey={i.key} url={i.url} />
                         <Text>{i.summary}</Text>
                       </Inline>
@@ -2821,7 +2841,7 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <Section title="Check Jira again">
+              <Section title="Refresh">
                 <Text size="small" color="color.text.subtle">
                   Just changed an issue in Jira and want to see it on the board now?
                 </Text>
