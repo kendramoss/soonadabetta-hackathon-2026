@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -41,6 +41,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
+import { fitIn, imageSize } from '../lib/imageSize.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -334,6 +335,8 @@ const pickBase = {
 const pickOn = xcss({ ...pickBase, borderColor: 'color.border.selected' });
 const pickOff = xcss({ ...pickBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
 const vArrowBase = {
+  // Block, not the button's usual inline-block: only then does the negative margin pull it over the photos.
+  display: 'block',
   position: 'relative',
   width: '100%',
   height: '32px',
@@ -393,6 +396,190 @@ function PhotoGallery({ photos, onOpen }) {
         {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
       </Box>
     </Inline>
+  );
+}
+
+// Photos have their own section on Start and End of shift (#199): the main photo on the left with
+// faint arrows that slide, every photo in a column on its right (one click reaches any), and a
+// caption inside each picture saying which item it belongs to.
+// Fixed sizes, so the column's bottom is level with the main photo's, and each photo is sized from its
+// own width and height to show all of it (UI Kit's Image can't fit a picture in a box by itself).
+// Two previews show at a time; each cell is a preview plus the gap under it, and the frame cuts off
+// the last gap.
+const SECTION_MAIN_W = 480;
+const SECTION_MAIN_H = 360;
+const SECTION_THUMBS = 2;
+const SECTION_CELL_H = (SECTION_MAIN_H + CELL_GAP) / SECTION_THUMBS;
+const SECTION_THUMB_H = SECTION_CELL_H - CELL_GAP;
+const SECTION_THUMB_W = Math.round((SECTION_THUMB_H * 4) / 3);
+const sectionCell = (share) =>
+  share < 0.002
+    ? HIDDEN_CELL
+    : cached(`sc${round(share)}`, () => ({ height: `${round(share * SECTION_CELL_H)}px`, minHeight: `${round(share * SECTION_CELL_H)}px`, overflow: 'hidden' }));
+const sectionMainBox = xcss({ width: `${SECTION_MAIN_W}px`, minWidth: `${SECTION_MAIN_W}px`, maxWidth: `${SECTION_MAIN_W}px` });
+// Buttons are inline-block by default, which adds a line gap above them; block keeps the edges level.
+const sectionSlideBox = xcss({
+  display: 'block',
+  width: '100%',
+  height: `${SECTION_MAIN_H}px`,
+  overflow: 'hidden',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+const sectionColumn = xcss({ width: `${SECTION_THUMB_W}px`, minWidth: `${SECTION_THUMB_W}px` });
+const sectionFrame = xcss({ height: `${SECTION_MAIN_H}px`, overflow: 'hidden' });
+const tagStrip = xcss({
+  position: 'relative',
+  marginBlockStart: 'space.negative.400',
+  height: '32px',
+  paddingInline: 'space.100',
+  backgroundColor: 'color.blanket',
+});
+const tagStripSmall = xcss({
+  position: 'relative',
+  marginBlockStart: 'space.negative.300',
+  height: '24px',
+  paddingInline: 'space.075',
+  backgroundColor: 'color.blanket',
+});
+const sectionThumbBase = { ...pickBase, display: 'block', width: `${SECTION_THUMB_W}px`, height: `${SECTION_THUMB_H}px` };
+const sectionThumbOn = xcss({ ...sectionThumbBase, borderColor: 'color.border.selected' });
+const sectionThumbOff = xcss({ ...sectionThumbBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
+const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px` }));
+const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
+
+/** A photo shown whole and centred in a box, with its caption across the bottom of the picture. */
+function FittedPhoto({ src, alt, boxW, boxH, tag, small = false }) {
+  const size = useMemo(() => imageSize(src), [src]);
+  const { w, h } = fitIn(size, boxW, boxH);
+  return (
+    <Stack space="space.0">
+      <Box xcss={spacer(Math.floor((boxH - h) / 2))} />
+      <Inline alignInline="center">
+        <Box xcss={sized(w, h)}>
+          <Stack space="space.0">
+            <Image src={src} alt={alt} width={`${w}px`} height={`${h}px`} />
+            <PhotoTag text={tag} small={small} />
+          </Stack>
+        </Box>
+      </Inline>
+    </Stack>
+  );
+}
+
+/** Which item a photo is for, written inside the bottom of the picture. */
+function PhotoTag({ text, small = false }) {
+  return (
+    <Box xcss={small ? tagStripSmall : tagStrip}>
+      <Inline alignBlock="center" grow="fill">
+        <Text size={small ? 'small' : 'medium'} color="color.text.inverse" maxLines={1}>
+          {text}
+        </Text>
+      </Inline>
+    </Box>
+  );
+}
+
+function SectionSlide({ entry, onOpen }) {
+  const { photo, issue, n, total } = entry;
+  const { src, failed } = usePhoto(photo.id, true);
+  return (
+    <Pressable xcss={sectionSlideBox} onClick={() => onOpen(entry)}>
+      {src ? (
+        <FittedPhoto
+          src={src}
+          alt={`Photo ${n} of ${total} for ${issue.key}: ${photo.name}`}
+          boxW={SECTION_MAIN_W}
+          boxH={SECTION_MAIN_H}
+          tag={[issue.key, total > 1 ? `photo ${n} of ${total}` : 'photo', issue.summary].join(' · ')}
+        />
+      ) : (
+        <Box xcss={{ padding: 'space.200' }}>
+          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+        </Box>
+      )}
+    </Pressable>
+  );
+}
+
+function SectionThumb({ entry, selected, onPick }) {
+  const { src } = usePhoto(entry.photo.id);
+  return (
+    <Pressable xcss={selected ? sectionThumbOn : sectionThumbOff} onClick={onPick}>
+      {src ? (
+        <FittedPhoto
+          src={src}
+          alt={`Show photo ${entry.n} for ${entry.issue.key}`}
+          boxW={SECTION_THUMB_W - 4}
+          boxH={SECTION_THUMB_H - 4}
+          tag={`${entry.issue.key} · ${entry.n}`}
+          small
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** Every photo on the given items, in one section. Nothing when none has a photo. */
+function PhotoSection({ issues }) {
+  const entries = [];
+  const seen = new Set();
+  for (const issue of issues ?? []) {
+    if (!issue || seen.has(issue.key)) continue;
+    seen.add(issue.key);
+    const ps = issue?.photos ?? [];
+    ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
+  }
+  const [at, setAt] = useState(0);
+  const [top, setTop] = useState(0);
+  const [open, setOpen] = useState(null);
+  const last = Math.max(0, entries.length - SECTION_THUMBS);
+  const pos = useEased(Math.min(top, last));
+  if (!entries.length) return null;
+  const cur = Math.min(at, entries.length - 1);
+  const paged = entries.length > SECTION_THUMBS;
+  // Stepping the main photo keeps its thumbnail in view.
+  const show = (i) => {
+    setAt(i);
+    if (i < top) setTop(i);
+    else if (i > top + SECTION_THUMBS - 1) setTop(Math.min(last, i - SECTION_THUMBS + 1));
+  };
+  const openEntry = (e) => setOpen({ issue: e.issue, index: e.n - 1 });
+  const onlyDemo = entries.every((e) => e.photo.demo);
+  return (
+    <Section title="Photos from the floor" count={entries.length} countNoun={['photo', 'photos']}>
+      <Inline space="space.100" alignBlock="start">
+        <Box xcss={sectionMainBox}>
+          <Slideshow items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} onOpen={openEntry} />)} index={cur} onIndex={show} />
+        </Box>
+        {entries.length > 1 ? (
+          <Box xcss={sectionColumn}>
+            {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+            <Box xcss={sectionFrame}>
+              {entries.map((e, k) => (
+                <Box key={e.photo.id} xcss={sectionCell(cellShare(k, pos))}>
+                  <SectionThumb entry={e} selected={k === cur} onPick={() => setAt(k)} />
+                </Box>
+              ))}
+            </Box>
+            {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+          </Box>
+        ) : null}
+      </Inline>
+      <Text size="small" color="color.text.subtlest">
+        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+      </Text>
+      {open ? (
+        <PhotoModal
+          photos={open.issue.photos}
+          index={open.index}
+          issue={open.issue}
+          onIndex={(i) => setOpen((o) => ({ ...o, index: i }))}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+    </Section>
   );
 }
 
@@ -745,7 +932,6 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
-      <Photos issue={issue} lead />
       {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
@@ -1128,7 +1314,6 @@ function SoFarRow({ issue }) {
   const hasMore = !!(issue.lastComment || issue.seenBefore);
   return (
     <Stack space="space.050">
-      <Photos issue={issue} strip />
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
         <IssueLink issueKey={issue.key} url={issue.url} />
@@ -2291,6 +2476,7 @@ function App({ onAskVicis }) {
           actLabel="Your part"
           read={
             <Stack space="space.300">
+              <PhotoSection issues={[...openItems, ...closed]} />
               <Stack space="space.150">
                 <Heading size="medium">Must know</Heading>
                 {mustKnow.length ? (
@@ -2312,7 +2498,6 @@ function App({ onAskVicis }) {
                   </Text>
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
-                      <Photos issue={i} strip />
                       <Inline space="space.100" alignBlock="center" shouldWrap>
                         <Lozenge appearance="success">Fixed</Lozenge>
                         <IssueLink issueKey={i.key} url={i.url} />
@@ -2411,6 +2596,9 @@ function App({ onAskVicis }) {
           actLabel="Your part"
           read={
             <Stack space="space.300">
+              <PhotoSection
+                issues={data.current ? [...(data.current.mustKnow ?? []), ...(data.current.open ?? []), ...(data.current.resolvedThisShift ?? [])] : [...openItems, ...closed]}
+              />
               <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
               <LeftForNext
                 notes={data.myNotes}
