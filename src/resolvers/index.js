@@ -11,7 +11,7 @@ import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { rememberNew } from '../services/fresh.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
-import { checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
+import { AccessError, UNCHECKED, checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
 import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
@@ -72,6 +72,8 @@ define('getBoard', async ({ context }) => {
     languages: LANGUAGES,
     myLanguage,
   };
+  // Jira couldn't say who may see the plant: show nothing, and the board offers Try again (#195).
+  if (!access.checked) throw new AccessError(UNCHECKED);
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
 
   let brief = stored;

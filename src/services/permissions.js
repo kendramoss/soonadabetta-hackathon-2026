@@ -31,9 +31,8 @@ async function projectId({ fresh = false } = {}) {
 
 /**
  * { admin, browse, comment, checked } for an account. browse/comment are null when the project
- * doesn't exist yet. If Jira can't answer (checked: false), reading the handover stays allowed so
- * a hiccup never locks a plant out of it, but everything that changes data (admin, comment) is
- * refused: fail open for reading, closed for writing.
+ * doesn't exist yet. If Jira can't answer (checked: false), everything is refused, reading too: a
+ * Jira outage or rate limit must never open the handover to people outside the project (#195).
  */
 export async function checkAccess(accountId) {
   if (!accountId) return { admin: false, browse: false, comment: false, checked: true };
@@ -69,8 +68,8 @@ async function checkAccessFor(accountId, id) {
       checked: true,
     };
   } catch (err) {
-    console.warn('Permission check failed; reading allowed, changes refused', err);
-    return { admin: false, browse: id ? true : null, comment: false, checked: false };
+    console.warn('Permission check failed; refusing', err);
+    return { admin: false, browse: false, comment: false, checked: false };
   }
 }
 
@@ -116,12 +115,12 @@ export async function requireAdmin(accountId) {
   return access;
 }
 
-export async function requireBrowse(accountId, { write = false } = {}) {
+export const UNCHECKED = "Jira couldn't confirm your access just now, so Vicis shows and changes nothing. Try again in a minute.";
+
+// `write` is kept for callers' readability: reads and writes now both fail closed (#195).
+export async function requireBrowse(accountId, _opts = {}) {
   const access = await checkAccess(accountId);
+  if (!access.checked) throw new AccessError(UNCHECKED);
   if (access.browse === false) throw new AccessError(`You don't have access to the ${CONFIG.projectKey} project in Jira.`);
-  // Fail closed for changes: if Jira couldn't confirm access, nothing is written.
-  if (write && !access.checked) {
-    throw new AccessError("Jira couldn't confirm your access just now, so nothing was changed. Try again in a minute.");
-  }
   return access;
 }

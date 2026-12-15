@@ -215,9 +215,13 @@ test('checkAccess reads admin, browse and comment from Jira', async () => {
   assert.deepEqual(await checkAccess(null), { admin: false, browse: false, comment: false, checked: true });
 });
 
-test('checkAccess fails open for reading and closed for changes when Jira cannot answer', async () => {
-  jira = plantJira({ permissionsStatus: 500 });
-  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: true, comment: false, checked: false });
+test('when Jira cannot confirm access, reading is refused too (#195)', async () => {
+  jira = plantJira({ permissionsStatus: 429 });
+  assert.deepEqual(await checkAccess('acc-1'), { admin: false, browse: false, comment: false, checked: false });
+  const context = { accountId: 'acc-1' };
+  await assert.rejects(resolvers.getBoard({ context }), /couldn't confirm your access/);
+  await assert.rejects(resolvers.currentShift({ context }), /couldn't confirm your access/);
+  assert.match((await actionShiftBrief({ shift: 'latest' }, { principal: { accountId: 'acc-1' } })).error, /couldn't confirm/);
 });
 
 test('leaveNote on an issue needs permission to comment there', async () => {
@@ -291,9 +295,8 @@ test('repeat failures get one automatic comment, with the last fix', async () =>
 test('write actions are refused when Jira cannot confirm access', async () => {
   jira = plantJira({ permissionsStatus: 500 });
   const note = await actionLeaveNote({ note: 'hello' }, { principal: { accountId: 'acc-1' } });
-  assert.match(note.error, /nothing was changed/);
-  const brief = await actionShiftBrief({}, { principal: { accountId: 'acc-1' } });
-  assert.equal(brief.error?.includes('nothing was changed') ?? false, false); // reading still works
+  assert.match(note.error, /shows and changes nothing/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/comment')).length, 0);
 });
 
 test('the Confluence installation never runs the scheduler (only the Jira one does)', async () => {

@@ -3,7 +3,7 @@ import { handler as resolverHandler } from './resolvers/index.js';
 import { runScheduledHandover } from './services/handover.js';
 import { loadSettings } from './services/settings.js';
 import { runPrivacyReport } from './services/privacy.js';
-import { checkAccess } from './services/permissions.js';
+import { UNCHECKED, checkAccess } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { writeUpReport } from './services/report.js';
 import { draftHandover } from './services/draft.js';
@@ -56,8 +56,9 @@ const safe = (fn, { write = false } = {}) => async (payload, context) => {
     // No caller, no data: the app reads as itself, so it must know whose permissions apply.
     if (!accountId) return { error: 'Vicis could not tell who is asking, so it shows nothing. Try again from Rovo chat.' };
     const access = await checkAccess(accountId);
+    // Fail closed, reading too (#195): an outage must not open the handover to anyone.
+    if (!access.checked) return { error: UNCHECKED };
     if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
-    if (write && !access.checked) return { error: "Jira couldn't confirm this person's access just now, so nothing was changed." };
     return await fn(payload ?? {}, accountId, access);
   } catch (err) {
     console.error(err);
