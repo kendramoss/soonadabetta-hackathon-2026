@@ -660,7 +660,7 @@ const laggingJira = (created, searched = []) => (call) => {
   return plantJira()(call);
 };
 
-test('demo setup puts the made-up photo on the oil leak, and only there (#199)', async () => {
+test('demo setup puts the made-up photos on the oil leak, and only there (#199)', async () => {
   const shift = getPreviousShift(new Date());
   const story = demoStory(shift);
   const withPhoto = story.map((item, i) => (item.photo ? i : -1)).filter((i) => i >= 0);
@@ -675,11 +675,10 @@ test('demo setup puts the made-up photo on the oil leak, and only there (#199)',
   calls.length = 0;
   await setupIssue(shift.key, withPhoto[0]);
   const uploads = calls.filter((c) => c.path.endsWith('/attachments'));
-  assert.equal(uploads.length, 1);
-  assert.ok(uploads[0].body instanceof FormData);
-  const file = uploads[0].body.get('file');
-  assert.equal(file.type, 'image/jpeg');
-  assert.ok(file.size > 10000, 'the picture itself is sent');
+  assert.equal(uploads.length, 3, 'three photos');
+  const files = uploads.map((u) => u.body.get('file'));
+  assert.ok(files.every((f) => f.type === 'image/jpeg' && f.size > 10000), 'the pictures themselves are sent');
+  assert.equal(files.at(-1).name, 'oil-leak-conveyor-2-demo.jpg', 'the wide shot last, so it is newest and leads');
   calls.length = 0;
   await setupIssue(shift.key, withPhoto[0] === 0 ? 1 : 0);
   assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');

@@ -184,13 +184,22 @@ const thumbBox = xcss({
   padding: 'space.0',
 });
 
-function PhotoThumb({ photo, onOpen }) {
+const stripBox = xcss({
+  width: '280px',
+  minHeight: '210px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+function PhotoThumb({ photo, onOpen, big = false, caption = true }) {
   const { src, failed } = usePhoto(photo.id);
   return (
     <Stack space="space.025">
-      <Pressable xcss={thumbBox} onClick={() => onOpen(photo)}>
+      <Pressable xcss={big ? stripBox : thumbBox} onClick={() => onOpen(photo)}>
         {src ? (
-          <Image src={src} alt={`Photo: ${photo.name}`} width="120px" />
+          <Image src={src} alt={`Photo: ${photo.name}`} width={big ? '280px' : '120px'} />
         ) : (
           <Box xcss={{ padding: 'space.100' }}>
             <Text size="small" color="color.text.subtlest">
@@ -199,12 +208,21 @@ function PhotoThumb({ photo, onOpen }) {
           </Box>
         )}
       </Pressable>
-      <Text size="small" color="color.text.subtlest">
-        {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
-      </Text>
+      {caption ? (
+        <Text size="small" color="color.text.subtlest">
+          {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
+        </Text>
+      ) : null}
     </Stack>
   );
 }
+
+/** One line for a row of photos: "Demo photos", or who took them. */
+const stripCredit = (photos) => {
+  if (photos.every((p) => p.demo)) return photos.length === 1 ? 'Demo photo' : 'Demo photos';
+  const by = [...new Set(photos.map((p) => p.by).filter(Boolean))];
+  return by.length ? `by ${by.join(', ')}` : null;
+};
 
 /** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
 const photoCredit = (photo, tz) =>
@@ -284,8 +302,30 @@ function PhotoLead({ photo, onOpen }) {
   );
 }
 
-/** An issue's photos: the newest large (`lead`), the rest as thumbnails; any opens larger. */
-function Photos({ issue, lead = false, max = Infinity }) {
+/**
+ * A row of pictures with ‹ › to move along it (#199): `per` show at once. Forge's UI components can't
+ * scroll sideways smoothly, so the arrows step one picture at a time.
+ */
+function Strip({ items, per = 2 }) {
+  const [start, setStart] = useState(0);
+  const last = Math.max(0, items.length - per);
+  const from = Math.min(start, last);
+  const paged = items.length > per;
+  return (
+    <Inline space="space.100" alignBlock="center">
+      {paged ? (
+        <Button appearance="subtle" spacing="compact" iconBefore="chevron-left" isDisabled={from === 0} onClick={() => setStart(Math.max(0, from - 1))} />
+      ) : null}
+      {items.slice(from, from + per)}
+      {paged ? (
+        <Button appearance="subtle" spacing="compact" iconBefore="chevron-right" isDisabled={from >= last} onClick={() => setStart(Math.min(last, from + 1))} />
+      ) : null}
+    </Inline>
+  );
+}
+
+/** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
+function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   const [open, setOpen] = useState(-1);
   const all = issue?.photos ?? [];
   const photos = all.slice(0, max);
@@ -294,6 +334,18 @@ function Photos({ issue, lead = false, max = Infinity }) {
   const thumbs = lead ? rest : photos;
   // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
   const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
+  const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
+  if (strip) {
+    return (
+      <Stack space="space.050">
+        <Strip items={photos.map((p) => <PhotoThumb key={p.id} photo={p} onOpen={openPhoto} big caption={false} />)} />
+        <Text size="small" color="color.text.subtlest">
+          {[plural(photos.length, 'photo'), stripCredit(photos), 'click one to enlarge'].filter(Boolean).join(' · ')}
+        </Text>
+        {modal}
+      </Stack>
+    );
+  }
   return (
     <Stack space="space.100">
       {lead ? <PhotoLead photo={first} onOpen={openPhoto} /> : null}
@@ -304,7 +356,7 @@ function Photos({ issue, lead = false, max = Infinity }) {
           ))}
         </Inline>
       ) : null}
-      {open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null}
+      {modal}
     </Stack>
   );
 }
@@ -346,7 +398,7 @@ async function uploadPhotos(issueKey, files) {
 function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
   const [ready, setReady] = useState([]);
-  const [preview, setPreview] = useState(null);
+  const [previews, setPreviews] = useState([]);
   return (
     <Stack space="space.050">
       <FilePicker
@@ -357,14 +409,19 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
           setReady(ok.map((f) => f.name || 'photo'));
-          const first = ok[0];
-          const raw = String(first?.data ?? '');
-          setPreview(first ? (raw.startsWith('data:') ? raw : `data:${first.type || 'image/jpeg'};base64,${raw}`) : null);
+          setPreviews(
+            ok.map((f, i) => {
+              const raw = String(f.data ?? '');
+              return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
+            }),
+          );
           onChange(ok);
         }}
       />
+      {previews.length ? (
+        <Strip per={2} items={previews.map((p) => <Image key={p.key} src={p.src} alt={`Preview: ${p.name}`} width="110px" />)} />
+      ) : null}
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
-      {preview ? <Image src={preview} alt={`Preview: ${ready[0]}`} width="100%" /> : null}
       {skipped ? (
         <Text size="small" color="color.text.subtle">
           {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
@@ -868,6 +925,7 @@ function SoFarRow({ issue }) {
   const hasMore = !!(issue.lastComment || issue.seenBefore);
   return (
     <Stack space="space.050">
+      <Photos issue={issue} strip />
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
         <IssueLink issueKey={issue.key} url={issue.url} />
@@ -887,7 +945,6 @@ function SoFarRow({ issue }) {
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} />
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -2052,13 +2109,13 @@ function App({ onAskVicis }) {
                   </Text>
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
+                      <Photos issue={i} strip />
                       <Inline space="space.100" alignBlock="center" shouldWrap>
                         <Lozenge appearance="success">Fixed</Lozenge>
                         <IssueLink issueKey={i.key} url={i.url} />
                         <Text>{i.summary}</Text>
                       </Inline>
                       {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
-                      <Photos issue={i} />
                     </Stack>
                   ))}
                 </Section>
