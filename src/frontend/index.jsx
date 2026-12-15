@@ -2793,7 +2793,7 @@ function App({ onAskVicis }) {
                 </Text>
               </Section>
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="History">
+              <Section title="Saved handovers">
                 <Text>
                   Each handover is saved as a Confluence page when its shift ends.
                 </Text>
