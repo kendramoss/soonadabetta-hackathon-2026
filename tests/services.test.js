@@ -690,6 +690,20 @@ test('the saved Confluence page has the notes left for the next shift, after Mus
   assert.match(pages[0], /Must know[^]*From the outgoing supervisor[^]*Chase stores for the PP top-up\.[^]*Siti Rahman/);
 });
 
+test('with no Confluence space the handover still builds, just without a saved page (#147)', async () => {
+  const writes = [];
+  wiki = ({ path, method }) => {
+    if (method !== 'GET') writes.push(path);
+    if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [] } };
+    return { status: 404 };
+  };
+  const shift = getPreviousShift(NOW);
+  const brief = await generateHandover(shift, { now: NOW });
+  assert.ok(brief.shift, 'the handover is built');
+  assert.equal(brief.confluenceUrl ?? null, null, 'and has no page link');
+  assert.deepEqual(writes, [], 'nothing is written to Confluence');
+});
+
 test('new issues are read by ID for a day, once each, and only from this plant (#181)', async () => {
   const now = new Date();
   await rememberNew([1, 2], { now });
