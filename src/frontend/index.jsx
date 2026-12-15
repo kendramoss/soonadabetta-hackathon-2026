@@ -200,19 +200,29 @@ function PhotoThumb({ photo, onOpen }) {
         )}
       </Pressable>
       <Text size="small" color="color.text.subtlest">
-        {photo.by ?? photo.name}
+        {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
       </Text>
     </Stack>
   );
 }
 
-function PhotoModal({ photo, issue, onClose }) {
+/** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
+const photoCredit = (photo, tz) =>
+  photo.demo ? 'Demo photo, made up for the demo story' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
+
+/**
+ * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
+ * the "large" modal keeps a 4:3 picture, its title and buttons inside about 760 px of height.
+ */
+function PhotoModal({ photos, index, issue, onIndex, onClose }) {
+  const photo = photos[index];
   const { src, failed } = usePhoto(photo.id, true);
+  const many = photos.length > 1;
   return (
     <ModalTransition>
-      <Modal onClose={onClose} width="x-large" label={`Photo: ${photo.name}`}>
+      <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
         <ModalHeader>
-          <ModalTitle>{issue ? `${issue.key} · ${photo.name}` : photo.name}</ModalTitle>
+          <ModalTitle>{[issue?.key, photo.name, many ? `${index + 1} of ${photos.length}` : null].filter(Boolean).join(' · ')}</ModalTitle>
         </ModalHeader>
         <ModalBody>
           <Stack space="space.100">
@@ -222,11 +232,17 @@ function PhotoModal({ photo, issue, onClose }) {
               <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
             )}
             <Text size="small" color="color.text.subtle">
-              {[photo.by, photo.at && formatTime(photo.at)].filter(Boolean).join(' · ')}
+              {photoCredit(photo)}
             </Text>
           </Stack>
         </ModalBody>
         <ModalFooter>
+          {many ? (
+            <Button onClick={() => onIndex((index - 1 + photos.length) % photos.length)}>Previous</Button>
+          ) : null}
+          {many ? (
+            <Button onClick={() => onIndex((index + 1) % photos.length)}>Next</Button>
+          ) : null}
           {issue ? <IssueLink issueKey={issue.key} url={issue.url} /> : null}
           <Button appearance="primary" onClick={onClose}>
             Close
@@ -239,6 +255,7 @@ function PhotoModal({ photo, issue, onClose }) {
 
 const leadBox = xcss({
   width: '100%',
+  maxWidth: '620px',
   minHeight: '120px',
   borderRadius: 'border.radius.100',
   overflow: 'hidden',
@@ -261,7 +278,7 @@ function PhotoLead({ photo, onOpen }) {
         )}
       </Pressable>
       <Text size="small" color="color.text.subtle">
-        {[`Photo${photo.by ? ` by ${photo.by}` : ''}`, photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
+        {[photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
       </Text>
     </Stack>
   );
@@ -269,22 +286,25 @@ function PhotoLead({ photo, onOpen }) {
 
 /** An issue's photos: the newest large (`lead`), the rest as thumbnails; any opens larger. */
 function Photos({ issue, lead = false, max = Infinity }) {
-  const [open, setOpen] = useState(null);
-  const photos = (issue?.photos ?? []).slice(0, max);
+  const [open, setOpen] = useState(-1);
+  const all = issue?.photos ?? [];
+  const photos = all.slice(0, max);
   if (!photos.length) return null;
   const [first, ...rest] = photos;
   const thumbs = lead ? rest : photos;
+  // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
+  const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
   return (
     <Stack space="space.100">
-      {lead ? <PhotoLead photo={first} onOpen={setOpen} /> : null}
+      {lead ? <PhotoLead photo={first} onOpen={openPhoto} /> : null}
       {thumbs.length ? (
         <Inline space="space.100" shouldWrap>
           {thumbs.map((p) => (
-            <PhotoThumb key={p.id} photo={p} onOpen={setOpen} />
+            <PhotoThumb key={p.id} photo={p} onOpen={openPhoto} />
           ))}
         </Inline>
       ) : null}
-      {open ? <PhotoModal photo={open} issue={issue} onClose={() => setOpen(null)} /> : null}
+      {open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null}
     </Stack>
   );
 }
@@ -456,7 +476,6 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
   ];
   return (
     <Stack space="space.050">
-      <Photos issue={issue} lead />
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
@@ -466,6 +485,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
+      <Photos issue={issue} lead />
       {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
@@ -867,7 +887,7 @@ function SoFarRow({ issue }) {
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} lead />
+      <Photos issue={issue} />
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -1394,14 +1414,18 @@ function StartTracker({ total, read, taken }) {
 }
 
 // Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
-const column = xcss({
+const columnBase = {
   padding: 'space.100',
   borderRadius: 'border.radius.200',
   backgroundColor: 'elevation.surface.sunken',
   flexGrow: 1,
-  flexBasis: '0',
+  flexShrink: 1,
   minWidth: '0',
-});
+  overflow: 'hidden',
+};
+// One width per column count, so every line gets the same share however big its photos are.
+const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
+const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
 const boardCard = xcss({
   padding: 'space.150',
   borderRadius: 'border.radius.100',
@@ -1417,12 +1441,12 @@ function BoardCard({ issue, live = false }) {
   return (
     <Box xcss={boardCard}>
       <Stack space="space.075">
-        <Photos issue={issue} lead max={1} />
         <Inline space="space.075" alignBlock="center" shouldWrap>
           {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
           <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
+        <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
           {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
@@ -1579,7 +1603,7 @@ function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   return (
     <Inline space="space.100" alignBlock="start">
       {columns.map((c) => (
-        <Box key={c.name} xcss={column}>
+        <Box key={c.name} xcss={columnFor(columns.length)}>
           <Stack space="space.100">
             <Inline space="space.100" alignBlock="center" spread="space-between">
               <Inline space="space.075" alignBlock="center">
@@ -2034,7 +2058,7 @@ function App({ onAskVicis }) {
                         <Text>{i.summary}</Text>
                       </Inline>
                       {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
-                      <Photos issue={i} lead />
+                      <Photos issue={i} />
                     </Stack>
                   ))}
                 </Section>

@@ -109,6 +109,8 @@ const photoFiles = (attachments) =>
     .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
     .slice(0, MAX_PHOTOS);
 
+/** The demo story's photo file name (src/lib/demoPhoto.js); kept here so the brief doesn't load the picture. */
+export const DEMO_PHOTO_NAME = 'oil-leak-conveyor-2-demo.jpg';
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
 /**
@@ -116,7 +118,12 @@ export const MAX_PHOTOS = 4;
  * through the person's own Jira session, so Jira's permissions apply to it (#169).
  */
 export function photosOf(attachments) {
-  return photoFiles(attachments).map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
+  return photoFiles(attachments).map((a) => {
+    // Added by an app, so by Set up demo data (src/lib/demoPhoto.js): say "Demo photo", not the app's name
+    // and the setup time, which would read as if it was taken after the shift it belongs to.
+    const demo = a.author?.accountType === 'app' || a.filename === DEMO_PHOTO_NAME;
+    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo };
+  });
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);
