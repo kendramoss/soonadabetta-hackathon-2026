@@ -421,9 +421,10 @@ function sectionLayout(n) {
     }
     const h = Math.floor((H - (n - 1) * SECTION_THUMB_GAP) / n);
     const w = Math.round((h * 4) / 3);
-    if (mainW + SECTION_THUMB_GAP + w <= SECTION_W) {
-      return { mainW, mainH: H, thumb: { w, h, last: H - (n - 1) * (h + SECTION_THUMB_GAP) } };
-    }
+    // The main photo takes the column's exact height, so their bottoms are level.
+    const mainH = n * h + (n - 1) * SECTION_THUMB_GAP;
+    const mW = Math.round((mainH * 4) / 3);
+    if (mW + SECTION_THUMB_GAP + w <= SECTION_W) return { mainW: mW, mainH, thumb: { w, h } };
   }
   return { mainW: 160, mainH: 120, thumb: null };
 }
@@ -439,6 +440,15 @@ const tagStripSmall = xcss({ ...tagBase, marginBlockStart: 'space.negative.300',
 const tagStripSmallOn = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075', backgroundColor: 'color.background.brand.bold' });
 const sectionThumb = (w, h) =>
   cached(`st${w}x${h}`, () => ({ display: 'block', width: `${w}px`, height: `${h}px`, overflow: 'hidden', padding: 'space.0', opacity: 0.9, ':hover': { opacity: 1 } }));
+const columnFrame = (h) => cached(`cf${h}`, () => ({ height: `${h}px`, overflow: 'hidden' }));
+const columnCell = (share, cellH) =>
+  share < 0.002
+    ? HIDDEN_CELL
+    : cached(`cc${round(share)}x${cellH}`, () => ({ height: `${round(share * cellH)}px`, minHeight: `${round(share * cellH)}px`, overflow: 'hidden' }));
+// A preview at the column's edge with more past it is darkened, so it reads as "there's more this way".
+const thumbShade = xcss({ backgroundColor: 'color.background.neutral.bold' });
+const thumbDim = xcss({ opacity: 0.35 });
+const thumbClear = xcss({ opacity: 1 });
 const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: 'border.radius.100' }));
 const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
 
@@ -501,17 +511,21 @@ function SectionThumb({ entry, w, h, selected, more, onPick }) {
   const { src } = usePhoto(entry.photo.id);
   return (
     <Pressable xcss={sectionThumb(w, h)} onClick={onPick}>
-      {src ? (
-        <FittedPhoto
-          src={src}
-          alt={more ? `${more} more photos, starting with photo ${entry.n} for ${entry.issue.key}` : `Show photo ${entry.n} for ${entry.issue.key}`}
-          boxW={w}
-          boxH={h}
-          tag={more ? `+${more} more` : `${entry.issue.key} · ${entry.n}`}
-          small
-          on={selected}
-        />
-      ) : null}
+      <Box xcss={more ? thumbShade : undefined}>
+        <Box xcss={more ? thumbDim : thumbClear}>
+          {src ? (
+            <FittedPhoto
+              src={src}
+              alt={more ? `More photos ${more === 'down' ? 'below' : 'above'}: scroll the column` : `Show photo ${entry.n} for ${entry.issue.key}`}
+              boxW={w}
+              boxH={h}
+              tag={`${entry.issue.key} · ${entry.n}`}
+              small
+              on={selected}
+            />
+          ) : null}
+        </Box>
+      </Box>
     </Pressable>
   );
 }
@@ -527,14 +541,22 @@ function PhotoSection({ issues }) {
     ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
   }
   const [at, setAt] = useState(0);
+  const [top, setTop] = useState(0);
   const [open, setOpen] = useState(null);
+  const colPos = useEased(top);
   if (!entries.length) return null;
   const cur = Math.min(at, entries.length - 1);
-  const show = setAt;
-  const tiles = entries.slice(0, SECTION_THUMBS);
-  const extra = entries.length - SECTION_THUMBS; // photos past the 4th
-  const layout = sectionLayout(entries.length > 1 ? tiles.length : 0);
+  const shownCount = Math.min(entries.length, SECTION_THUMBS);
+  const last = Math.max(0, entries.length - SECTION_THUMBS);
+  const layout = sectionLayout(entries.length > 1 ? shownCount : 0);
   const size = layout.thumb;
+  const cellH = size ? size.h + SECTION_THUMB_GAP : 0;
+  // Whichever photo is on show, its preview is scrolled into view in the column.
+  const topFor = (i, t) => (i < t ? i : i > t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 1 : t);
+  const show = (i) => {
+    setAt(i);
+    setTop((t) => Math.min(last, topFor(i, t)));
+  };
   const openEntry = (e) => setOpen({ issue: e.issue, index: e.n - 1 });
   const onlyDemo = entries.every((e) => e.photo.demo);
   return (
@@ -551,23 +573,26 @@ function PhotoSection({ issues }) {
         </Box>
         {size ? (
           <Box xcss={sectionColumn(size.w)}>
-            <Stack space="space.100">
-              {tiles.map((e, k) => {
-                // The 4th tile stands for itself and every photo after it.
-                const more = k === SECTION_THUMBS - 1 && extra > 0 ? extra + 1 : 0;
+            {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+            <Box xcss={columnFrame(layout.mainH)}>
+              {entries.map((e, k) => {
+                // At an edge with more past it: darkened, and a click scrolls that way.
+                const more = k === top + SECTION_THUMBS - 1 && top < last ? 'down' : k === top && top > 0 ? 'up' : null;
                 return (
-                  <SectionThumb
-                    key={e.photo.id}
-                    entry={e}
-                    w={size.w}
-                    h={k === tiles.length - 1 ? size.last : size.h}
-                    selected={more ? cur >= k : k === cur}
-                    more={more}
-                    onPick={() => setAt(more && cur >= k ? (cur + 1 < entries.length ? cur + 1 : k) : k)}
-                  />
+                  <Box key={e.photo.id} xcss={columnCell(cellShare(k, colPos), cellH)}>
+                    <SectionThumb
+                      entry={e}
+                      w={size.w}
+                      h={size.h}
+                      selected={k === cur}
+                      more={k === cur ? null : more}
+                      onPick={() => (more && k !== cur ? setTop(Math.min(last, Math.max(0, top + (more === 'down' ? 1 : -1)))) : show(k))}
+                    />
+                  </Box>
                 );
               })}
-            </Stack>
+            </Box>
+            {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
           </Box>
         ) : null}
       </Inline>
@@ -662,29 +687,73 @@ const hInner = (share) => cached(`hi${round(share)}`, () => ({ width: `${round(1
  * `items` are elements that fill their width.
  */
 function Slideshow({ items, index, onIndex }) {
+  const n = items.length;
   const [own, setOwn] = useState(0);
-  const at = Math.min(index ?? own, items.length - 1);
-  const pos = useEased(at);
-  const go = (i) => (onIndex ? onIndex(i) : setOwn(i));
-  const many = items.length > 1;
+  const at = Math.min(index ?? own, n - 1);
+  // The row's position, in slides; n is a copy of the first slide after the last, so going on from
+  // the last photo keeps sliding the same way and brings the first one in (then jumps back to 0).
+  const [pos, setPosState] = useState(at);
+  const posRef = useRef(at);
+  const timers = useRef([]);
+  const wrap = useRef(0);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const setPos = (v) => {
+    posRef.current = v;
+    setPosState(v);
+  };
+  const animate = (from, to, done) => {
+    timers.current.forEach(clearTimeout);
+    if (reducedMotion()) {
+      setPos(to);
+      done?.();
+      return;
+    }
+    timers.current = Array.from({ length: SLIDE_STEPS }, (_, k) =>
+      setTimeout(() => {
+        setPos(from + (to - from) * easeInOut((k + 1) / SLIDE_STEPS));
+        if (k === SLIDE_STEPS - 1) done?.();
+      }, (k + 1) * SLIDE_STEP_MS),
+    );
+  };
+  useEffect(() => {
+    const w = wrap.current;
+    wrap.current = 0;
+    if (w === 1) animate(n - 1, n, () => setPos(0));
+    else if (w === -1) {
+      setPos(n);
+      animate(n, n - 1);
+    } else if (posRef.current !== at) animate(posRef.current, at);
+  }, [at]);
+  const step = (d) => {
+    const next = (at + d + n) % n;
+    if (d === 1 && at === n - 1) wrap.current = 1;
+    if (d === -1 && at === 0) wrap.current = -1;
+    if (onIndex) onIndex(next);
+    else setOwn(next);
+  };
+  const many = n > 1;
+  const slides = many ? [...items, React.cloneElement(items[0], { key: 'vicis-first-again' })] : items;
   return (
     <Inline space="space.0" alignBlock="center">
       {many ? (
-        <Pressable xcss={slideArrowLeft} onClick={() => go((at - 1 + items.length) % items.length)}>
+        <Pressable xcss={slideArrowLeft} onClick={() => step(-1)}>
           <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
         </Pressable>
       ) : null}
       <Box xcss={slideFrame}>
         <Inline space="space.0" alignBlock="start">
-          {items.map((item, i) => (
+          {slides.map((item, i) => (
             <Box key={item.key ?? i} xcss={hCell(cellShare(i, pos))}>
-              <Box xcss={hInner(cellShare(i, pos))}>{item}</Box>
+              {/* Kept to the cell's right edge, so a slide on its way out moves left with the next one. */}
+              <Inline alignInline="end">
+                <Box xcss={hInner(cellShare(i, pos))}>{item}</Box>
+              </Inline>
             </Box>
           ))}
         </Inline>
       </Box>
       {many ? (
-        <Pressable xcss={slideArrowRight} onClick={() => go((at + 1) % items.length)}>
+        <Pressable xcss={slideArrowRight} onClick={() => step(1)}>
           <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
         </Pressable>
       ) : null}
