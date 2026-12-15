@@ -223,37 +223,40 @@ const photoCredit = (photo, tz) =>
  * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
  * the "large" modal keeps a 4:3 picture, its title and buttons inside about 760 px of height.
  */
+/** One photo in the large view, full width. */
+function ModalPhoto({ photo, active = true }) {
+  const { src, failed } = usePhoto(photo.id, true);
+  return src ? (
+    <Image src={src} alt={active ? `Photo: ${photo.name}` : ''} width="100%" />
+  ) : (
+    <Box xcss={{ padding: 'space.300' }}>
+      <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+    </Box>
+  );
+}
+ModalPhoto.takesActive = true;
+
 function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose }) {
   const photo = photos[index];
   // The photo box passes every item's photos, so each photo names its own item (#204).
   const issue = issueFor ? issueFor(index) : oneIssue;
-  const { src, failed } = usePhoto(photo.id, true);
   const many = photos.length > 1;
   return (
     <ModalTransition>
       <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
         <ModalHeader>
-          <ModalTitle>{[issue?.key, photo.name, many ? `${index + 1} of ${photos.length}` : null].filter(Boolean).join(' · ')}</ModalTitle>
+          <ModalTitle>{[issue?.key, photo.name].filter(Boolean).join(' · ')}</ModalTitle>
         </ModalHeader>
         <ModalBody>
           <Stack space="space.100">
-            {src ? (
-              <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
-            ) : (
-              <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-            )}
+            {/* The same sliding photo and faint arrows as on the board; no previews, just the count. */}
+            <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
             <Text size="small" color="color.text.subtle">
-              {photoCredit(photo)}
+              {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
             </Text>
           </Stack>
         </ModalBody>
         <ModalFooter>
-          {many ? (
-            <Button onClick={() => onIndex((index - 1 + photos.length) % photos.length)}>Previous</Button>
-          ) : null}
-          {many ? (
-            <Button onClick={() => onIndex((index + 1) % photos.length)}>Next</Button>
-          ) : null}
           {issue ? <IssueLink issueKey={issue.key} url={issue.url} /> : null}
           <Button appearance="primary" onClick={onClose}>
             Close
@@ -442,11 +445,48 @@ const tagStripSmall = xcss({ ...tagBase, marginBlockStart: 'space.negative.300',
 const tagStripSmallOn = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075', backgroundColor: 'color.background.brand.bold' });
 const sectionThumb = (w, h) =>
   cached(`st${w}x${h}`, () => ({ display: 'block', width: `${w}px`, height: `${h}px`, overflow: 'hidden', padding: 'space.0', opacity: 0.9, ':hover': { opacity: 1 } }));
+// Moving the whole column up by any number of pixels (#199): UI Kit allows no offsets, only negative
+// margins in fixed steps (2 to 32 px), so the column sits inside a fixed number of nested boxes, each
+// pulling it up by one step. Each step is inside a Stack (a flex box), so the margins add up instead
+// of collapsing into one. The nesting never changes while it moves, so the pictures don't reload.
+const NEG_STEPS = [
+  [32, 'space.negative.400'],
+  [24, 'space.negative.300'],
+  [20, 'space.negative.250'],
+  [16, 'space.negative.200'],
+  [12, 'space.negative.150'],
+  [8, 'space.negative.100'],
+  [6, 'space.negative.075'],
+  [4, 'space.negative.050'],
+  [2, 'space.negative.025'],
+];
+const NEG_XCSS = Object.fromEntries(NEG_STEPS.map(([px, token]) => [px, xcss({ marginBlockStart: token })]));
+const NO_SHIFT = xcss({ marginBlockStart: 'space.0' });
+/** Enough levels to move `maxPx`: whole 32 px steps, plus two for the rest. */
+const shiftLevels = (maxPx) => Math.ceil(Math.max(0, maxPx) / 32) + 2;
+/** The step at each level that together come to `px` (to the nearest 2 px). */
+function shiftSteps(px, levels) {
+  let left = Math.max(0, Math.round(px / 2) * 2);
+  return Array.from({ length: levels }, () => {
+    const step = NEG_STEPS.find(([s]) => s <= left);
+    if (!step) return 0;
+    left -= step[0];
+    return step[0];
+  });
+}
+function Shift({ px, levels, children }) {
+  let node = children;
+  for (const s of shiftSteps(px, levels).reverse()) {
+    node = (
+      <Stack space="space.0">
+        <Box xcss={s ? NEG_XCSS[s] : NO_SHIFT}>{node}</Box>
+      </Stack>
+    );
+  }
+  return node;
+}
+const fixedCell = (h) => cached(`fc${h}`, () => ({ height: `${h}px`, minHeight: `${h}px`, overflow: 'hidden' }));
 const columnFrame = (h) => cached(`cf${h}`, () => ({ height: `${h}px`, overflow: 'hidden' }));
-const columnCell = (share, cellH) =>
-  share < 0.002
-    ? HIDDEN_CELL
-    : cached(`cc${round(share)}x${cellH}`, () => ({ height: `${round(share * cellH)}px`, minHeight: `${round(share * cellH)}px`, overflow: 'hidden' }));
 // A preview at the column's edge with more past it is darkened, so it reads as "there's more this way".
 const thumbShade = xcss({ backgroundColor: 'color.background.neutral.bold' });
 const thumbDim = xcss({ opacity: 0.35 });
@@ -583,11 +623,12 @@ function PhotoSection({ issues }) {
           <Box xcss={sectionColumn(size.w)}>
             {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
             <Box xcss={columnFrame(layout.mainH)}>
+             <Shift px={colPos * cellH} levels={shiftLevels(last * cellH)}>
               {entries.map((e, k) => {
                 // At an edge with more past it: darkened, and a click scrolls that way.
                 const more = k === top + SECTION_THUMBS - 1 && top < last ? 'down' : k === top && top > 0 ? 'up' : null;
                 return (
-                  <Box key={e.photo.id} xcss={columnCell(cellShare(k, colPos), cellH)}>
+                  <Box key={e.photo.id} xcss={fixedCell(cellH)}>
                     <SectionThumb
                       entry={e}
                       w={size.w}
@@ -603,6 +644,7 @@ function PhotoSection({ issues }) {
                   </Box>
                 );
               })}
+             </Shift>
             </Box>
             {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
           </Box>
