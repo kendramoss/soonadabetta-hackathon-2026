@@ -62,6 +62,8 @@ export function demoStory(shift) {
         safe: 'Cones and absorbent down, walkway taped off.',
         next: 'Facilities to fix the leak (ticket raised). Check the tape and absorbent at the start of each shift until then.',
       },
+      // One made-up photo (#199), so a new board shows what a photo for the next shift looks like.
+      photo: true,
       comments: [
         `${RAJ}: Cones and absorbent down, walkway taped off. Source looks like the tensioner hydraulic line. Facilities ticket raised, nobody has fixed the leak yet.`,
       ],

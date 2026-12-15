@@ -56,7 +56,7 @@ const respond = ({ status = 200, body = {} }) => ({
 });
 const requester = () => ({
   requestJira: async (path, opts = {}) => {
-    const call = { path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null };
+    const call = { path: String(path), method: opts.method ?? 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : (opts.body ?? null) };
     calls.push(call);
     return respond(jira(call));
   },
@@ -91,7 +91,8 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { rememberNew } = await import('../src/services/fresh.js');
-const { demoStatus, setupProject } = await import('../src/services/demo.js');
+const { demoStatus, setupProject, setupIssue } = await import('../src/services/demo.js');
+const { demoStory } = await import('../src/lib/demoStory.js');
 const { lineHistory } = await import('../src/actions/index.js');
 const { checkFixRequired } = await import('../src/services/workflowChecks.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
@@ -658,6 +659,31 @@ const laggingJira = (created, searched = []) => (call) => {
   if (call.path === '/rest/api/3/issue/bulkfetch') return { body: { issues: created.filter((i) => call.body.issueIdsOrKeys.includes(i.id)) } };
   return plantJira()(call);
 };
+
+test('demo setup puts the made-up photo on the oil leak, and only there (#199)', async () => {
+  const shift = getPreviousShift(new Date());
+  const story = demoStory(shift);
+  const withPhoto = story.map((item, i) => (item.photo ? i : -1)).filter((i) => i >= 0);
+  assert.equal(withPhoto.length, 1, 'one photo in the story');
+  assert.match(story[withPhoto[0]].summary, /oil leak/i);
+  let n = 0;
+  jira = (call) => {
+    if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: `PLANT-${++n}`, id: String(n) } };
+    if (call.path.endsWith('/transitions')) return { body: { transitions: [{ id: '31', to: { statusCategory: { key: 'done' } } }] } };
+    return { status: 200, body: {} };
+  };
+  calls.length = 0;
+  await setupIssue(shift.key, withPhoto[0]);
+  const uploads = calls.filter((c) => c.path.endsWith('/attachments'));
+  assert.equal(uploads.length, 1);
+  assert.ok(uploads[0].body instanceof FormData);
+  const file = uploads[0].body.get('file');
+  assert.equal(file.type, 'image/jpeg');
+  assert.ok(file.size > 10000, 'the picture itself is sent');
+  calls.length = 0;
+  await setupIssue(shift.key, withPhoto[0] === 0 ? 1 : 0);
+  assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');
+});
 
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();

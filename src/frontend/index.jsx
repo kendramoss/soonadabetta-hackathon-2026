@@ -237,18 +237,53 @@ function PhotoModal({ photo, issue, onClose }) {
   );
 }
 
-/** An issue's photos as thumbnails; one opens larger. */
-function Photos({ issue }) {
-  const [open, setOpen] = useState(null);
-  const photos = issue?.photos ?? [];
-  if (!photos.length) return null;
+const leadBox = xcss({
+  width: '100%',
+  minHeight: '120px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+/** The newest photo, at full width: on the floor a picture says more than the text (#199). */
+function PhotoLead({ photo, onOpen }) {
+  const { src, failed } = usePhoto(photo.id, true);
   return (
     <Stack space="space.050">
-      <Inline space="space.100" shouldWrap>
-        {photos.map((p) => (
-          <PhotoThumb key={p.id} photo={p} onOpen={setOpen} />
-        ))}
-      </Inline>
+      <Pressable xcss={leadBox} onClick={() => onOpen(photo)}>
+        {src ? (
+          <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+        ) : (
+          <Box xcss={{ padding: 'space.200' }}>
+            <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+          </Box>
+        )}
+      </Pressable>
+      <Text size="small" color="color.text.subtle">
+        {[`Photo${photo.by ? ` by ${photo.by}` : ''}`, photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
+      </Text>
+    </Stack>
+  );
+}
+
+/** An issue's photos: the newest large (`lead`), the rest as thumbnails; any opens larger. */
+function Photos({ issue, lead = false, max = Infinity }) {
+  const [open, setOpen] = useState(null);
+  const photos = (issue?.photos ?? []).slice(0, max);
+  if (!photos.length) return null;
+  const [first, ...rest] = photos;
+  const thumbs = lead ? rest : photos;
+  return (
+    <Stack space="space.100">
+      {lead ? <PhotoLead photo={first} onOpen={setOpen} /> : null}
+      {thumbs.length ? (
+        <Inline space="space.100" shouldWrap>
+          {thumbs.map((p) => (
+            <PhotoThumb key={p.id} photo={p} onOpen={setOpen} />
+          ))}
+        </Inline>
+      ) : null}
       {open ? <PhotoModal photo={open} issue={issue} onClose={() => setOpen(null)} /> : null}
     </Stack>
   );
@@ -291,6 +326,7 @@ async function uploadPhotos(issueKey, files) {
 function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
   const [ready, setReady] = useState([]);
+  const [preview, setPreview] = useState(null);
   return (
     <Stack space="space.050">
       <FilePicker
@@ -301,10 +337,14 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
           setReady(ok.map((f) => f.name || 'photo'));
+          const first = ok[0];
+          const raw = String(first?.data ?? '');
+          setPreview(first ? (raw.startsWith('data:') ? raw : `data:${first.type || 'image/jpeg'};base64,${raw}`) : null);
           onChange(ok);
         }}
       />
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
+      {preview ? <Image src={preview} alt={`Preview: ${ready[0]}`} width="100%" /> : null}
       {skipped ? (
         <Text size="small" color="color.text.subtle">
           {`${plural(skipped, 'file')} left out: only pictures up to 10 MB.`}
@@ -416,6 +456,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
   ];
   return (
     <Stack space="space.050">
+      <Photos issue={issue} lead />
       <Inline space="space.100" alignBlock="center" shouldWrap>
         {rank ? <Strong>{rank}.</Strong> : null}
         {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
@@ -426,7 +467,6 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
         {meta.filter(Boolean).join(' · ')}
       </Text>
       {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} />
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -827,7 +867,7 @@ function SoFarRow({ issue }) {
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} />
+      <Photos issue={issue} lead />
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -1377,6 +1417,7 @@ function BoardCard({ issue, live = false }) {
   return (
     <Box xcss={boardCard}>
       <Stack space="space.075">
+        <Photos issue={issue} lead max={1} />
         <Inline space="space.075" alignBlock="center" shouldWrap>
           {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
           <IssueLink issueKey={issue.key} url={issue.url} />
@@ -1387,7 +1428,6 @@ function BoardCard({ issue, live = false }) {
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        {issue.photos?.length ? <Photos issue={{ ...issue, photos: issue.photos.slice(0, 1) }} /> : null}
         {issue.photos?.length > 1 ? (
           <Text size="small" color="color.text.subtle">
             {`${issue.photos.length} photos`}
@@ -1994,7 +2034,7 @@ function App({ onAskVicis }) {
                         <Text>{i.summary}</Text>
                       </Inline>
                       {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
-                      <Photos issue={i} />
+                      <Photos issue={i} lead />
                     </Stack>
                   ))}
                 </Section>
