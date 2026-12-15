@@ -210,7 +210,7 @@ function PhotoModal({ photo, issue, onClose }) {
   const { src, failed } = usePhoto(photo.id, true);
   return (
     <ModalTransition>
-      <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
+      <Modal onClose={onClose} width="x-large" label={`Photo: ${photo.name}`}>
         <ModalHeader>
           <ModalTitle>{issue ? `${issue.key} · ${photo.name}` : photo.name}</ModalTitle>
         </ModalHeader>
