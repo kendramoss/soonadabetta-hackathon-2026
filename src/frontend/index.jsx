@@ -404,18 +404,17 @@ function PhotoGallery({ photos, onOpen }) {
 // caption inside each picture saying which item it belongs to.
 // Fixed sizes, so the column's bottom is level with the main photo's, and each photo is sized from its
 // own width and height to show all of it (UI Kit's Image can't fit a picture in a box by itself).
-// Two previews show at a time; each cell is a preview plus the gap under it, and the frame cuts off
-// the last gap.
+// Up to four previews fill the column's height (fewer photos, bigger previews); with more than four,
+// the fourth says "+N more" so nobody misses that there are others.
 const SECTION_MAIN_W = 480;
 const SECTION_MAIN_H = 360;
-const SECTION_THUMBS = 2;
-const SECTION_CELL_H = (SECTION_MAIN_H + CELL_GAP) / SECTION_THUMBS;
-const SECTION_THUMB_H = SECTION_CELL_H - CELL_GAP;
-const SECTION_THUMB_W = Math.round((SECTION_THUMB_H * 4) / 3);
-const sectionCell = (share) =>
-  share < 0.002
-    ? HIDDEN_CELL
-    : cached(`sc${round(share)}`, () => ({ height: `${round(share * SECTION_CELL_H)}px`, minHeight: `${round(share * SECTION_CELL_H)}px`, overflow: 'hidden' }));
+const SECTION_THUMBS = 4;
+const SECTION_THUMB_GAP = 8; // space.100
+/** Preview size when the column holds `n` of them: they fill the main photo's height exactly. */
+const thumbSize = (n) => {
+  const h = Math.floor((SECTION_MAIN_H - (n - 1) * SECTION_THUMB_GAP) / n);
+  return { w: Math.round((h * 4) / 3), h, last: SECTION_MAIN_H - (n - 1) * (h + SECTION_THUMB_GAP) };
+};
 const sectionMainBox = xcss({ width: `${SECTION_MAIN_W}px`, minWidth: `${SECTION_MAIN_W}px`, maxWidth: `${SECTION_MAIN_W}px` });
 // Buttons are inline-block by default, which adds a line gap above them; block keeps the edges level.
 const sectionSlideBox = xcss({
@@ -427,8 +426,7 @@ const sectionSlideBox = xcss({
   backgroundColor: 'color.background.neutral',
   padding: 'space.0',
 });
-const sectionColumn = xcss({ width: `${SECTION_THUMB_W}px`, minWidth: `${SECTION_THUMB_W}px` });
-const sectionFrame = xcss({ height: `${SECTION_MAIN_H}px`, overflow: 'hidden' });
+const sectionColumn = (w) => cached(`col${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
 const tagStrip = xcss({
   position: 'relative',
   marginBlockStart: 'space.negative.400',
@@ -443,9 +441,15 @@ const tagStripSmall = xcss({
   paddingInline: 'space.075',
   backgroundColor: 'color.blanket',
 });
-const sectionThumbBase = { ...pickBase, display: 'block', width: `${SECTION_THUMB_W}px`, height: `${SECTION_THUMB_H}px` };
-const sectionThumbOn = xcss({ ...sectionThumbBase, borderColor: 'color.border.selected' });
-const sectionThumbOff = xcss({ ...sectionThumbBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
+const sectionThumb = (w, h, on) =>
+  cached(`st${w}x${h}${on}`, () => ({
+    ...pickBase,
+    display: 'block',
+    width: `${w}px`,
+    height: `${h}px`,
+    borderColor: on ? 'color.border.selected' : 'color.border.inverse',
+    ...(on ? {} : { ':hover': { borderColor: 'color.border' } }),
+  }));
 const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px` }));
 const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
 
@@ -503,17 +507,17 @@ function SectionSlide({ entry, onOpen }) {
   );
 }
 
-function SectionThumb({ entry, selected, onPick }) {
+function SectionThumb({ entry, w, h, selected, more, onPick }) {
   const { src } = usePhoto(entry.photo.id);
   return (
-    <Pressable xcss={selected ? sectionThumbOn : sectionThumbOff} onClick={onPick}>
+    <Pressable xcss={sectionThumb(w, h, selected)} onClick={onPick}>
       {src ? (
         <FittedPhoto
           src={src}
-          alt={`Show photo ${entry.n} for ${entry.issue.key}`}
-          boxW={SECTION_THUMB_W - 4}
-          boxH={SECTION_THUMB_H - 4}
-          tag={`${entry.issue.key} · ${entry.n}`}
+          alt={more ? `${more} more photos, starting with photo ${entry.n} for ${entry.issue.key}` : `Show photo ${entry.n} for ${entry.issue.key}`}
+          boxW={w - 4}
+          boxH={h - 4}
+          tag={more ? `+${more} more` : `${entry.issue.key} · ${entry.n}`}
           small
         />
       ) : null}
@@ -532,19 +536,13 @@ function PhotoSection({ issues }) {
     ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
   }
   const [at, setAt] = useState(0);
-  const [top, setTop] = useState(0);
   const [open, setOpen] = useState(null);
-  const last = Math.max(0, entries.length - SECTION_THUMBS);
-  const pos = useEased(Math.min(top, last));
   if (!entries.length) return null;
   const cur = Math.min(at, entries.length - 1);
-  const paged = entries.length > SECTION_THUMBS;
-  // Stepping the main photo keeps its thumbnail in view.
-  const show = (i) => {
-    setAt(i);
-    if (i < top) setTop(i);
-    else if (i > top + SECTION_THUMBS - 1) setTop(Math.min(last, i - SECTION_THUMBS + 1));
-  };
+  const show = setAt;
+  const tiles = entries.slice(0, SECTION_THUMBS);
+  const extra = entries.length - SECTION_THUMBS; // photos past the 4th
+  const size = thumbSize(tiles.length);
   const openEntry = (e) => setOpen({ issue: e.issue, index: e.n - 1 });
   const onlyDemo = entries.every((e) => e.photo.demo);
   return (
@@ -554,16 +552,24 @@ function PhotoSection({ issues }) {
           <Slideshow items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} onOpen={openEntry} />)} index={cur} onIndex={show} />
         </Box>
         {entries.length > 1 ? (
-          <Box xcss={sectionColumn}>
-            {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
-            <Box xcss={sectionFrame}>
-              {entries.map((e, k) => (
-                <Box key={e.photo.id} xcss={sectionCell(cellShare(k, pos))}>
-                  <SectionThumb entry={e} selected={k === cur} onPick={() => setAt(k)} />
-                </Box>
-              ))}
-            </Box>
-            {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+          <Box xcss={sectionColumn(size.w)}>
+            <Stack space="space.100">
+              {tiles.map((e, k) => {
+                // The 4th tile stands for itself and every photo after it.
+                const more = k === SECTION_THUMBS - 1 && extra > 0 ? extra + 1 : 0;
+                return (
+                  <SectionThumb
+                    key={e.photo.id}
+                    entry={e}
+                    w={size.w}
+                    h={k === tiles.length - 1 ? size.last : size.h}
+                    selected={more ? cur >= k : k === cur}
+                    more={more}
+                    onPick={() => setAt(more && cur >= k ? (cur + 1 < entries.length ? cur + 1 : k) : k)}
+                  />
+                );
+              })}
+            </Stack>
           </Box>
         ) : null}
       </Inline>
