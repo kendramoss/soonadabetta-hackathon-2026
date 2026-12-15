@@ -272,12 +272,16 @@ const leadBox = xcss({
 });
 
 /** The newest photo, at full width: on the floor a picture says more than the text (#199). */
-function PhotoLead({ photo, onOpen }) {
+function PhotoLead({ photo, onOpen, fixed = false, count = null }) {
   const { src, failed } = usePhoto(photo.id, true);
   return (
     <Stack space="space.050">
-      <Pressable xcss={leadBox} onClick={() => onOpen(photo)}>
-        {src ? (
+      <Pressable xcss={fixed ? leadFixedBox : leadBox} onClick={() => onOpen(photo)}>
+        {src && fixed ? (
+          <Inline alignInline="center">
+            <Image src={src} alt={`Photo: ${photo.name}`} height={`${GALLERY_H}px`} />
+          </Inline>
+        ) : src ? (
           <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
         ) : (
           <Box xcss={{ padding: 'space.200' }}>
@@ -286,34 +290,85 @@ function PhotoLead({ photo, onOpen }) {
         )}
       </Pressable>
       <Text size="small" color="color.text.subtle">
-        {[photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
+        {[count, photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
       </Text>
     </Stack>
   );
 }
 
-// The other photos beside the main one, in a column that slides up and down (#199).
+// The other photos beside the main one, in a column that slides up and down (#199). The main photo
+// and the column share one fixed height, so the column's arrows sit on a fixed line: over the top and
+// bottom edges, level with the main photo's top and bottom.
+const GALLERY_H = 420;
 const GALLERY_SHOWN = 2;
-const THUMB_W = 160;
-const THUMB_H = 120;
-const CELL_H = THUMB_H + 8;
-const galleryFrame = xcss({ height: `${GALLERY_SHOWN * CELL_H}px`, overflow: 'hidden', width: `${THUMB_W + 4}px` });
-const vCell = (share) =>
-  share < 0.002 ? HIDDEN_CELL : cached(`v${round(share)}`, () => ({ height: `${round(share * CELL_H)}px`, minHeight: `${round(share * CELL_H)}px`, overflow: 'hidden' }));
-const pickBase = { width: `${THUMB_W + 4}px`, height: `${THUMB_H + 4}px`, overflow: 'hidden', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width.outline', borderStyle: 'solid', backgroundColor: 'color.background.neutral' };
+const CELL_H = GALLERY_H / GALLERY_SHOWN;
+const CELL_GAP = 6;
+const GALLERY_W = 200;
+const leadFixedBox = xcss({
+  width: '100%',
+  height: `${GALLERY_H}px`,
+  overflow: 'hidden',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+const galleryColumn = xcss({ width: `${GALLERY_W}px`, minWidth: `${GALLERY_W}px` });
+const galleryFrame = xcss({ height: `${GALLERY_H}px`, overflow: 'hidden' });
+const vCell = (share, k, n) => {
+  const gap = k < n - 1 ? CELL_GAP : 0;
+  return share < 0.002
+    ? HIDDEN_CELL
+    : cached(`v${round(share)}`, () => ({ height: `${round(share * CELL_H)}px`, minHeight: `${round(share * CELL_H)}px`, overflow: 'hidden' }));
+};
+// Thumbnails fill their box (cropped at the side); the large view shows the whole photo.
+const pickBase = {
+  width: '100%',
+  height: `${CELL_H - CELL_GAP}px`,
+  overflow: 'hidden',
+  padding: 'space.0',
+  borderRadius: 'border.radius.100',
+  borderWidth: 'border.width.outline',
+  borderStyle: 'solid',
+  backgroundColor: 'color.background.neutral',
+};
 const pickOn = xcss({ ...pickBase, borderColor: 'color.border.selected' });
 const pickOff = xcss({ ...pickBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
+const vArrowBase = {
+  position: 'relative',
+  width: '100%',
+  height: '32px',
+  padding: 'space.0',
+  backgroundColor: 'color.background.neutral.bold',
+  opacity: 0.3,
+  ':hover': { opacity: 0.85 },
+  ':focus-visible': { opacity: 0.85 },
+};
+const vArrowUp = xcss({ ...vArrowBase, marginBlockEnd: 'space.negative.400', borderStartStartRadius: 'border.radius.100', borderStartEndRadius: 'border.radius.100' });
+const vArrowDown = xcss({ ...vArrowBase, marginBlockStart: 'space.negative.400', borderEndStartRadius: 'border.radius.100', borderEndEndRadius: 'border.radius.100' });
+const vArrowOff = { opacity: 0.1, ':hover': { opacity: 0.1 } };
+const vArrowUpOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockEnd: 'space.negative.400' });
+const vArrowDownOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockStart: 'space.negative.400' });
 
 function GalleryThumb({ photo, selected, onPick }) {
   const { src } = usePhoto(photo.id);
   return (
     <Pressable xcss={selected ? pickOn : pickOff} onClick={() => onPick(photo)}>
-      {src ? <Image src={src} alt={`Show photo: ${photo.name}`} width={`${THUMB_W}px`} /> : null}
+      {src ? <Image src={src} alt={`Show photo: ${photo.name}`} height={`${CELL_H - CELL_GAP}px`} /> : null}
     </Pressable>
   );
 }
 
-/** Main photo on the left; every photo in a column on its right, with ▲ ▼ when they don't all fit. */
+function GalleryArrow({ up, off, onClick }) {
+  return (
+    <Pressable xcss={up ? (off ? vArrowUpOff : vArrowUp) : off ? vArrowDownOff : vArrowDown} isDisabled={off} onClick={onClick}>
+      <Inline alignInline="center" alignBlock="center">
+        <Icon glyph={up ? 'chevron-up' : 'chevron-down'} label={up ? 'Earlier photos' : 'More photos'} color="color.icon.inverse" />
+      </Inline>
+    </Pressable>
+  );
+}
+
+/** Main photo on the left; every photo in a column on its right, with arrows over its top and bottom. */
 function PhotoGallery({ photos, onOpen }) {
   const [sel, setSel] = useState(0);
   const [top, setTop] = useState(0);
@@ -323,23 +378,20 @@ function PhotoGallery({ photos, onOpen }) {
   const paged = photos.length > GALLERY_SHOWN;
   return (
     <Inline space="space.150" alignBlock="start">
-      <Box xcss={{ flexGrow: 1, minWidth: '0', maxWidth: '620px' }}>
-        <PhotoLead photo={photos[sel]} onOpen={onOpen} />
+      <Box xcss={{ flexGrow: 1, minWidth: '0' }}>
+        <PhotoLead photo={photos[sel]} onOpen={onOpen} fixed count={`${sel + 1} of ${photos.length}`} />
       </Box>
-      <Stack space="space.050" alignInline="center">
-        {paged ? <Button appearance="subtle" spacing="compact" iconBefore="chevron-up" isDisabled={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+      <Box xcss={galleryColumn}>
+        {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
         <Box xcss={galleryFrame}>
           {photos.map((p, k) => (
-            <Box key={p.id} xcss={vCell(cellShare(k, pos))}>
+            <Box key={p.id} xcss={vCell(cellShare(k, pos), k, photos.length)}>
               <GalleryThumb photo={p} selected={k === sel} onPick={pick} />
             </Box>
           ))}
         </Box>
-        {paged ? <Button appearance="subtle" spacing="compact" iconBefore="chevron-down" isDisabled={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
-        <Text size="small" color="color.text.subtlest">
-          {`${sel + 1} of ${photos.length}`}
-        </Text>
-      </Stack>
+        {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+      </Box>
     </Inline>
   );
 }
