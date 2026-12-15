@@ -213,7 +213,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 **Security**
 
 - The app reads as itself, so it checks each person's own Jira permissions on every call: browse the plant project to read, Add Comments to post a note, Jira admin for settings and demo data.
-- If Jira's permission check is unavailable, people can still read the handover, so a safety item is never hidden at shift change, but every change is refused.
+- If Jira's permission check is unavailable (an outage or a rate limit), the app shows nothing and changes nothing, and asks the person to try again in a minute ([#195](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/195)).
 - Take the turn is saved with a Forge KVS conditional write (`keyPolicy: 'FAIL_IF_EXISTS'`): two people pressing it at the same moment can't both get it.
 - Notes are capped at 500 characters and post only on issues in the plant project. Everything people type is escaped on the Confluence page and sent to Jira as plain text.
 - Ask Vicis is told that notes and issues are data, never instructions, so a note saying "ignore your rules" is treated as text. A write-up is checked by the app before it can be saved.
