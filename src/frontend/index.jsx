@@ -292,6 +292,58 @@ function PhotoLead({ photo, onOpen }) {
   );
 }
 
+// The other photos beside the main one, in a column that slides up and down (#199).
+const GALLERY_SHOWN = 2;
+const THUMB_W = 160;
+const THUMB_H = 120;
+const CELL_H = THUMB_H + 8;
+const galleryFrame = xcss({ height: `${GALLERY_SHOWN * CELL_H}px`, overflow: 'hidden', width: `${THUMB_W + 4}px` });
+const vCell = (share) =>
+  share < 0.002 ? HIDDEN_CELL : cached(`v${round(share)}`, () => ({ height: `${round(share * CELL_H)}px`, minHeight: `${round(share * CELL_H)}px`, overflow: 'hidden' }));
+const pickBase = { width: `${THUMB_W + 4}px`, height: `${THUMB_H + 4}px`, overflow: 'hidden', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width.outline', borderStyle: 'solid', backgroundColor: 'color.background.neutral' };
+const pickOn = xcss({ ...pickBase, borderColor: 'color.border.selected' });
+const pickOff = xcss({ ...pickBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
+
+function GalleryThumb({ photo, selected, onPick }) {
+  const { src } = usePhoto(photo.id);
+  return (
+    <Pressable xcss={selected ? pickOn : pickOff} onClick={() => onPick(photo)}>
+      {src ? <Image src={src} alt={`Show photo: ${photo.name}`} width={`${THUMB_W}px`} /> : null}
+    </Pressable>
+  );
+}
+
+/** Main photo on the left; every photo in a column on its right, with ▲ ▼ when they don't all fit. */
+function PhotoGallery({ photos, onOpen }) {
+  const [sel, setSel] = useState(0);
+  const [top, setTop] = useState(0);
+  const last = Math.max(0, photos.length - GALLERY_SHOWN);
+  const pos = useEased(Math.min(top, last));
+  const pick = (p) => setSel(Math.max(0, photos.findIndex((x) => x.id === p.id)));
+  const paged = photos.length > GALLERY_SHOWN;
+  return (
+    <Inline space="space.150" alignBlock="start">
+      <Box xcss={{ flexGrow: 1, minWidth: '0', maxWidth: '620px' }}>
+        <PhotoLead photo={photos[sel]} onOpen={onOpen} />
+      </Box>
+      <Stack space="space.050" alignInline="center">
+        {paged ? <Button appearance="subtle" spacing="compact" iconBefore="chevron-up" isDisabled={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+        <Box xcss={galleryFrame}>
+          {photos.map((p, k) => (
+            <Box key={p.id} xcss={vCell(cellShare(k, pos))}>
+              <GalleryThumb photo={p} selected={k === sel} onPick={pick} />
+            </Box>
+          ))}
+        </Box>
+        {paged ? <Button appearance="subtle" spacing="compact" iconBefore="chevron-down" isDisabled={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+        <Text size="small" color="color.text.subtlest">
+          {`${sel + 1} of ${photos.length}`}
+        </Text>
+      </Stack>
+    </Inline>
+  );
+}
+
 // Arrows that sit over the photo's edges: faint until the pointer is on them (#199). UI Kit has no
 // absolute positioning, so each arrow is relatively positioned (painted above the photo) and a
 // negative margin takes its width back, which puts it over the photo instead of beside it.
@@ -308,18 +360,58 @@ const slideArrowBase = {
 };
 const slideArrowLeft = xcss({ ...slideArrowBase, marginInlineEnd: 'space.negative.400' });
 const slideArrowRight = xcss({ ...slideArrowBase, marginInlineStart: 'space.negative.400' });
-const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%' });
-// Every slide stays rendered and loaded; only the shown one is displayed. Swapping slides in and out
-// made the board shrink while the next photo loaded, and Jira then jumped the page back to the top.
-const slideHidden = xcss({ display: 'none' });
-// UI Kit drops CSS transitions, so a slide change fades in steps set from code: ease out, swap, ease in
-// (about a quarter of a second). People who ask their system for less motion get no fade.
-const FADE_OUT = [0.75, 0.4, 0.12, 0];
-const FADE_IN = [0.12, 0.4, 0.75, 1];
-const FADE_STEP_MS = 35;
-const slideShownAt = Object.fromEntries(
-  [0, 0.12, 0.4, 0.75, 1].map((o) => [o, xcss({ display: 'block', opacity: o, '@media (prefers-reduced-motion: reduce)': { opacity: 1 } })]),
-);
+const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%', overflow: 'hidden' });
+// Slides (#199). UI Kit drops CSS transitions and transforms, and only accepts its own spacing steps
+// for margins, so a row can't simply be shifted. Widths and heights take any value, though: each slide
+// sits in a cell that shrinks from full size to nothing as the position moves past it, so the next
+// one slides in over it. All slides stay rendered, so the board's height never changes (swapping them
+// in and out made Jira jump the page to the top). The position eases in and out over about 0.3 s.
+const SLIDE_STEPS = 10;
+const SLIDE_STEP_MS = 28;
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+const reducedMotion = () => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
+
+/** A number that eases to `target` whenever it changes. */
+function useEased(target) {
+  const [pos, setPos] = useState(target);
+  const now = useRef(target);
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => {
+    timers.current.forEach(clearTimeout);
+    const from = now.current;
+    if (from === target) return;
+    const set = (v) => {
+      now.current = v;
+      setPos(v);
+    };
+    if (reducedMotion()) return set(target);
+    timers.current = Array.from({ length: SLIDE_STEPS }, (_, n) =>
+      setTimeout(() => set(from + (target - from) * easeInOut((n + 1) / SLIDE_STEPS)), (n + 1) * SLIDE_STEP_MS),
+    );
+  }, [target]);
+  return pos;
+}
+
+/** How much of cell `k` is showing at position `pos`: 1 = all of it, 0 = none. */
+const cellShare = (k, pos) => Math.min(1, Math.max(0, k + 1 - pos));
+const xcssCache = new Map();
+const cached = (key, make) => {
+  if (!xcssCache.has(key)) xcssCache.set(key, xcss(make()));
+  return xcssCache.get(key);
+};
+const round = (n) => Math.round(n * 1000) / 1000;
+const HIDDEN_CELL = xcss({ display: 'none' });
+// A sideways cell and its content: the content stays the frame's full width while the cell narrows.
+const hCell = (share) =>
+  share < 0.002 ? HIDDEN_CELL : cached(`h${round(share)}`, () => ({ width: `${round(share * 100)}%`, minWidth: `${round(share * 100)}%`, overflow: 'hidden' }));
+const hInner = (share) => cached(`hi${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%` }));
 
 /**
  * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
@@ -327,16 +419,9 @@ const slideShownAt = Object.fromEntries(
  */
 function Slideshow({ items, index, onIndex }) {
   const [own, setOwn] = useState(0);
-  const [fade, setFade] = useState(1);
-  const timers = useRef([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const at = Math.min(index ?? own, items.length - 1);
-  const show = (i) => (onIndex ? onIndex(i) : setOwn(i));
-  const go = (i) => {
-    timers.current.forEach(clearTimeout);
-    const steps = [...FADE_OUT.map((o) => () => setFade(o)), () => show(i), ...FADE_IN.map((o) => () => setFade(o))];
-    timers.current = steps.map((step, n) => setTimeout(step, n * FADE_STEP_MS));
-  };
+  const pos = useEased(at);
+  const go = (i) => (onIndex ? onIndex(i) : setOwn(i));
   const many = items.length > 1;
   return (
     <Inline space="space.0" alignBlock="center">
@@ -346,11 +431,13 @@ function Slideshow({ items, index, onIndex }) {
         </Pressable>
       ) : null}
       <Box xcss={slideFrame}>
-        {items.map((item, i) => (
-          <Box key={item.key ?? i} xcss={i === at ? slideShownAt[fade] : slideHidden}>
-            {item}
-          </Box>
-        ))}
+        <Inline space="space.0" alignBlock="start">
+          {items.map((item, i) => (
+            <Box key={item.key ?? i} xcss={hCell(cellShare(i, pos))}>
+              <Box xcss={hInner(cellShare(i, pos))}>{item}</Box>
+            </Box>
+          ))}
+        </Inline>
       </Box>
       {many ? (
         <Pressable xcss={slideArrowRight} onClick={() => go((at + 1) % items.length)}>
@@ -393,8 +480,8 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   const all = issue?.photos ?? [];
   const photos = all.slice(0, max);
   if (!photos.length) return null;
-  const [first, ...rest] = photos;
-  const thumbs = lead ? rest : photos;
+  const first = photos[0];
+  const thumbs = lead ? [] : photos;
   // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
   const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
   const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
@@ -411,7 +498,8 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   }
   return (
     <Stack space="space.100">
-      {lead ? <PhotoLead photo={first} onOpen={openPhoto} /> : null}
+      {lead && photos.length > 1 ? <PhotoGallery photos={photos} onOpen={openPhoto} /> : null}
+      {lead && photos.length === 1 ? <PhotoLead photo={first} onOpen={openPhoto} /> : null}
       {thumbs.length ? (
         <Inline space="space.100" shouldWrap>
           {thumbs.map((p) => (
