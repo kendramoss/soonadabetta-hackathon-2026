@@ -223,8 +223,10 @@ const photoCredit = (photo, tz) =>
  * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
  * the "large" modal keeps a 4:3 picture, its title and buttons inside about 760 px of height.
  */
-function PhotoModal({ photos, index, issue, onIndex, onClose }) {
+function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose }) {
   const photo = photos[index];
+  // The photo box passes every item's photos, so each photo names its own item (#204).
+  const issue = issueFor ? issueFor(index) : oneIssue;
   const { src, failed } = usePhoto(photo.id, true);
   const many = photos.length > 1;
   return (
@@ -485,15 +487,16 @@ function PhotoTag({ text, small = false, on = false }) {
   );
 }
 
-function SectionSlide({ entry, w, h, onOpen }) {
+function SectionSlide({ entry, w, h, onOpen, active = true }) {
   const { photo, issue, n, total } = entry;
   const { src, failed } = usePhoto(photo.id, true);
+  // A disabled button can't be focused or clicked; staying a button keeps the picture from reloading.
   return (
-    <Pressable xcss={sectionSlideBox(h)} onClick={() => onOpen(entry)}>
+    <Pressable xcss={sectionSlideBox(h)} isDisabled={!active} onClick={() => onOpen(entry)}>
       {src ? (
         <FittedPhoto
           src={src}
-          alt={`Photo ${n} of ${total} for ${issue.key}: ${photo.name}`}
+          alt={active ? `Photo ${n} of ${total} for ${issue.key}: ${photo.name}` : ''}
           boxW={w}
           boxH={h}
           tag={[issue.key, total > 1 ? `photo ${n} of ${total}` : 'photo', issue.summary].join(' · ')}
@@ -506,6 +509,7 @@ function SectionSlide({ entry, w, h, onOpen }) {
     </Pressable>
   );
 }
+SectionSlide.takesActive = true;
 
 function SectionThumb({ entry, w, h, selected, more, onPick }) {
   const { src } = usePhoto(entry.photo.id);
@@ -516,7 +520,7 @@ function SectionThumb({ entry, w, h, selected, more, onPick }) {
           {src ? (
             <FittedPhoto
               src={src}
-              alt={more ? `More photos ${more === 'down' ? 'below' : 'above'}: scroll the column` : `Show photo ${entry.n} for ${entry.issue.key}`}
+              alt={`${entry.issue.key} photo ${entry.n}. ${more ? `More photos ${more === 'down' ? 'below' : 'above'}: scroll the column` : 'Show this photo'}`}
               boxW={w}
               boxH={h}
               tag={`${entry.issue.key} · ${entry.n}`}
@@ -551,13 +555,17 @@ function PhotoSection({ issues }) {
   const layout = sectionLayout(entries.length > 1 ? shownCount : 0);
   const size = layout.thumb;
   const cellH = size ? size.h + SECTION_THUMB_GAP : 0;
-  // Whichever photo is on show, its preview is scrolled into view in the column.
-  const topFor = (i, t) => (i < t ? i : i > t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 1 : t);
+  // Whichever photo is on show, its preview is scrolled into view in the column, one preview in from
+  // the edge where there are more, so the darkened "more this way" preview stays in sight (#202).
+  const topFor = (i, t) => (i <= t ? i - 1 : i >= t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 2 : t);
   const show = (i) => {
     setAt(i);
-    setTop((t) => Math.min(last, topFor(i, t)));
+    setTop((t) => Math.max(0, Math.min(last, topFor(i, t))));
   };
-  const openEntry = (e) => setOpen({ issue: e.issue, index: e.n - 1 });
+  const openEntry = (e) => setOpen({ index: Math.max(0, entries.indexOf(e)) });
+  // While the column is still moving, a click on it does nothing: the preview under the pointer is
+  // changing, so it may not be the one meant (#203).
+  const colMoving = Math.abs(colPos - top) > 0.001;
   const onlyDemo = entries.every((e) => e.photo.demo);
   return (
     // No heading: the photos speak for themselves.
@@ -586,7 +594,11 @@ function PhotoSection({ issues }) {
                       h={size.h}
                       selected={k === cur}
                       more={k === cur ? null : more}
-                      onPick={() => (more && k !== cur ? setTop(Math.min(last, Math.max(0, top + (more === 'down' ? 1 : -1)))) : show(k))}
+                      onPick={() => {
+                        if (colMoving) return;
+                        if (more && k !== cur) setTop(Math.min(last, Math.max(0, top + (more === 'down' ? 1 : -1))));
+                        else show(k);
+                      }}
                     />
                   </Box>
                 );
@@ -601,11 +613,15 @@ function PhotoSection({ issues }) {
       </Text>
       {open ? (
         <PhotoModal
-          photos={open.issue.photos}
-          index={open.index}
-          issue={open.issue}
-          onIndex={(i) => setOpen((o) => ({ ...o, index: i }))}
-          onClose={() => setOpen(null)}
+          photos={entries.map((e) => e.photo)}
+          index={Math.min(open.index, entries.length - 1)}
+          issueFor={(i) => entries[i]?.issue}
+          onIndex={(i) => setOpen({ index: i })}
+          onClose={() => {
+            // Back on the board, show the photo you were last looking at (#204).
+            show(Math.min(open.index, entries.length - 1));
+            setOpen(null);
+          }}
         />
       ) : null}
      </Stack>
@@ -724,15 +740,26 @@ function Slideshow({ items, index, onIndex }) {
       animate(n, n - 1);
     } else if (posRef.current !== at) animate(posRef.current, at);
   }, [at]);
+  // Clicks faster than a redraw each count: step from the latest photo asked for, not the last one drawn (#201).
+  const atRef = useRef(at);
+  atRef.current = Math.min(atRef.current, n - 1);
+  useEffect(() => {
+    atRef.current = at;
+  }, [at]);
   const step = (d) => {
-    const next = (at + d + n) % n;
-    if (d === 1 && at === n - 1) wrap.current = 1;
-    if (d === -1 && at === 0) wrap.current = -1;
+    const from = atRef.current;
+    const next = (from + d + n) % n;
+    atRef.current = next;
+    if (d === 1 && from === n - 1) wrap.current = 1;
+    if (d === -1 && from === 0) wrap.current = -1;
     if (onIndex) onIndex(next);
     else setOwn(next);
   };
   const many = n > 1;
-  const slides = many ? [...items, React.cloneElement(items[0], { key: 'vicis-first-again' })] : items;
+  // Only the slide on show can be focused or read out (#205); the others, and the wrap-around copy,
+  // are plain pictures to the keyboard and screen readers.
+  const live = (item, on) => (item?.type?.takesActive ? React.cloneElement(item, { active: on }) : item);
+  const slides = many ? [...items.map((item, i) => live(item, i === at)), live(React.cloneElement(items[0], { key: 'vicis-first-again' }), false)] : items;
   return (
     <Inline space="space.0" alignBlock="center">
       {many ? (
