@@ -309,6 +309,17 @@ const slideArrowBase = {
 const slideArrowLeft = xcss({ ...slideArrowBase, marginInlineEnd: 'space.negative.400' });
 const slideArrowRight = xcss({ ...slideArrowBase, marginInlineStart: 'space.negative.400' });
 const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%' });
+// Every slide stays rendered and loaded; only the shown one is displayed. Swapping slides in and out
+// made the board shrink while the next photo loaded, and Jira then jumped the page back to the top.
+const slideHidden = xcss({ display: 'none' });
+// UI Kit drops CSS transitions, so a slide change fades in steps set from code: ease out, swap, ease in
+// (about a quarter of a second). People who ask their system for less motion get no fade.
+const FADE_OUT = [0.75, 0.4, 0.12, 0];
+const FADE_IN = [0.12, 0.4, 0.75, 1];
+const FADE_STEP_MS = 35;
+const slideShownAt = Object.fromEntries(
+  [0, 0.12, 0.4, 0.75, 1].map((o) => [o, xcss({ display: 'block', opacity: o, '@media (prefers-reduced-motion: reduce)': { opacity: 1 } })]),
+);
 
 /**
  * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
@@ -316,8 +327,16 @@ const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%' });
  */
 function Slideshow({ items, index, onIndex }) {
   const [own, setOwn] = useState(0);
+  const [fade, setFade] = useState(1);
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
   const at = Math.min(index ?? own, items.length - 1);
-  const go = (i) => (onIndex ? onIndex(i) : setOwn(i));
+  const show = (i) => (onIndex ? onIndex(i) : setOwn(i));
+  const go = (i) => {
+    timers.current.forEach(clearTimeout);
+    const steps = [...FADE_OUT.map((o) => () => setFade(o)), () => show(i), ...FADE_IN.map((o) => () => setFade(o))];
+    timers.current = steps.map((step, n) => setTimeout(step, n * FADE_STEP_MS));
+  };
   const many = items.length > 1;
   return (
     <Inline space="space.0" alignBlock="center">
@@ -326,7 +345,13 @@ function Slideshow({ items, index, onIndex }) {
           <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
         </Pressable>
       ) : null}
-      <Box xcss={slideFrame}>{items[at]}</Box>
+      <Box xcss={slideFrame}>
+        {items.map((item, i) => (
+          <Box key={item.key ?? i} xcss={i === at ? slideShownAt[fade] : slideHidden}>
+            {item}
+          </Box>
+        ))}
+      </Box>
       {many ? (
         <Pressable xcss={slideArrowRight} onClick={() => go((at + 1) % items.length)}>
           <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
