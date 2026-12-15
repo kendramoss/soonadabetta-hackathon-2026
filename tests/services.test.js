@@ -660,12 +660,14 @@ const laggingJira = (created, searched = []) => (call) => {
   return plantJira()(call);
 };
 
-test('demo setup puts the made-up photos on the oil leak, and only there (#199)', async () => {
+test('demo setup puts the made-up photos on the oil leak and Moulder-07, and only there (#199)', async () => {
   const shift = getPreviousShift(new Date());
   const story = demoStory(shift);
-  const withPhoto = story.map((item, i) => (item.photo ? i : -1)).filter((i) => i >= 0);
-  assert.equal(withPhoto.length, 1, 'one photo in the story');
-  assert.match(story[withPhoto[0]].summary, /oil leak/i);
+  const withPhoto = story.map((item, i) => (item.photos?.length ? i : -1)).filter((i) => i >= 0);
+  assert.equal(withPhoto.length, 2, 'two items with photos');
+  assert.match(story[withPhoto[1]].summary, /oil leak/i);
+  assert.match(story[withPhoto[0]].summary, /Moulder-07 overheating/);
+  assert.equal(withPhoto.reduce((s, i) => s + story[i].photos.length, 0), 6, 'six photos, so the board shows +N more');
   let n = 0;
   jira = (call) => {
     if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: `PLANT-${++n}`, id: String(n) } };
@@ -673,14 +675,14 @@ test('demo setup puts the made-up photos on the oil leak, and only there (#199)'
     return { status: 200, body: {} };
   };
   calls.length = 0;
-  await setupIssue(shift.key, withPhoto[0]);
+  await setupIssue(shift.key, withPhoto[1]);
   const uploads = calls.filter((c) => c.path.endsWith('/attachments'));
   assert.equal(uploads.length, 3, 'three photos');
   const files = uploads.map((u) => u.body.get('file'));
   assert.ok(files.every((f) => f.type === 'image/jpeg' && f.size > 10000), 'the pictures themselves are sent');
   assert.equal(files.at(-1).name, 'oil-leak-conveyor-2-demo.jpg', 'the wide shot last, so it is newest and leads');
   calls.length = 0;
-  await setupIssue(shift.key, withPhoto[0] === 0 ? 1 : 0);
+  await setupIssue(shift.key, story.findIndex((item) => !item.photos));
   assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');
 });
 

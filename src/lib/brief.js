@@ -110,7 +110,14 @@ const photoFiles = (attachments) =>
     .slice(0, MAX_PHOTOS);
 
 /** The demo story's photo file names (src/lib/demoPhoto.js); kept here so the brief doesn't load the pictures. */
-export const DEMO_PHOTO_NAMES = ['oil-leak-conveyor-2-demo.jpg', 'oil-leak-hose-fitting-demo.jpg', 'oil-leak-pads-demo.jpg'];
+export const DEMO_PHOTO_NAMES = [
+  'oil-leak-conveyor-2-demo.jpg',
+  'oil-leak-hose-fitting-demo.jpg',
+  'oil-leak-pads-demo.jpg',
+  'moulder-07-barrel-demo.jpg',
+  'moulder-07-alarm-demo.jpg',
+  'moulder-07-filter-demo.jpg',
+];
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
 /**

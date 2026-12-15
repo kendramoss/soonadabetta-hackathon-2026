@@ -14,7 +14,7 @@ import {
   eventProperty,
   issueFields,
 } from '../lib/demoStory.js';
-import { DEMO_PHOTOS } from '../lib/demoPhoto.js';
+import { demoPhotos } from '../lib/demoPhoto.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
 import { demoIssueKeys } from './fresh.js';
 import { countIssues } from './jira.js';
@@ -184,8 +184,8 @@ export async function setupIssue(shiftKey, index) {
       `Commenting on ${key}`,
     );
   }
-  // Oldest first, so the wide shot ends up newest: it leads the item on the board.
-  if (item.photo) for (const photo of [...DEMO_PHOTOS].reverse()) await addDemoPhoto(key, photo);
+  // Last listed first, so the first listed ends up newest: it leads the item on the board.
+  for (const photo of demoPhotos(item.photos ?? []).reverse()) await addDemoPhoto(key, photo);
   if (item.done) await transitionToDone(key);
   return { key, id };
 }

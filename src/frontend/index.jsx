@@ -402,59 +402,49 @@ function PhotoGallery({ photos, onOpen }) {
 // Photos have their own section on Start and End of shift (#199): the main photo on the left with
 // faint arrows that slide, every photo in a column on its right (one click reaches any), and a
 // caption inside each picture saying which item it belongs to.
-// Fixed sizes, so the column's bottom is level with the main photo's, and each photo is sized from its
-// own width and height to show all of it (UI Kit's Image can't fit a picture in a box by itself).
-// Up to four previews fill the column's height (fewer photos, bigger previews); with more than four,
-// the fourth says "+N more" so nobody misses that there are others.
-const SECTION_MAIN_W = 480;
-const SECTION_MAIN_H = 360;
+// Sizes are worked out so the main photo and the column together fill the box's width, the column's
+// bottom is level with the main photo's, and each picture is sized from its own width and height so
+// all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
+// in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
+// says "+N more" so nobody misses that there are others.
+const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
 const SECTION_THUMBS = 4;
 const SECTION_THUMB_GAP = 8; // space.100
-/** Preview size when the column holds `n` of them: they fill the main photo's height exactly. */
-const thumbSize = (n) => {
-  const h = Math.floor((SECTION_MAIN_H - (n - 1) * SECTION_THUMB_GAP) / n);
-  return { w: Math.round((h * 4) / 3), h, last: SECTION_MAIN_H - (n - 1) * (h + SECTION_THUMB_GAP) };
-};
-const sectionMainBox = xcss({ width: `${SECTION_MAIN_W}px`, minWidth: `${SECTION_MAIN_W}px`, maxWidth: `${SECTION_MAIN_W}px` });
+const SECTION_MAX_H = 460;
+/** Main photo and preview sizes when the column holds `n` previews (0 = no column). */
+function sectionLayout(n) {
+  for (let H = SECTION_MAX_H; H > 120; H -= 1) {
+    const mainW = Math.round((H * 4) / 3);
+    if (!n) {
+      if (mainW <= SECTION_W) return { mainW, mainH: H, thumb: null };
+      continue;
+    }
+    const h = Math.floor((H - (n - 1) * SECTION_THUMB_GAP) / n);
+    const w = Math.round((h * 4) / 3);
+    if (mainW + SECTION_THUMB_GAP + w <= SECTION_W) {
+      return { mainW, mainH: H, thumb: { w, h, last: H - (n - 1) * (h + SECTION_THUMB_GAP) } };
+    }
+  }
+  return { mainW: 160, mainH: 120, thumb: null };
+}
+const sectionMainBox = (w) => cached(`mb${w}`, () => ({ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }));
 // Buttons are inline-block by default, which adds a line gap above them; block keeps the edges level.
-const sectionSlideBox = xcss({
-  display: 'block',
-  width: '100%',
-  height: `${SECTION_MAIN_H}px`,
-  overflow: 'hidden',
-  borderRadius: 'border.radius.100',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
+const sectionSlideBox = (h) =>
+  cached(`sb${h}`, () => ({ display: 'block', width: '100%', height: `${h}px`, overflow: 'hidden', padding: 'space.0' }));
 const sectionColumn = (w) => cached(`col${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
-const tagStrip = xcss({
-  position: 'relative',
-  marginBlockStart: 'space.negative.400',
-  height: '32px',
-  paddingInline: 'space.100',
-  backgroundColor: 'color.blanket',
-});
-const tagStripSmall = xcss({
-  position: 'relative',
-  marginBlockStart: 'space.negative.300',
-  height: '24px',
-  paddingInline: 'space.075',
-  backgroundColor: 'color.blanket',
-});
-const sectionThumb = (w, h, on) =>
-  cached(`st${w}x${h}${on}`, () => ({
-    ...pickBase,
-    display: 'block',
-    width: `${w}px`,
-    height: `${h}px`,
-    borderColor: on ? 'color.border.selected' : 'color.border.inverse',
-    ...(on ? {} : { ':hover': { borderColor: 'color.border' } }),
-  }));
-const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px` }));
+const tagBase = { position: 'relative', backgroundColor: 'color.blanket' };
+const tagStrip = xcss({ ...tagBase, marginBlockStart: 'space.negative.400', height: '32px', paddingInline: 'space.100' });
+const tagStripSmall = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075' });
+// The preview on show is marked by a blue caption instead of a border, so nothing sits round the picture.
+const tagStripSmallOn = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075', backgroundColor: 'color.background.brand.bold' });
+const sectionThumb = (w, h) =>
+  cached(`st${w}x${h}`, () => ({ display: 'block', width: `${w}px`, height: `${h}px`, overflow: 'hidden', padding: 'space.0', opacity: 0.9, ':hover': { opacity: 1 } }));
+const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: 'border.radius.100' }));
 const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
 
+
 /** A photo shown whole and centred in a box, with its caption across the bottom of the picture. */
-function FittedPhoto({ src, alt, boxW, boxH, tag, small = false }) {
+function FittedPhoto({ src, alt, boxW, boxH, tag, small = false, on = false }) {
   const size = useMemo(() => imageSize(src), [src]);
   const { w, h } = fitIn(size, boxW, boxH);
   return (
@@ -464,7 +454,7 @@ function FittedPhoto({ src, alt, boxW, boxH, tag, small = false }) {
         <Box xcss={sized(w, h)}>
           <Stack space="space.0">
             <Image src={src} alt={alt} width={`${w}px`} height={`${h}px`} />
-            <PhotoTag text={tag} small={small} />
+            <PhotoTag text={tag} small={small} on={on} />
           </Stack>
         </Box>
       </Inline>
@@ -473,9 +463,9 @@ function FittedPhoto({ src, alt, boxW, boxH, tag, small = false }) {
 }
 
 /** Which item a photo is for, written inside the bottom of the picture. */
-function PhotoTag({ text, small = false }) {
+function PhotoTag({ text, small = false, on = false }) {
   return (
-    <Box xcss={small ? tagStripSmall : tagStrip}>
+    <Box xcss={on ? tagStripSmallOn : small ? tagStripSmall : tagStrip}>
       <Inline alignBlock="center" grow="fill">
         <Text size={small ? 'small' : 'medium'} color="color.text.inverse" maxLines={1}>
           {text}
@@ -485,17 +475,17 @@ function PhotoTag({ text, small = false }) {
   );
 }
 
-function SectionSlide({ entry, onOpen }) {
+function SectionSlide({ entry, w, h, onOpen }) {
   const { photo, issue, n, total } = entry;
   const { src, failed } = usePhoto(photo.id, true);
   return (
-    <Pressable xcss={sectionSlideBox} onClick={() => onOpen(entry)}>
+    <Pressable xcss={sectionSlideBox(h)} onClick={() => onOpen(entry)}>
       {src ? (
         <FittedPhoto
           src={src}
           alt={`Photo ${n} of ${total} for ${issue.key}: ${photo.name}`}
-          boxW={SECTION_MAIN_W}
-          boxH={SECTION_MAIN_H}
+          boxW={w}
+          boxH={h}
           tag={[issue.key, total > 1 ? `photo ${n} of ${total}` : 'photo', issue.summary].join(' · ')}
         />
       ) : (
@@ -510,15 +500,16 @@ function SectionSlide({ entry, onOpen }) {
 function SectionThumb({ entry, w, h, selected, more, onPick }) {
   const { src } = usePhoto(entry.photo.id);
   return (
-    <Pressable xcss={sectionThumb(w, h, selected)} onClick={onPick}>
+    <Pressable xcss={sectionThumb(w, h)} onClick={onPick}>
       {src ? (
         <FittedPhoto
           src={src}
           alt={more ? `${more} more photos, starting with photo ${entry.n} for ${entry.issue.key}` : `Show photo ${entry.n} for ${entry.issue.key}`}
-          boxW={w - 4}
-          boxH={h - 4}
+          boxW={w}
+          boxH={h}
           tag={more ? `+${more} more` : `${entry.issue.key} · ${entry.n}`}
           small
+          on={selected}
         />
       ) : null}
     </Pressable>
@@ -542,16 +533,23 @@ function PhotoSection({ issues }) {
   const show = setAt;
   const tiles = entries.slice(0, SECTION_THUMBS);
   const extra = entries.length - SECTION_THUMBS; // photos past the 4th
-  const size = thumbSize(tiles.length);
+  const layout = sectionLayout(entries.length > 1 ? tiles.length : 0);
+  const size = layout.thumb;
   const openEntry = (e) => setOpen({ issue: e.issue, index: e.n - 1 });
   const onlyDemo = entries.every((e) => e.photo.demo);
   return (
-    <Section title="Photos from the floor" count={entries.length} countNoun={['photo', 'photos']}>
+    // No heading: the photos speak for themselves.
+    <Box xcss={card}>
+     <Stack space="space.100">
       <Inline space="space.100" alignBlock="start">
-        <Box xcss={sectionMainBox}>
-          <Slideshow items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} onOpen={openEntry} />)} index={cur} onIndex={show} />
+        <Box xcss={sectionMainBox(layout.mainW)}>
+          <Slideshow
+            items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} w={layout.mainW} h={layout.mainH} onOpen={openEntry} />)}
+            index={cur}
+            onIndex={show}
+          />
         </Box>
-        {entries.length > 1 ? (
+        {size ? (
           <Box xcss={sectionColumn(size.w)}>
             <Stack space="space.100">
               {tiles.map((e, k) => {
@@ -585,7 +583,8 @@ function PhotoSection({ issues }) {
           onClose={() => setOpen(null)}
         />
       ) : null}
-    </Section>
+     </Stack>
+    </Box>
   );
 }
 
