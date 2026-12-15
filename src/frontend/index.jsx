@@ -5,6 +5,7 @@ import ForgeReconciler, {
   Checkbox,
   FilePicker,
   Heading,
+  Icon,
   Image,
   Label,
   Inline,
@@ -184,22 +185,13 @@ const thumbBox = xcss({
   padding: 'space.0',
 });
 
-const stripBox = xcss({
-  width: '280px',
-  minHeight: '210px',
-  borderRadius: 'border.radius.100',
-  overflow: 'hidden',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
-
-function PhotoThumb({ photo, onOpen, big = false, caption = true }) {
+function PhotoThumb({ photo, onOpen }) {
   const { src, failed } = usePhoto(photo.id);
   return (
     <Stack space="space.025">
-      <Pressable xcss={big ? stripBox : thumbBox} onClick={() => onOpen(photo)}>
+      <Pressable xcss={thumbBox} onClick={() => onOpen(photo)}>
         {src ? (
-          <Image src={src} alt={`Photo: ${photo.name}`} width={big ? '280px' : '120px'} />
+          <Image src={src} alt={`Photo: ${photo.name}`} width="120px" />
         ) : (
           <Box xcss={{ padding: 'space.100' }}>
             <Text size="small" color="color.text.subtlest">
@@ -208,11 +200,9 @@ function PhotoThumb({ photo, onOpen, big = false, caption = true }) {
           </Box>
         )}
       </Pressable>
-      {caption ? (
-        <Text size="small" color="color.text.subtlest">
-          {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
-        </Text>
-      ) : null}
+      <Text size="small" color="color.text.subtlest">
+        {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
+      </Text>
     </Stack>
   );
 }
@@ -302,31 +292,79 @@ function PhotoLead({ photo, onOpen }) {
   );
 }
 
+// Arrows that sit over the photo's edges: faint until the pointer is on them (#199). UI Kit has no
+// absolute positioning, so each arrow is relatively positioned (painted above the photo) and a
+// negative margin takes its width back, which puts it over the photo instead of beside it.
+const slideArrowBase = {
+  position: 'relative',
+  width: '32px',
+  paddingBlock: 'space.300',
+  paddingInline: 'space.050',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.neutral.bold',
+  opacity: 0.3,
+  ':hover': { opacity: 0.85 },
+  ':focus-visible': { opacity: 0.85 },
+};
+const slideArrowLeft = xcss({ ...slideArrowBase, marginInlineEnd: 'space.negative.400' });
+const slideArrowRight = xcss({ ...slideArrowBase, marginInlineStart: 'space.negative.400' });
+const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%' });
+
 /**
- * A row of pictures with ‹ › to move along it (#199): `per` show at once. Forge's UI components can't
- * scroll sideways smoothly, so the arrows step one picture at a time.
+ * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
+ * `items` are elements that fill their width.
  */
-function Strip({ items, per = 2 }) {
-  const [start, setStart] = useState(0);
-  const last = Math.max(0, items.length - per);
-  const from = Math.min(start, last);
-  const paged = items.length > per;
+function Slideshow({ items, index, onIndex }) {
+  const [own, setOwn] = useState(0);
+  const at = Math.min(index ?? own, items.length - 1);
+  const go = (i) => (onIndex ? onIndex(i) : setOwn(i));
+  const many = items.length > 1;
   return (
-    <Inline space="space.100" alignBlock="center">
-      {paged ? (
-        <Button appearance="subtle" spacing="compact" iconBefore="chevron-left" isDisabled={from === 0} onClick={() => setStart(Math.max(0, from - 1))} />
+    <Inline space="space.0" alignBlock="center">
+      {many ? (
+        <Pressable xcss={slideArrowLeft} onClick={() => go((at - 1 + items.length) % items.length)}>
+          <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
+        </Pressable>
       ) : null}
-      {items.slice(from, from + per)}
-      {paged ? (
-        <Button appearance="subtle" spacing="compact" iconBefore="chevron-right" isDisabled={from >= last} onClick={() => setStart(Math.min(last, from + 1))} />
+      <Box xcss={slideFrame}>{items[at]}</Box>
+      {many ? (
+        <Pressable xcss={slideArrowRight} onClick={() => go((at + 1) % items.length)}>
+          <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
+        </Pressable>
       ) : null}
     </Inline>
+  );
+}
+
+const slideBox = xcss({
+  width: '100%',
+  minHeight: '160px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+/** One slide: the full picture across the slideshow's width; a click opens it larger. */
+function PhotoSlide({ photo, onOpen }) {
+  const { src, failed } = usePhoto(photo.id, true);
+  return (
+    <Pressable xcss={slideBox} onClick={() => onOpen(photo)}>
+      {src ? (
+        <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+      ) : (
+        <Box xcss={{ padding: 'space.200' }}>
+          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+        </Box>
+      )}
+    </Pressable>
   );
 }
 
 /** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
 function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   const [open, setOpen] = useState(-1);
+  const [slide, setSlide] = useState(0);
   const all = issue?.photos ?? [];
   const photos = all.slice(0, max);
   if (!photos.length) return null;
@@ -338,9 +376,9 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   if (strip) {
     return (
       <Stack space="space.050">
-        <Strip items={photos.map((p) => <PhotoThumb key={p.id} photo={p} onOpen={openPhoto} big caption={false} />)} />
+        <Slideshow items={photos.map((p) => <PhotoSlide key={p.id} photo={p} onOpen={openPhoto} />)} index={slide} onIndex={setSlide} />
         <Text size="small" color="color.text.subtlest">
-          {[plural(photos.length, 'photo'), stripCredit(photos), 'click one to enlarge'].filter(Boolean).join(' · ')}
+          {[photos.length > 1 ? `${slide + 1} of ${photos.length}` : null, stripCredit(photos), 'click to enlarge'].filter(Boolean).join(' · ')}
         </Text>
         {modal}
       </Stack>
@@ -419,7 +457,7 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
         }}
       />
       {previews.length ? (
-        <Strip per={2} items={previews.map((p) => <Image key={p.key} src={p.src} alt={`Preview: ${p.name}`} width="110px" />)} />
+        <Slideshow items={previews.map((p) => <Image key={p.key} src={p.src} alt={`Preview: ${p.name}`} width="100%" />)} />
       ) : null}
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
       {skipped ? (
