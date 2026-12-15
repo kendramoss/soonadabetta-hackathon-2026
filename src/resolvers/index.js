@@ -6,7 +6,7 @@ const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { formatLocal, getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
 import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
-import { briefExists, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
+import { mustKnowKeys, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
 import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { rememberNew } from '../services/fresh.js';
@@ -201,8 +201,11 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 define('markRead', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
   const { shiftKey, issueKey, read } = payload ?? {};
-  if (!shiftKey || !(await briefExists(shiftKey))) throw new Error('Unknown shift');
+  const keys = shiftKey ? await mustKnowKeys(shiftKey) : null;
+  if (!keys) throw new Error('Unknown shift');
   if (!ISSUE_KEY.test(String(issueKey ?? ''))) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
+  // Only Must know items are ticked; anything else would just grow this person's stored list.
+  if (read && !keys.includes(issueKey)) throw new Error(`${issueKey} is not a Must know item in this handover.`);
   return { myReads: await setRead(shiftKey, context.accountId, issueKey, !!read) };
 });
 
