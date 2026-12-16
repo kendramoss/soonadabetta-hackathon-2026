@@ -110,7 +110,7 @@ test('a problem that is already open is named before anything is saved (#227)', 
   openNow = [open('PLANT-5', 'Conveyor-2 belt edge fraying'), open('PLANT-7', 'Hydraulic oil leak on walkway beside Conveyor-2')];
   const res = await actionWriteUpReport(DRAFT, ctx);
   assert.deepEqual(res.alreadyOpen.map((i) => i.key), ['PLANT-7']);
-  assert.match(res.message, /^PLANT-7 may already cover this/);
+  assert.match(res.message, /PLANT-7 may already cover this/);
   openNow = null;
   assert.ok(!('alreadyOpen' in (await actionWriteUpReport(DRAFT, ctx))), 'search down: the preview still comes');
 });

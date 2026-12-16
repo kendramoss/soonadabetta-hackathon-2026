@@ -37,6 +37,7 @@ test('ruleDraft: every item cited by key, in plain lines, under the limit', () =
   assert.match(text, /\nFixed this shift:\n- Dryer 2 alarm \(PLANT-58\)\.$/);
   assert.match(text, /\nOther open problems:\n- Replace worn belt guard \(Line 2, PLANT-55\)\.\n/);
   assert.match(text, /\nSafety:\n- Hydraulic oil leak on Line 1 walkway \(Conveyor-2, PLANT-50\)[^\n]*\n\nQuality hold:\n- /, 'safety on top; Line 1 is in the title, so not said twice');
+  assert.match(text, /\nNo update this shift: PLANT-55\.\n/, 'names the ones nobody touched');
   assert.doesNotMatch(text, /Still open/, 'no "still open" on each line');
   assert.match(text, /PLANT-50\).* Latest: Taped off, absorbent down\./);
   assert.ok(text.length <= MAX_DRAFT);

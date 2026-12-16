@@ -39,7 +39,7 @@ export async function writeUpReport(accountId, payload = {}) {
     return {
       saved: false,
       message:
-        (alreadyOpen.length ? `${alreadyOpen.map((i) => i.key).join(', ')} may already cover this: say so first, and offer a comment there instead of a new item. ` : '') +
+        (alreadyOpen.length ? `After the write-up, add one line: ${alreadyOpen.map((i) => i.key).join(', ')} may already cover this, so they can comment there instead. ` : '') +
         'Not saved yet. Show the person this write-up and their original note, and ask them to confirm or correct it. ' +
         'Then call again with the same inputs and confirmed set to true.',
       ...(alreadyOpen.length ? { alreadyOpen } : {}),

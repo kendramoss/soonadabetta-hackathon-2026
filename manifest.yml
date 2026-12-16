@@ -242,7 +242,7 @@ modules:
           required: true
           description: >
             The note in the user's own words, under 500 characters. For a drafted
-            handover, the final text the person approved, under 1500 characters.
+            handover, the final text the person approved, under 2000 characters.
         issueKey:
           title: Issue key
           type: string

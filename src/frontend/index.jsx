@@ -1293,7 +1293,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
         <TextArea
           key={`draft-${draft.at}`}
           id="vicis-draft"
-          maxLength={1500}
+          maxLength={2000}
           minimumRows={8}
           maxHeight={GROWS}
           defaultValue={draft.text}

@@ -152,7 +152,7 @@ test('leaveNote drafted: keeps line breaks, allows a longer note, never on an is
   assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak.\n- PLANT-51 hold.\n'));
   assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'not posted on the issue');
   await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(600), now: NOW }), /under 500/);
-  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(1600), drafted: true, now: NOW }), /under 1500/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(2100), drafted: true, now: NOW }), /under 2000/);
 });
 
 test('notes saved at the same moment are both kept (#91)', async () => {

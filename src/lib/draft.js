@@ -5,23 +5,34 @@ import { CATEGORY_LABEL, NO_LINE } from './brief.js';
 import { tokens } from './match.js';
 import { DATA_NOT_ORDERS, NOTE_FORMAT, machineName, tagOf, tagRank } from './noteFormat.js';
 
-export const MAX_DRAFT = 1500;
+export const MAX_DRAFT = 2000;
 const MAX_ITEMS = 6;
 /** The draft stops here, so the supervisor has room to add to it. */
-const ROOM = MAX_DRAFT - 200;
+const ROOM = MAX_DRAFT - 100;
 
 const oneLine = (s, max = 140) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
-/** An instruction is never cut in the middle: a long one keeps its whole sentences (the brief stores 200 characters). */
-function wholeSentences(s) {
-  const t = oneLine(s, 200);
+/** Never cut in the middle of a sentence: a long text keeps the whole sentences that fit. */
+function wholeSentences(s, max) {
+  const t = oneLine(s, max);
   if (!t.endsWith('…')) return t;
   const cut = Math.max(...['. ', '! ', '? '].map((x) => t.lastIndexOf(x)));
-  return cut > 0 ? t.slice(0, cut + 1) : t;
+  if (cut > 0) return t.slice(0, cut + 1);
+  // One long sentence: all of it, if it isn't much longer.
+  const first = /^.*?[.!?](?=\s|$)/.exec(oneLine(s, 1000))?.[0];
+  return first && first.length <= max * 1.7 ? first : t;
 }
+
+/** "Raj (night supervisor): Taped off." → who wrote it, and what. */
+const commentBy = (text) => /^([^:\n]{2,60}):\s+(.+)$/s.exec(String(text ?? '').trim());
+
+const latestOf = (text) => {
+  const [, by, said] = commentBy(text) ?? [];
+  return by ? `${by}: ${wholeSentences(said, 120)}` : wholeSentences(text, 120);
+};
 
 /** The facts a draft may use: this shift's raised, fixed and still-open items, from the brief. */
 export function draftFacts(brief, { notes = [] } = {}) {
@@ -36,9 +47,9 @@ export function draftFacts(brief, { notes = [] } = {}) {
       machine: i.machine ?? null,
       category: CATEGORY_LABEL[i.category] ?? null,
       tag: tagOf(i.category),
-      ...(noUpdate ? { noUpdateThisShift: true } : { latestNote: i.lastComment ? oneLine(i.lastComment, 120) : null }),
+      ...(noUpdate ? { noUpdateThisShift: true } : { latestNote: i.lastComment ? latestOf(i.lastComment) : null }),
       // The next step from the item's form, unless a later comment may have changed it.
-      ...(i.next && !i.nextOld ? { next: wholeSentences(i.next) } : {}),
+      ...(i.next && !i.nextOld ? { next: wholeSentences(i.next, 200) } : {}),
     };
   };
   const mustKnowKeys = new Set((brief.mustKnow ?? []).map((i) => i.key));
@@ -77,6 +88,13 @@ export function factKeys(facts) {
 const end = (t) => (/[.!?…]$/.test(t) ? t : `${t}.`);
 const sentence = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
+/** "Latest from Raj: Taped off." The job in brackets stays out: the name is enough. */
+function latestLine(note) {
+  if (!note) return '';
+  const [, by, said] = commentBy(note) ?? [];
+  return by ? `Latest from ${by.replace(/\s*\(.*\)$/, '')}: ${end(said)}` : `Latest: ${end(note)}`;
+}
+
 /** One item as a person would say it: what, where (only what the title doesn't already say), then the next step. */
 function itemLine(i) {
   // The group's heading already says "Quality hold".
@@ -85,7 +103,7 @@ function itemLine(i) {
   const place = [i.line !== NO_LINE && i.line, machineName(i.machine)].filter((x) => x && !said.includes(` ${tokens(x).join(' ')} `));
   return [
     `- ${title} (${[...place, i.key].join(', ')}).`,
-    i.latestNote ? `Latest: ${end(i.latestNote)}` : '',
+    latestLine(i.latestNote),
     i.next ? `Next: ${end(i.next)}` : '',
   ]
     .filter(Boolean)
@@ -120,10 +138,10 @@ export function ruleDraft(facts) {
     for (const i of [...shown].sort((a, b) => tagRank(a.tag) - tagRank(b.tag))) groups.set(i.tag, [...(groups.get(i.tag) ?? []), i]);
     const out = [headline(facts)];
     for (const [tag, list] of groups) out.push(`\n${GROUPS[tag] ?? tag}:`, ...list.map((i) => itemLine(steps ? i : { ...i, next: null })));
-    const quiet = shown.filter((i) => i.noUpdateThisShift).length;
+    const quiet = shown.filter((i) => i.noUpdateThisShift);
     const left = total - shown.length;
     const last = [
-      quiet && (quiet === shown.length ? 'Nobody updated these in Jira this shift.' : 'The ones without "Latest" were not updated this shift.'),
+quiet.length > 0 && (quiet.length === shown.length ? 'Nobody updated these in Jira this shift.' : quiet.length > 5 ? `${quiet.length} of these had no update this shift.` : `No update this shift: ${quiet.map((i) => i.key).join(', ')}.`),
       left > 0 && `${left} more ${left === 1 ? 'problem is' : 'problems are'} open: see the Open problems tab.`,
     ].filter(Boolean);
     if (last.length) out.push(`\n${last.join(' ')}`);
@@ -132,7 +150,9 @@ export function ruleDraft(facts) {
     return out.join('\n');
   };
   const must = new Set(facts.mustKnow);
-  const shown = [...open];
+  let shown = [...open];
+  // Too long: small tasks keep only their next step before any problem is left out.
+  if (write(shown).length > ROOM) shown = shown.map((i) => (i.tag === 'Open' && i.next && !must.has(i) ? { ...i, latestNote: null } : i));
   while (write(shown).length > ROOM && shown.length && !must.has(shown.at(-1))) shown.pop();
   const text = write(shown);
   return fitDraft(text.length > MAX_DRAFT ? write(shown, false) : text);
