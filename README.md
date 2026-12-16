@@ -1,5 +1,40 @@
 # Vicis Works
 
+<!-- SUBMISSION-TODO:START -->
+## Submission to-do (temporary)
+
+**Deadline: Wed 23 Dec, 04:00 Malaysia time** (Tue 22 Dec, 12:00 Pacific). Aim to submit on Tue 22 Dec in the evening. Remove this block before submitting: [#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214).
+
+**Links**
+
+| What | Where |
+|---|---|
+| Devpost page, the text to paste | [Short version](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#d79caada-a91d) |
+| Video script | [Long version and team notes](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#09571fc9-1bc7), near the end |
+| Your story | [Guide](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#70b8b7a0-2662) |
+| Devpost updates | [Seven drafts](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#83fbbe1d-a40f) |
+| Architecture page | [Vicis Works architecture](https://claude.ai/artifact/AtBFPYs9HqR1881zQVCEA7) |
+| Website | [kendramoss.github.io/vicis-works](https://kendramoss.github.io/vicis-works/) |
+| Contest page and rules | [Codegeist 2026](https://codegeist2026.devpost.com), [rules](https://codegeist2026.devpost.com/rules) |
+| Thumbnail and screenshots | On the PC: `~/vicis-works-site/brand/thumbnail.png` and `~/vicis-works-site/screenshots` |
+
+**Your tasks, in order**
+
+1. [ ] Accept or reject the suggestions in the short version (pitch) and the long version (video script) ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
+2. [ ] Decide the three layout questions: [#207](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/207), [#208](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/208), [#210](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/210)
+3. [ ] Say yes or no to a production release, so judges get the newest board
+4. [ ] Ask 3 to 5 people to try Vicis cold, ideally one who has worked shifts ([#159](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159))
+5. [ ] Take the last screenshots: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
+6. [ ] Record the video, upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
+7. [ ] Check the video against the legal list, then comment **Approved** ([#138](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/138))
+8. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
+9. [ ] Post the Devpost updates you want to use ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
+10. [ ] Sun 20 Dec: go through the final check ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198))
+11. [ ] Remove this block ([#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214))
+12. [ ] Tue 22 Dec, evening: fill in the Devpost form, submit, and screenshot the confirmation ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 6)
+
+<!-- SUBMISSION-TODO:END -->
+
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
 When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor reads the few things they must know, ticks each one as read, and then takes over. Nothing important gets lost between shifts.
