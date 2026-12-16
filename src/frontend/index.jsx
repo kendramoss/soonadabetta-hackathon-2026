@@ -1857,13 +1857,13 @@ function SignoffHistory({ timeZone }) {
   );
 }
 
-/** The public site: support, privacy and terms. */
+/** The public site: landing page, support, privacy and terms. */
 const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
 const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
-/** The help panel: what each of the two supervisors does here, and what the board shows. */
+/** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
 function HelpContent() {
   return (
     <Box xcss={helpPanel}>
@@ -1871,36 +1871,34 @@ function HelpContent() {
         <Box xcss={helpText}>
           <Stack space="space.200">
             <Stack space="space.050">
-              <Strong>Starting your shift?</Strong>
-              <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" on its card. The card says what to do.</Text>
-              <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-              <Text>3. Click Take the turn, on the right or under the last card, so everyone knows you're in charge.</Text>
+              <Strong>Starting your shift</Strong>
+              <Text>1. Read each Must know card and tick it.</Text>
+              <Text>2. Not clear? Click Ask Vicis.</Text>
+              <Text>3. Click Take the turn. Now you're in charge.</Text>
             </Stack>
             <Stack space="space.050">
-              <Strong>Ending your shift?</Strong>
-              <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
-              <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-              <Text>2. Write a comment in your own words. Tidy my comment puts it in the same format as the others.</Text>
-              <Text>Pick an open item to also post your comment on that Jira issue, with your name, and to add photos to it.</Text>
+              <Strong>During your shift</Strong>
+              <Text>New problem? Open problems, then Report a problem.</Text>
+              <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
             </Stack>
             <Stack space="space.050">
-              <Strong>What the board shows</Strong>
-              <Text>Open problems: one column per production line, headed by its machines, with its most urgent problems. See all shows the rest of a line. Search, filter or sort to find one problem. Hover a line's tag to see what it means.</Text>
-              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click an issue's number, such as PLANT-12, to open and update it.</Text>
-              <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
-              <Text>Report a problem: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every problem uses one, so each issue reads the same way.</Text>
-              <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
-              <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
-              <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
-              <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-              <Text>Saved handovers: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+              <Strong>Ending your shift</Strong>
+              <Text>1. Open End of shift and click Draft handover, or write your own comment.</Text>
+              <Text>2. Check it, then post it.</Text>
             </Stack>
+            <Text size="small" color="color.text.subtle">
+              The board checks Jira every 15 minutes.
+            </Text>
           </Stack>
         </Box>
-        <Text>
-          More help: <Link href={`${SITE}/support.html`} openNewTab>Support</Link>, <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> and <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>.
-        </Text>
+        <Stack space="space.050">
+          <Text>
+            <Link href={`${SITE}/`} openNewTab>Visit the Vicis Works website</Link>
+          </Text>
+          <Text size="small">
+            <Link href={`${SITE}/support.html`} openNewTab>Support</Link> · <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> · <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>
+          </Text>
+        </Stack>
       </Stack>
     </Box>
   );
@@ -3146,7 +3144,8 @@ function Root() {
       {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
       <Inline alignInline="center">
         <Text size="small" color="color.text.subtlest">
-          Shift handover for factory lines. The next supervisor knows what matters before taking over.
+          Shift handover for factory lines. The next supervisor knows what matters before taking over.{' '}
+          <Link href={`${SITE}/`} openNewTab>Visit our website</Link>
         </Text>
       </Inline>
     </Stack>
