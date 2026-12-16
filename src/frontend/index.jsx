@@ -1017,7 +1017,7 @@ function userMessage(msg) {
   if (!m) return null;
   // Keep the sentence that holds the match, without any "Error:" prefix from the bridge.
   // Drop what the bridge puts in front ("There was an error invoking the function - ", "Error: ").
-  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim();
+  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim().replace(/\bnote\b/g, 'comment').replace(/\bnotes\b/g, 'comments'); // the board says "comment"
 }
 
 /** Plain words for the supervisor; the raw error goes to the browser console. */
@@ -1080,7 +1080,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
-      {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
+      {issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -1159,7 +1159,7 @@ function HandoverNotes({ notes, timeZone, translation }) {
   if (!notes?.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="Notes" count={notes.length} countNoun={['note', 'notes']}>
+    <Section title="Comments" count={notes.length} countNoun={['comment', 'comments']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
@@ -1214,7 +1214,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
         </Text>
       ) : translation && Object.values(shown).some((t) => !t) ? (
         <Text size="small" color="color.text.subtle">
-          Some notes stay in English: their translation changed an issue key or a number.
+          Some comments stay in English: their translation changed an issue key or a number.
         </Text>
       ) : (
         <Text size="small" color="color.text.subtle">
@@ -1271,7 +1271,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
         <Label labelFor="vicis-draft">Draft handover. Change anything, then post it.</Label>
         {draft.replaces ? (
           <Text size="small" color="color.text.subtle">
-            {`Your ${plural(draft.replaces, 'earlier note')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any note it still contains word for word, so the next shift reads each thing once.`}
+            {`Your ${plural(draft.replaces, 'earlier comment')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any comment it still contains word for word, so the next shift reads each thing once.`}
           </Text>
         ) : null}
         <Text size="small" color="color.text.subtle">
@@ -1303,69 +1303,66 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   );
 }
 
-/** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
+/** What the outgoing supervisor has already left for the next shift; nothing when there is none. */
 function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy }) {
   const list = notes ?? [];
-  const [asking, setAsking] = useState(null); // the note being removed, by its time
+  const [asking, setAsking] = useState(null); // the comment being removed, by its time
+  if (!list.length) return null;
   const remove = async (n) => {
     await onRemove(n);
     setAsking(null);
   };
-  // Who left them: "Notes left by Siti (you), Raj".
+  // Who left them: "Comments left by Siti (you), Raj".
   const authors = [];
   for (const n of list) if (!authors.some((a) => a.id === n.accountId)) authors.push({ id: n.accountId, name: n.by });
   const by = authors.map((a) => (me && a.id === me ? `${a.name} (you)` : a.name)).filter(Boolean);
   return (
-    <Section title={by.length ? `Notes left by ${by.join(', ')}` : 'Notes left'} count={list.length} countNoun={['note', 'notes']}>
-      {signed && list.length ? (
+    <Section title={by.length ? `Comments left by ${by.join(', ')}` : 'Comments left'} count={list.length} countNoun={['comment', 'comments']}>
+      {signed ? (
         <Text size="small" color="color.text.subtle">
-          The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
+          The next supervisor has signed, so these comments can't be removed. Add a new one to correct it.
         </Text>
       ) : null}
-      {list.length ? (
-        list.map((n) => (
-          <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
-            <Stack space="space.100">
-              <NoteText note={n} />
-              <Inline space="space.100" alignBlock="center" spread="space-between">
-                <Text size="small" color="color.text.subtle">
-                  {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
-                </Text>
-                {me && n.accountId === me && !signed && asking !== n.at ? (
-                  <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
-                    Remove
-                  </Button>
-                ) : null}
-              </Inline>
-              {me && n.accountId === me && !signed && asking === n.at ? (
-                <SectionMessage appearance="information" title="Remove this note?">
-                  <Stack space="space.100">
-                    <Text>
-                      {[
-                        "The next shift won't see it on the board.",
-                        n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
-                        savedCopy && 'If it is in the saved Confluence copy, it stays there.',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    </Text>
-                    <Inline space="space.100">
-                      <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
-                        Remove
-                      </LoadingButton>
-                      <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
-                        Keep
-                      </Button>
-                    </Inline>
-                  </Stack>
-                </SectionMessage>
+      {list.map((n) => (
+        <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
+          <Stack space="space.100">
+            <NoteText note={n} />
+            <Inline space="space.100" alignBlock="center" spread="space-between">
+              <Text size="small" color="color.text.subtle">
+                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+              </Text>
+              {me && n.accountId === me && !signed && asking !== n.at ? (
+                <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
+                  Remove
+                </Button>
               ) : null}
-            </Stack>
-          </Box>
-        ))
-      ) : (
-        <Text color="color.text.subtle">Nothing left yet. Notes and posted drafts show here.</Text>
-      )}
+            </Inline>
+            {me && n.accountId === me && !signed && asking === n.at ? (
+              <SectionMessage appearance="information" title="Remove this comment?">
+                <Stack space="space.100">
+                  <Text>
+                    {[
+                      "The next shift won't see it on the board.",
+                      n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
+                      savedCopy && 'If it is in the saved Confluence copy, it stays there.',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </Text>
+                  <Inline space="space.100">
+                    <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
+                      Remove
+                    </LoadingButton>
+                    <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
+                      Keep
+                    </Button>
+                  </Inline>
+                </Stack>
+              </SectionMessage>
+            ) : null}
+          </Stack>
+        </Box>
+      ))}
     </Section>
   );
 }
@@ -1406,7 +1403,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
       <Stack space="space.200">
         {draft}
         <Button shouldFitContainer onClick={() => setWriting(true)} isDisabled={!!busy}>
-          Write a note
+          Write a comment
         </Button>
       </Stack>
     );
@@ -1415,7 +1412,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
     <Stack space="space.200">
       {draft}
       <Stack space="space.100">
-        <Label labelFor="vicis-note">Note for the next shift</Label>
+        <Label labelFor="vicis-note">Comment for the next shift</Label>
         <TextArea
           key={`note-${formKey}-${tidy?.at ?? 0}`}
           id="vicis-note"
@@ -1443,7 +1440,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
         )}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton onClick={tidyUp} isLoading={busy === 'tidyNote'} isDisabled={!!busy || !text.trim()}>
-            Tidy my note
+            Tidy my comment
           </LoadingButton>
           <LoadingButton
             appearance="primary"
@@ -1451,13 +1448,13 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
             isLoading={busy === 'leaveNote' || busy === 'uploadPhotos'}
             isDisabled={!!busy || !text.trim()}
           >
-            Leave note
+            Leave comment
           </LoadingButton>
           <Button appearance="subtle" onClick={close} isDisabled={!!busy}>
             Cancel
           </Button>
         </Inline>
-        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" aiOn={aiOn} /> : null}
+        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your comment" aiOn={aiOn} /> : null}
         {tidy ? (
           <Text size="small" color="color.text.subtle">
             {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
@@ -1489,11 +1486,11 @@ function SoFarRow({ issue }) {
         ) : null}
         {hasMore ? (
           <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide note' : 'Show note'}
+            {open ? 'Hide comment' : 'Show comment'}
           </Button>
         ) : null}
       </Inline>
-      {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
+      {open && issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -1707,7 +1704,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
             </Box>
             <Text size="small" color="color.text.subtle">
-              {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
+              {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied comments and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
             </Text>
           </Stack>
         ) : null}
@@ -1865,8 +1862,8 @@ function HelpContent() {
               <Strong>Ending your shift?</Strong>
               <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
               <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-              <Text>2. Write a note in your own words. Tidy my note puts it in the same format as the others.</Text>
-              <Text>Pick an open item to also post your note on that Jira issue, with your name, and to add photos to it.</Text>
+              <Text>2. Write a comment in your own words. Tidy my comment puts it in the same format as the others.</Text>
+              <Text>Pick an open item to also post your comment on that Jira issue, with your name, and to add photos to it.</Text>
             </Stack>
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
@@ -2574,7 +2571,7 @@ function App({ onAskVicis }) {
     }
   };
   const saveNote = async ({ photos = [], ...note }) => {
-    const result = await run('leaveNote', note, 'saving the note');
+    const result = await run('leaveNote', note, 'saving the comment');
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
     if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
@@ -2582,7 +2579,7 @@ function App({ onAskVicis }) {
     return !!result;
   };
   const removeNote = async (note) => {
-    const result = await run('removeNote', { at: note.at }, 'removing the note');
+    const result = await run('removeNote', { at: note.at }, 'removing the comment');
     if (!result) return;
     setData((d) => ({
       ...d,
@@ -2598,13 +2595,13 @@ function App({ onAskVicis }) {
     );
   const postDraft = (text) => saveNote({ text, drafted: true });
   const tidyNote = async (note) => {
-    const result = await run('tidyNote', note, 'tidying the note');
+    const result = await run('tidyNote', note, 'tidying the comment');
     if (!result) return null;
     setData((d) => ({ ...d, ai: result.ai }));
     return result.tidy;
   };
   const translate = async (language) => {
-    const result = await run('translateNotes', { language }, 'translating the notes');
+    const result = await run('translateNotes', { language }, 'translating the comments');
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
@@ -2828,7 +2825,7 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <Text size="small" color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
+              <Text size="small" color="color.text.subtle">{`Your comments go to the ${data.notesFor ?? clock.next.label}.`}</Text>
               <WriteHandover
                 onSave={saveNote}
                 onTidy={tidyNote}

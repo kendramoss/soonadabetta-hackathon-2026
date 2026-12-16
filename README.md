@@ -156,7 +156,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
-- **One note format, any language.** **Tidy my note** turns a rough note into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Ask Vicis in Rovo chat; the English note stays the record.
+- **One note format, any language.** **Tidy my comment** turns a rough comment into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Ask Vicis in Rovo chat; the English note stays the record.
 - **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
@@ -323,7 +323,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 | Ask Vicis and the eight MCP tools | Works, deployed |
 | Rough notes into a clear report | New: deployed and tested offline, not yet tried by a plant |
 | Sign-off history, Must know settings, workflow checks | New: deployed and tested on the demo site |
-| Tidy my note, Draft handover | Works, deployed; written by fixed rules |
+| Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Mobile and voice input | Not yet |
 
