@@ -244,7 +244,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 181 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 183 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 

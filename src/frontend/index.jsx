@@ -1304,6 +1304,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
           id="vicis-draft"
           maxLength={1500}
           minimumRows={8}
+          maxHeight={GROWS}
           defaultValue={draft.text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -1440,6 +1441,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           id="vicis-note"
           maxLength={500}
           minimumRows={4}
+          maxHeight={GROWS}
           defaultValue={tidy?.text}
           placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
@@ -1853,6 +1855,9 @@ function SignoffHistory({ timeZone }) {
   );
 }
 
+/** Text boxes grow with the text; the default stops at half the window and scrolls inside. */
+const GROWS = '2000px';
+
 /** The public site: landing page, support, privacy and terms. */
 const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
@@ -2264,6 +2269,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
                 <TextArea
                   id={`vicis-item-${f.id}`}
                   minimumRows={2}
+                  maxHeight={GROWS}
                   maxLength={1000}
                   defaultValue={answers[f.id]}
                   placeholder={`e.g. ${f.placeholder}`}

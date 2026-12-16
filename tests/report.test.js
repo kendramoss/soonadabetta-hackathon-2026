@@ -28,12 +28,14 @@ mock.module('@forge/kvs', {
 });
 const calls = [];
 let canCreate = true;
+let openNow = null; // open issues Jira's search gives; null = search fails
 const respond = ({ status = 200, body = {} }) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
 const jira = (call) => {
   if (call.path.startsWith('/rest/api/3/user?')) return { body: { displayName: 'Siti Rahman' } };
   if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT' } };
   if (call.path === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://plant.example.net' } };
   if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: 'PLANT-61' } };
+  if (call.path === '/rest/api/3/search/jql' && openNow) return { body: { issues: openNow } };
   if (call.path === '/rest/api/3/permissions/check') {
     const all = ['BROWSE_PROJECTS', 'ADD_COMMENTS', ...(canCreate ? ['CREATE_ISSUES'] : [])];
     return { body: { globalPermissions: [], projectPermissions: all.map((permission) => ({ permission, projects: [10001] })) } };
@@ -79,6 +81,7 @@ beforeEach(async () => {
   store.clear();
   calls.length = 0;
   canCreate = true;
+  openNow = null;
   await loadSettings();
 });
 
@@ -100,6 +103,16 @@ test('the manifest tells the agent every template question it can answer', () =>
     const [id, fields] = part.split(': ');
     for (const f of fields.split(', ')) assert.ok(manifest.includes(f.replace(' (optional)', '')), `${id}: ${f}`);
   }
+});
+
+test('a problem that is already open is named before anything is saved (#227)', async () => {
+  const open = (key, summary) => ({ key, fields: { summary, labels: ['machine-conveyor-2'], status: { statusCategory: { key: 'new' } } } });
+  openNow = [open('PLANT-5', 'Conveyor-2 belt edge fraying'), open('PLANT-7', 'Hydraulic oil leak on walkway beside Conveyor-2')];
+  const res = await actionWriteUpReport(DRAFT, ctx);
+  assert.deepEqual(res.alreadyOpen.map((i) => i.key), ['PLANT-7']);
+  assert.match(res.message, /^PLANT-7 may already cover this/);
+  openNow = null;
+  assert.ok(!('alreadyOpen' in (await actionWriteUpReport(DRAFT, ctx))), 'search down: the preview still comes');
 });
 
 test('first call previews and saves nothing', async () => {

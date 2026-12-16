@@ -90,7 +90,12 @@ export function sameProblem(a, b, machine) {
  */
 export function sameReport(a, b) {
   if (!a.machine || a.line !== b.line || a.category !== b.category || ['safety', 'line-down'].includes(a.category)) return false;
-  if (machineKey(a.machine) !== machineKey(b.machine)) return false;
+  return twoInCommon(a, b);
+}
+
+/** Same machine, two things in common in the titles, and no different numbers. Also what a new report is checked against (#227). */
+export function twoInCommon(a, b) {
+  if (!a.machine || !b.machine || machineKey(a.machine) !== machineKey(b.machine)) return false;
   const own = new Set(tokens(a.machine));
   const parts = (t) => new Set(tokens(t).filter((w) => !own.has(w) && !GENERIC.has(w)).map((w) => IDEA_OF.get(w) ?? w));
   const mine = parts(a.summary);

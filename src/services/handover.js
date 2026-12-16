@@ -6,9 +6,10 @@ import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, proj
 import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
-import { findSimilar, sameProblem } from '../lib/similar.js';
+import { findSimilar, sameProblem, twoInCommon } from '../lib/similar.js';
 import { machineKey, sameSpelling, spellings } from '../lib/match.js';
 import { machineName } from '../lib/noteFormat.js';
+import { machineLabel } from '../lib/templates.js';
 import { takePeople } from '../lib/people.js';
 
 /** Everything that could belong in a handover: recently touched issues plus anything still open. */
@@ -142,6 +143,25 @@ export async function similarPast(issue, { siteUrl, exclude = [] } = {}) {
   if (!past) return [];
   const machines = [...new Set(past.map((p) => p.machine).filter(Boolean))];
   return findSimilar(issue, past, { machines, exclude });
+}
+
+/** Open issues a new report may repeat, so the person can comment there instead (#227). Empty when Jira can't say. */
+export async function openLike({ title, machine }) {
+  const names = spellings(machineLabel(machine).slice('machine-'.length));
+  if (!names[0]) return [];
+  try {
+    const siteUrl = await getSiteUrl();
+    const labels = names.map((m) => `"machine-${m.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+    const raw = await searchWithNew(`project = "${CONFIG.projectKey}" AND statusCategory != Done AND labels in (${labels}) ORDER BY created DESC`, { max: 50 });
+    return raw
+      .map((r) => normaliseIssue(r, siteUrl))
+      .filter((i) => !i.done && twoInCommon({ summary: title, machine: names[0] }, i))
+      .slice(0, 3)
+      .map((i) => ({ key: i.key, summary: i.summary, url: i.url }));
+  } catch (err) {
+    console.warn('Looking for an open issue like this one failed', err);
+    return [];
+  }
 }
 
 /** Plant memory for one issue, for the "Happened before" glance on the Jira issue itself. */
