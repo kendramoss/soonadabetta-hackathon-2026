@@ -59,6 +59,7 @@ async function listEarlierPeople() {
     'signoff:': (_key, v) => see(v?.accountId, v?.at),
     // reads:<project>:<shift>:<account ID>, and an account ID can hold a colon itself.
     'reads:': (key) => see(key.split(':').slice(3).join(':')),
+    'shown:': (key) => see(key.split(':').slice(3).join(':')),
     'lang:': (key) => see(key.slice('lang:'.length)),
   };
   for (const [prefix, read] of Object.entries(sources)) {
@@ -89,6 +90,7 @@ const STEPS = [
   },
   { prefix: 'signoff:', change: changePerson },
   { prefix: 'reads:', closedOnly: true }, // the account ID is in the key
+  { prefix: 'shown:', closedOnly: true },
 ];
 
 /** Carry on with a clean-up until it is done or this run's time is used. */

@@ -197,7 +197,7 @@ Every call is checked against the person's own Jira permissions for the plant pr
 > *The agent calls `take-the-turn` with the three keys in `mustKnowRead`.*
 > **Agent:** Done: you've taken the turn for the night shift's handover.
 
-MCP clients show their own approval prompt before a write. The server also refuses `take-the-turn` unless every current Must know key is passed in `mustKnowRead`, and the skill tells agents never to fill it in for the person.
+MCP clients show their own approval prompt before a write. The server also refuses `take-the-turn` unless every current Must know key is passed in `mustKnowRead`, counts a key only if it has already sent that item to that person, and the skill tells agents never to fill it in for the person.
 
 To connect: a site admin turns on tools at **admin.atlassian.com → your site → Connected apps → Vicis Works → View app details → Tools → Enable tools**, for both the Jira and the Confluence installation. Then add `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` as an MCP server (for example `claude mcp add --transport http vicis-works <url>`) and sign in.
 
@@ -213,7 +213,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com → your site �
 | `llm` (Forge LLM) | Built, but not in this release's manifest, because Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
 | `jira:workflowValidator` | The two workflow checks: how it was fixed, and handover signed |
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
-| Forge storage (KVS) | Handovers, notes, read ticks, the turn record, the sign-off history, Plant settings, the ID numbers of the demo issues, and for a day those of issues the app just created |
+| Forge storage (KVS) | Handovers, notes, read ticks, which Must know items an agent was sent for each person, the turn record, the sign-off history, Plant settings, the ID numbers of the demo issues, and for a day those of issues the app just created |
 
 No outside servers: the app declares no external network access, runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
@@ -244,7 +244,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 184 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 185 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
@@ -334,16 +334,16 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
-- Through an agent, the server checks that every Must know item is named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
+- Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
 - Next: Ask Vicis finds past failures described in different words; a handover per line; an import from common CMMS exports.
 
 ## Privacy and data
 
-Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift (with the latest comment on each issue, and the next step written in its description), the comments people leave for the next shift, who ticked which item as read, who took the turn (the sign-off history), and each person's reading language. People are stored by their Atlassian account ID and display name. The board sends no text to an AI. What you ask in Rovo chat is handled by Atlassian's Rovo; another agent you connect over MCP uses its own AI. Nothing is deleted on a schedule: handovers, notes and the sign-off history are kept while the app is installed, so the record stays complete. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
+Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift (with the latest comment on each issue, and the next step written in its description), the comments people leave for the next shift, who ticked which item as read, which Must know items an AI agent was sent for each person, who took the turn (the sign-off history), and each person's reading language. People are stored by their Atlassian account ID and display name. The board sends no text to an AI. What you ask in Rovo chat is handled by Atlassian's Rovo; another agent you connect over MCP uses its own AI. Nothing is deleted on a schedule: handovers, notes and the sign-off history are kept while the app is installed, so the record stays complete. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
 
-**When someone leaves.** Once a week the app tells Atlassian which account IDs it stores, as Atlassian asks of every app that keeps personal data. If an account was closed, the app removes that person's name and account ID from handovers, notes, turns, read ticks and the sign-off history, and shows "Former user" instead. The record itself stays. If a name changed, the app updates it. It does not change names typed inside a note, Jira comments or Confluence pages: those belong to the site.
+**When someone leaves.** Once a week the app tells Atlassian which account IDs it stores, as Atlassian asks of every app that keeps personal data. If an account was closed, the app removes that person's name and account ID from handovers, notes, turns, read ticks, sent lists and the sign-off history, and shows "Former user" instead. The record itself stays. If a name changed, the app updates it. It does not change names typed inside a note, Jira comments or Confluence pages: those belong to the site.
 
 ## Why we built it
 

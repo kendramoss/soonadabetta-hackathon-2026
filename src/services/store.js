@@ -152,6 +152,24 @@ export async function addReads(shiftKey, accountId, issueKeys) {
   return next;
 }
 
+// Which Must know items the app has sent this person through an agent, per shift (#223). A
+// confirmation counts only for an item on this list, so an agent can't confirm what it never asked for.
+const shownKey = (shiftKey, accountId) => `shown:${CONFIG.projectKey}:${shiftKey}:${accountId}`;
+
+export async function getShown(shiftKey, accountId) {
+  if (!accountId) return [];
+  return (await kvs.get(shownKey(shiftKey, accountId))) ?? [];
+}
+
+export async function addShown(shiftKey, accountId, issueKeys) {
+  if (!accountId || !issueKeys.length) return;
+  const current = await getShown(shiftKey, accountId);
+  const next = [...new Set([...current, ...issueKeys])];
+  if (next.length === current.length) return;
+  if (!current.length) await rememberPeople([accountId]);
+  await kvs.set(shownKey(shiftKey, accountId), next);
+}
+
 export async function setRead(shiftKey, accountId, issueKey, read) {
   const current = await getReads(shiftKey, accountId);
   if (!current.length) await rememberPeople([accountId]);

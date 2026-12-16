@@ -1450,7 +1450,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           <PhotoPicker key={`photos-${formKey}`} onChange={setPhotos} description={`Pictures up to 10 MB each. Added to ${issueKey}.`} />
         ) : (
           <Text size="small" color="color.text.subtle">
-            Pick an open item to add photos to it.
+            Photos go on an open item: pick one above. New problem? Use Report a problem.
           </Text>
         )}
         <Inline space="space.100" alignBlock="center" shouldWrap>

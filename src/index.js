@@ -85,7 +85,7 @@ export const actionTakeTurn = safe(async (payload, accountId) => {
     return {
       done: false,
       message:
-        `Not recorded yet. Show the person each Must know item below and ask them to confirm they have read it. ` +
+        `Not recorded yet. ${ack.tooEarly ? 'The app had not sent this person these items before, so a confirmation sent now does not count. ' : ''}Show the person each Must know item below and ask them to confirm they have read it. ` +
         `Then call take-the-turn again with mustKnowRead set to the keys they confirmed.`,
       shift: ack.shift,
       mustKnowToConfirm: ack.needsRead,

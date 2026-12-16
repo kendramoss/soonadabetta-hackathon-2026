@@ -4,6 +4,7 @@ import { NO_LINE, normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
 import { freshBrief, previewHandover, searchWithNew, similarPast } from '../services/handover.js';
 import { getSiteUrl } from '../services/jira.js';
+import { addShown } from '../services/store.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
 
@@ -21,7 +22,7 @@ const clean = (s) => (typeof s === 'string' ? s.trim() : '');
 // JQL string literal: escape backslashes and quotes.
 const jqlString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-export async function shiftBrief(payload = {}) {
+export async function shiftBrief(payload = {}, accountId = null) {
   const now = new Date();
   const shift = resolveShift(clean(payload.shift), now);
   if (!shift) {
@@ -32,6 +33,10 @@ export async function shiftBrief(payload = {}) {
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
+  // The person's agent now has the Must know list, so their confirmations can count (#223).
+  if (!inProgress && !brief.acknowledgement) {
+    await addShown(shift.key, accountId, (brief.mustKnow ?? []).map((i) => i.key)).catch((err) => console.warn('Noting the sent list failed', err?.message ?? err));
+  }
   // Who took the turn (and when), so the agent can say whether the incoming supervisor has signed on.
   const ack = brief.acknowledgement;
   const turn = inProgress

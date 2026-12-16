@@ -5,7 +5,7 @@ import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { getOrCreateBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { MAX_NOTES, plainNoteCount, addNote, addReads, addSignoff, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -21,7 +21,8 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
  * "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it.
  * With confirmedRead (Rovo and MCP), the same read-and-sign rule as the board applies: every
  * Must know item must be confirmed as read first, or nothing is recorded and the unread items
- * come back as needsRead for the agent to show.
+ * come back as needsRead for the agent to show. A confirmation counts only for an item the app has
+ * already sent this person, here or in get-shift-brief (#223): `tooEarly` says some were not.
  */
 export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, via = 'board', now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
@@ -40,12 +41,15 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
   if (confirmedRead) {
     const mustKnow = brief.mustKnow ?? [];
     const keys = new Set(mustKnow.map((i) => i.key));
-    const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k))));
+    const shown = new Set(confirmedRead.length ? await getShown(brief.shift.key, accountId) : []);
+    const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k) && shown.has(k))));
     const unread = mustKnow.filter((i) => !reads.has(i.key));
     if (unread.length) {
+      await addShown(brief.shift.key, accountId, unread.map((i) => i.key));
       return {
         shift: brief.shift.label,
         alreadyTaken: false,
+        tooEarly: unread.some((i) => confirmedRead.includes(i.key)),
         needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url })),
       };
     }

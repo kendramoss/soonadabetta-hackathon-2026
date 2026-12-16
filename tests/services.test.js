@@ -449,12 +449,27 @@ test('takeTurn from Rovo or MCP: each Must know item must be confirmed as read f
   assert.deepEqual(none.needsRead.map((i) => i.key), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
   assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
   // Keys outside Must know are ignored; confirmed ones are kept as the person's read ticks.
+  assert.deepEqual(store.get(`shown:PLANT:${shift.key}:acc-1`), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
   const some = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-1', 'PLANT-9'], now: NOW });
   assert.deepEqual(some.needsRead.map((i) => i.key), ['PLANT-2', 'PLANT-3']);
   assert.deepEqual(store.get(`reads:PLANT:${shift.key}:acc-1`), ['PLANT-1']);
   const all = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-2', 'PLANT-3'], now: NOW });
   assert.equal(all.alreadyTaken, false);
   assert.equal(all.accountId, 'acc-1');
+});
+
+test('takeTurn: confirmations sent before the app gave this person the list do not count (#223)', async () => {
+  const shift = getPreviousShift(NOW);
+  const keys = ['PLANT-1', 'PLANT-2'];
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, NOW.toISOString()), mustKnow: keys.map((key) => ({ key, summary: key, category: 'safety' })) });
+  const early = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: keys, now: NOW });
+  assert.equal(early.tooEarly, true);
+  assert.deepEqual(early.needsRead.map((i) => i.key), keys);
+  assert.ok(!store.has(`ack:PLANT:${shift.key}`));
+  assert.ok(!store.has(`reads:PLANT:${shift.key}:acc-1`), 'no tick is kept');
+  // The list went to acc-1, not to acc-2.
+  assert.equal((await takeTurn('acc-2', { shiftKey: shift.key, confirmedRead: keys, now: NOW })).tooEarly, true);
+  assert.equal((await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: keys, now: NOW })).accountId, 'acc-1');
 });
 
 const breakdown = {
