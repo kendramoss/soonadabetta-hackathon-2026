@@ -3,6 +3,7 @@
 import { peopleOf } from './people.js';
 import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
+import { nextStepOf } from './templates.js';
 
 const CATEGORY_WEIGHT = {
   safety: 100,
@@ -97,6 +98,8 @@ export function normaliseIssue(raw, siteUrl = '') {
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    // What the next shift must do, shown on the board as each Must know item is read.
+    next: clip(nextStepOf(f.description) ?? '', 200) || null,
     photos: photosOf(f.attachment),
     // Whose names are above: taken off and kept once per handover before it is stored (#176).
     people: peopleOf(f.assignee, last?.author, ...photoFiles(f.attachment).map((a) => a.author)),

@@ -11,6 +11,8 @@ import ForgeReconciler, {
   Inline,
   Link,
   LinkButton,
+  List,
+  ListItem,
   LoadingButton,
   Lozenge,
   Modal,
@@ -95,9 +97,6 @@ const actPane = xcss({
   padding: 'space.200',
   borderRadius: 'border.radius.200',
   backgroundColor: 'color.background.accent.blue.subtlest',
-  borderLeftWidth: 'border.width.outline',
-  borderLeftStyle: 'solid',
-  borderLeftColor: 'color.border.brand',
 });
 
 const PanelLabel = ({ children }) => (
@@ -1231,10 +1230,9 @@ const draftBox = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const translatedBox = xcss({
-  paddingInlineStart: 'space.150',
-  borderInlineStartWidth: 'border.width.outline',
-  borderInlineStartStyle: 'solid',
-  borderInlineStartColor: 'color.border.brand',
+  padding: 'space.100',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const noteCard = xcss({
   padding: 'space.150',
@@ -1919,8 +1917,35 @@ function PageHeader({ onAskVicis }) {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, total = 0, read = 0 }) {
+/**
+ * What to do about each item read so far: the "next" answer from its template, word for word, or
+ * its latest note if it wasn't raised with one. Copied, never written by AI.
+ */
+function KnowList({ items }) {
+  if (!items.length) return null;
+  return (
+    <List type="unordered">
+      {items.map((i) => {
+        const todoNow = i.next || String(i.lastComment ?? '').replace(/^[^:\n]{1,60}: /, '') || i.summary;
+        return (
+          <ListItem key={i.key}>
+            <Strong>{`${CATEGORY_LABEL[i.category] ?? 'Task'} · ${cap(i.machine) || i.line}`}</Strong>
+            {`: ${todoNow.length > 200 ? `${todoNow.slice(0, 199)}…` : todoNow}`}
+          </ListItem>
+        );
+      })}
+    </List>
+  );
+}
+
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
   const ack = brief.acknowledgement;
+  const total = items.length;
+  const known = items.filter((i) => reads.has(i.key));
+  const done = known.length;
+  const next = items.find((i) => !reads.has(i.key));
+  // The bar slides both ways as items are ticked and unticked.
+  const shown = useEased(total ? done / total : 0);
   if (ack) {
     const mine = me && ack.accountId === me;
     return (
@@ -1930,6 +1955,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, total = 0, 
           {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
           <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
         </Inline>
+        {mine ? <KnowList items={items} /> : null}
         {mine ? (
           <Inline>
             <LoadingButton appearance="subtle" spacing="compact" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
@@ -1940,16 +1966,16 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, total = 0, 
       </Stack>
     );
   }
-  const done = Math.min(read, total);
   return (
     <Stack space="space.200">
       {total ? (
         <Stack space="space.075">
-          <ProgressBar value={done / total} ariaLabel={`${done} of ${total} Must know items read`} />
-          <Strong>{`${done} of ${total} read`}</Strong>
-          {done < total ? (
+          <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items read`} />
+          <Strong>{next ? `${done} of ${total} read` : `All ${total} read`}</Strong>
+          <KnowList items={known} />
+          {next ? (
             <Text size="small" color="color.text.subtle">
-              Tick each Must know card.
+              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {next.summary}
             </Text>
           ) : null}
         </Stack>
@@ -2700,8 +2726,8 @@ function App({ onAskVicis }) {
                 onGiveBack={giveBack}
                 busy={busy}
                 timeZone={tz}
-                total={mustKnow.length}
-                read={readCount}
+                items={mustKnow}
+                reads={myReads}
               />
               {aiOn ? (
                 <ReadInLanguage
