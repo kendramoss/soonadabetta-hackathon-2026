@@ -43,6 +43,7 @@ import ForgeReconciler, {
 import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
+import { groupReports } from '../lib/similar.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
 const CATEGORY_LABEL = {
@@ -1752,38 +1753,33 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           {progress ? <Text>{progress}</Text> : null}
         </Inline>
         {/* Set apart from Save settings, and asks first: it deletes and re-makes the demo issues (#209). */}
-        {seedCount ? (
+        {/* Asked in place, not in a dialog: closing a dialog sent the page back to the top (#213). */}
+        {seedCount && !confirmReset ? (
           <Inline>
             <LoadingButton onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
               Reset demo story
             </LoadingButton>
           </Inline>
         ) : null}
-        {confirmReset ? (
-          <ModalTransition>
-            <Modal onClose={() => setConfirmReset(false)} width="small" label="Reset the demo story?">
-              <ModalHeader>
-                <ModalTitle>Reset the demo story?</ModalTitle>
-              </ModalHeader>
-              <ModalBody>
-                <Text>{`This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
-              </ModalBody>
-              <ModalFooter>
-                <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  appearance="primary"
-                  onClick={() => {
-                    setConfirmReset(false);
-                    onReset();
-                  }}
-                >
-                  Reset
-                </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTransition>
+        {seedCount && confirmReset ? (
+          <Stack space="space.100">
+            <Text>{`Reset the demo story? This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
+            <Inline space="space.100">
+              <Button
+                appearance="primary"
+                isDisabled={!!busy}
+                onClick={() => {
+                  setConfirmReset(false);
+                  onReset();
+                }}
+              >
+                Reset
+              </Button>
+              <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
+                Cancel
+              </Button>
+            </Inline>
+          </Stack>
         ) : null}
       </Stack>
     </Section>
@@ -2141,6 +2137,11 @@ function BoardCard({ issue, live = false, showLine = false }) {
             </Text>
           </Tooltip>
         ) : null}
+        {(issue.also ?? []).map((a) => (
+          <Text key={a.key} size="small">
+            May be the same problem: <IssueLink issueKey={a.key} url={a.url} inText /> {a.summary}
+          </Text>
+        ))}
         <Photos issue={issue} button />
       </Stack>
     </Box>
@@ -2325,12 +2326,14 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
   };
   const sorted = sortItems(items, by);
   const finding = !!(find.text.trim() || find.line || find.kind);
-  const found = finding ? filterItems(sorted, find) : [];
+  const matching = finding ? filterItems(sorted, find) : [];
+  // A problem reported twice is one card that names both (#225); the counts stay Jira's.
+  const found = groupReports(matching);
   const lineNow = find.line ? (lines ?? []).find((l) => l.line === find.line) : null;
   const lineOptions = [{ label: 'All lines', value: '' }, ...names.map((n) => ({ label: n, value: n }))];
   const kindOptions = [{ label: 'All kinds', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
   const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
-  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) }));
+  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   // Up to four lines fit side by side; a bigger plant gets rows of three.
   const perRow = columns.length > 4 ? 3 : columns.length;
   const columnRows = [];
@@ -2364,7 +2367,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
         {controls}
         <Inline space="space.100" alignBlock="center" spread="space-between">
           <Inline space="space.100" alignBlock="center">
-            <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${found.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
+            <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
             {lineNow ? <LineTag line={lineNow} /> : null}
           </Inline>
           <Button onClick={() => reset()}>Show all lines</Button>
@@ -2408,13 +2411,13 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
                   {c.line ? <LineTag line={c.line} /> : null}
                 </Inline>
                 {c.items.length ? (
-                  columnItems(c.items).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
+                  columnItems(c.cards).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
                 ) : (
                   <Text size="small" color="color.text.subtle">
                     Nothing open.
                   </Text>
                 )}
-                {c.items.length > columnItems(c.items).length ? (
+                {c.cards.length > columnItems(c.cards).length ? (
                   <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
                     {`See all ${c.items.length}`}
                   </Button>
@@ -2465,7 +2468,9 @@ function App({ onAskVicis }) {
       const pages = await invoke('demoSetup', { step: 'confluence' });
       setProgress('Building the handover…');
       await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey, issueIds });
-      setData(await invoke('getBoard'));
+      const board = await invoke('getBoard');
+      // The board doesn't count the demo issues, so Settings would lose its Reset button until a reload (#200).
+      setData((d) => ({ ...board, setup: { ...(board.setup ?? d?.setup), projectExists: true, seedCount: issueIds.length, used: true } }));
       if (pages?.error) {
         setError({
           title: 'Demo ready, without the Confluence pages',
@@ -2508,7 +2513,7 @@ function App({ onAskVicis }) {
     } else if (name === 'giveBackTurn') {
       if (result.undone) setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: null } } : d));
     } else if (name === 'getBoard') {
-      setData(result);
+      setData((d) => ({ ...result, setup: result.setup ?? d?.setup ?? null }));
       if (result.stale && result.brief) refresh(result.brief.shift.key);
     } else {
       // regenerate / saveSettings / leaveNote return only what changed.

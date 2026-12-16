@@ -115,6 +115,24 @@ test('agent summary is compact', () => {
   assert.ok(s.otherLanguages.keepAsWritten.every((n) => typeof n === 'string' && n !== 'Unassigned'));
 });
 
+test('agent summary of a busy plant: lists are cut, Must know, safety and the counts are not (#225)', () => {
+  n = 0;
+  const issues = [
+    ...Array.from({ length: 12 }, () => raw({ labels: ['safety'], opened: at(-10) })),
+    ...Array.from({ length: 30 }, () => raw({ labels: ['breakdown'], opened: at(-20) })),
+  ].map((r) => normaliseIssue(r));
+  const s = summariseForAgent(buildBrief({ issues, shift }));
+  assert.equal(s.mustKnow.length, 12);
+  assert.equal(s.openSafetyIssues.length, 12);
+  assert.equal(s.carryOvers.length, 10);
+  assert.equal(s.gaps.length, 10);
+  assert.equal(s.counts.carriedOver, 42);
+  assert.ok(!s.carryOvers.some((i) => s.mustKnow.some((m) => m.key === i.key)));
+  assert.ok(s.partial.some((p) => p.startsWith('carryOvers: the 10 open longest of 30.')));
+  const quiet = summariseForAgent(buildBrief({ issues: [], shift }));
+  assert.ok(!('partial' in quiet));
+});
+
 test('adfToText handles plain strings and nested docs', () => {
   assert.equal(adfToText('plain'), 'plain');
   assert.equal(

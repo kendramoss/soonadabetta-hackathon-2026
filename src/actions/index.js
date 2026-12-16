@@ -44,7 +44,10 @@ export async function shiftBrief(payload = {}) {
 
 const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== NO_LINE);
 
-/** Everything still open at the last handover, longest-open first. Optional line filter. */
+/** Items in one get-carry-overs answer. Safety and line-down are always in, even past this. */
+const MAX_CARRY = 15;
+
+/** What is still open at the last handover, longest-open first. Optional line filter. */
 export async function carryOvers(payload = {}) {
   const brief = await freshBrief(getPreviousShift());
   // Briefs stored before `open` existed only kept carry-overs.
@@ -61,14 +64,23 @@ export async function carryOvers(payload = {}) {
   const items = all
     .filter((i) => !line || i.line === line)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || (b.score ?? 0) - (a.score ?? 0));
+  // A line's own list comes whole; the whole plant's is the longest open, with how many each line has (#225).
+  const urgent = (i) => i.category === 'safety' || i.category === 'line-down';
+  let room = line ? Infinity : MAX_CARRY - items.filter(urgent).length;
+  const shown = items.filter((i) => urgent(i) || room-- > 0);
+  const perLine = {};
+  for (const i of items) perLine[i.line] = (perLine[i.line] ?? 0) + 1;
   return {
     shift: brief.shift.label,
     now: formatLocal(new Date()),
     line,
     total: items.length,
+    ...(shown.length < items.length
+      ? { openPerLine: perLine, partial: `openItems has ${shown.length} of ${items.length}: every safety and line-down item, and the ones open longest. Say so, and call again with a line for all of that line's.` }
+      : {}),
     ...(leftOutNote(brief) ? { leftOut: leftOutNote(brief) } : {}),
     carriedOver: items.filter((i) => i.isNew === false || i.shiftsOpen > 1).length,
-    openItems: items.map((i) => ({
+    openItems: shown.map((i) => ({
       key: i.key,
       summary: i.summary,
       category: CATEGORY_LABEL[i.category],

@@ -54,6 +54,8 @@ modules:
           is still open from earlier shifts. Do not describe older items as if they happened this shift.
         - For "what is still open", "what's overdue" or "what has been open longest", call get-carry-overs
           (add the line if one is named). openItems is sorted longest-open first.
+        - If an answer has partial, its lists are shortened. Use counts or total for how many, say you are showing
+          some of them, and offer one line's full list.
         - For "has this happened before", "who fixed it", or history questions about a line or a
           machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
           A family name like "conveyor" covers every conveyor; say which machines matched.
@@ -168,8 +170,9 @@ modules:
       function: actionCarryOvers
       actionVerb: GET
       description: >
-        Returns everything still open at the last handover, longest-open first,
-        with how many shifts each has been open. Use when the user asks what is
+        Returns what is still open at the last handover, longest-open first,
+        with how many shifts each has been open. Busy plants get the first few
+        and a count per line; name a line for its full list. Use when the user asks what is
         still open, overdue or open longest, optionally for one line.
       inputs:
         line:

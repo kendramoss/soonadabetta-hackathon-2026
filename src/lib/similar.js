@@ -2,7 +2,7 @@
 // "Conveyor-2 hydraulic leak" are the same problem: same machine (C2 is Conveyor-2) and the same
 // kind of words (oil, leak). This only suggests "looks like PLANT-23"; the fixed rules still decide
 // what is ranked first, and the person can ignore the suggestion.
-import { tokens } from './match.js';
+import { machineKey, tokens } from './match.js';
 import { machineName } from './noteFormat.js';
 
 // Words that mean the same thing on the floor. Each word maps to one idea.
@@ -81,6 +81,35 @@ export function sameProblem(a, b, machine) {
   if ([...idea(mine)].some((i) => theirIdeas.has(i))) return true;
   const shared = [...mine].filter((w) => theirs.has(w)).length;
   return shared >= 2 || (shared > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5);
+}
+
+/**
+ * Whether two open issues look like one problem reported twice (#225). Stricter than sameProblem: same
+ * line, machine and kind, two things in common in the titles, and no different numbers ("zone 2" and
+ * "zone 3" are two problems). Safety and line-down are never paired: each one keeps its own card.
+ */
+export function sameReport(a, b) {
+  if (!a.machine || a.line !== b.line || a.category !== b.category || ['safety', 'line-down'].includes(a.category)) return false;
+  if (machineKey(a.machine) !== machineKey(b.machine)) return false;
+  const own = new Set(tokens(a.machine));
+  const parts = (t) => new Set(tokens(t).filter((w) => !own.has(w) && !GENERIC.has(w)).map((w) => IDEA_OF.get(w) ?? w));
+  const mine = parts(a.summary);
+  const theirs = parts(b.summary);
+  const shared = [...mine].filter((w) => theirs.has(w));
+  const number = (w) => /^\d+$/.test(w);
+  if ([...mine].some(number) && [...theirs].some(number) && !shared.some(number)) return false;
+  return shared.length >= 2 && shared.some((w) => !number(w));
+}
+
+/** The list with a likely second report of a problem inside the first one, as `also`. Nothing is dropped. */
+export function groupReports(items) {
+  const out = [];
+  for (const i of items) {
+    const at = out.findIndex((o) => sameReport(o, i));
+    if (at < 0) out.push(i);
+    else out[at] = { ...out[at], also: [...(out[at].also ?? []), i] };
+  }
+  return out;
 }
 
 const MAX_SIMILAR = 3;
