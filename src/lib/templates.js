@@ -30,7 +30,7 @@ export const TEMPLATES = [
     machineRequired: true,
     fields: [
       { id: 'what', label: 'What stopped, and when?', required: true, placeholder: 'Moulder-07 tripped on zone 3 alarm at 03:10' },
-      { id: 'cause', label: 'Cause, if known', required: false, placeholder: 'Cooling water filter half blocked' },
+      { id: 'cause', label: 'Cause, if known', required: false, placeholder: 'Barrel cooling fan filter half blocked' },
       { id: 'done', label: 'What has been tried?', required: true, placeholder: 'Filter cleaned, waiting for maintenance' },
       { ...NEXT, label: 'What is needed to restart?', placeholder: 'Check thermocouple TC-3, then QA first-off approval' },
     ],
@@ -66,7 +66,7 @@ export const TEMPLATES = [
         required: true,
         choices: ['Running normally', 'Running at reduced speed', 'Stopped'],
       },
-      { id: 'done', label: 'What has been done so far?', required: true, placeholder: 'Cleaned the cooling water filter, restarted at 80%' },
+      { id: 'done', label: 'What has been done so far?', required: true, placeholder: 'Cleaned the barrel cooling fan filter, restarted at 80%' },
       { ...NEXT, label: 'What must the next shift do?', placeholder: 'Keep at 80% until TC-3 is checked by 09:00' },
     ],
   },
@@ -79,9 +79,9 @@ export const TEMPLATES = [
     priority: 'Medium',
     machineRequired: false,
     fields: [
-      { id: 'what', label: 'What needs doing?', required: true, placeholder: 'Top up resin dryer 2 with PP granules' },
+      { id: 'what', label: 'What needs doing?', required: true, placeholder: 'Top up resin dryer 2 with ABS granules' },
       { id: 'why', label: 'Why does it matter?', required: false, placeholder: 'About 3 hours of material left' },
-      { ...NEXT, label: 'Who does it, and by when?', placeholder: 'Stores, before mid-shift' },
+      { ...NEXT, label: 'Who does it, and by when?', placeholder: 'Stores, in the first hour' },
     ],
   },
 ];

@@ -66,7 +66,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 
 This is a made-up demo story, not a real plant. The app sets it up on your own site, placed on the shift that just ended.
 
-At 00:30 a hydraulic oil leak spreads across the walkway beside Conveyor-2. At 03:10 Moulder-07's barrel zone 3 hits 265°C. Maintenance finds the cooling water filter half blocked, cleans it and restarts at 80% speed, with one rule: don't go back to full speed until thermocouple TC-3 is checked. At 04:00 quality quarantines 1,200 cap housings with short shots. At 06:35 Raj, the night supervisor, leaves a note: keep Moulder-07 at 80%.
+At 00:30 a hydraulic oil leak spreads across the walkway beside Conveyor-2. At 03:10 Moulder-07's barrel zone 3 hits 265°C. Maintenance finds the barrel cooling fan filter half blocked, cleans it and restarts at 80% speed, with one rule: don't go back to full speed until thermocouple TC-3 is checked. At 04:00 quality quarantines 1,200 cap housings with short shots. At 06:35 Raj, the night supervisor, leaves a note: keep Moulder-07 at 80%.
 
 At 07:00 the day supervisor opens the Shift Board. The leak, the quarantine and Moulder-07 are the three things to know, in that order. They tick each one before they can take the turn. Next to Moulder-07, the board says it has overheated twice in the last 120 days, and that last time the cause was a failing TC-3 and a blocked filter. The TC-3 check is due by 09:00, and they know it before anyone takes Moulder-07 back to full speed.
 
@@ -271,7 +271,7 @@ You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (st
    - *Has Moulder-07 overheated before?*
    - *What's been open longest?*
    - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
-   - *Tell the next shift the PP top-up is due at 16:00*
+   - *Tell the next shift the ABS top-up is due at 16:00*
    - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
 5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open items** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
 6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).

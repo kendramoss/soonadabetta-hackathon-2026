@@ -1065,7 +1065,7 @@ function IssueLink({ issueKey, url }) {
   );
 }
 
-function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
+function IssueRow({ issue, rank, showNext = false, showAge = true, quietText = 'No update last shift' }) {
   // One coloured tag per row at most (safety and line-down only); everything else is plain grey text.
   const urgent = URGENT.has(issue.category);
   const meta = [
@@ -1088,6 +1088,11 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
+      {showNext && issue.next ? (
+        <Text>
+          <Strong>What to do:</Strong> {issue.next}
+        </Text>
+      ) : null}
       {issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
@@ -1427,7 +1432,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           maxLength={500}
           minimumRows={4}
           defaultValue={tidy?.text}
-          placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
+          placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
@@ -2060,7 +2065,7 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
   return (
     <Box xcss={checked ? todoDone : todo}>
       <Stack space="space.100">
-        <IssueRow issue={issue} rank={rank} />
+        <IssueRow issue={issue} rank={rank} showNext />
         {onToggle ? (
           <Box xcss={tickRow}>
             {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}

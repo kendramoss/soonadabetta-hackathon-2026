@@ -40,12 +40,12 @@ export function demoStory(shift) {
       answers: {
         wrong: `Barrel zone 3 over-temperature alarm. Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}.`,
         running: 'Running at reduced speed',
-        done: 'Line 3 stopped. Maintenance cleaned the cooling water filter (half blocked) and restarted at 80% speed.',
+        done: 'Line 3 stopped. Maintenance cleaned the barrel cooling fan filter (half blocked) and restarted at 80% speed.',
         next: `Keep Moulder-07 at 80%. Thermocouple TC-3 needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}: do not go back to full speed before that.`,
       },
       comments: [
         `${RAJ}: Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}. Stopped the line, called maintenance.`,
-        `${AHMAD}: Cleaned the cooling water filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}, do NOT go back to full speed before that.`,
+        `${AHMAD}: Cleaned the barrel cooling fan filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}, do NOT go back to full speed before that.`,
       ],
     },
     {
@@ -90,7 +90,7 @@ export function demoStory(shift) {
       comments: [`${MEI}: 1,200 pcs quarantined in the red cage. Likely linked to the overheating. Do not release until QA re-inspects.`],
     },
     {
-      summary: 'Resin dryer 2 running low on PP granules',
+      summary: 'Resin dryer 2 running low on ABS granules',
       line: 'Line 3',
       labels: ['machine-dryer-2'],
       priority: 'Medium',
@@ -100,7 +100,7 @@ export function demoStory(shift) {
       machine: 'Dryer-2',
       by: RAJ,
       answers: {
-        what: 'Top up resin dryer 2 with PP granules.',
+        what: 'Top up resin dryer 2 with ABS granules.',
         why: 'About 3 hours of material left at the current rate. Line 3 stops when it runs dry.',
         next: 'Stores, first thing. Top-up requested but not delivered yet: chase stores.',
       },
@@ -214,12 +214,12 @@ export function demoStory(shift) {
       by: AHMAD,
       answers: {
         what: 'Moulder-07 stopped on a barrel zone 3 over-temperature alarm.',
-        cause: 'Failing thermocouple TC-3 giving bad readings, plus a partly blocked cooling water filter.',
+        cause: 'Failing thermocouple TC-3 giving bad readings, plus a partly blocked barrel cooling fan filter.',
         done: 'Replaced TC-3 and cleaned the filter.',
         next: 'Restart per the Line 3 start-up SOP.',
       },
       comments: [
-        `${AHMAD}: Root cause was a failing thermocouple TC-3 giving bad readings, plus a partly blocked cooling water filter. Replaced TC-3 and cleaned the filter. See Confluence: "Moulder-07 overheating fix".`,
+        `${AHMAD}: Root cause was a failing thermocouple TC-3 giving bad readings, plus a partly blocked barrel cooling fan filter. Replaced TC-3 and cleaned the filter. See Confluence: "Moulder-07 overheating fix".`,
       ],
       done: true,
     },
@@ -271,7 +271,7 @@ export const DEMO_PAGES = [
   {
     title: 'Moulder-07 overheating fix',
     labels: ['machine-moulder-07', 'line-3', 'plant-memory'],
-    body: '<p>Symptom: barrel zone 3 over-temperature alarm, short shots.</p><p>Check in this order:</p><ol><li>Cooling water filter: clean if more than a third blocked.</li><li>Thermocouple TC-3: compare against a handheld probe. Replace if off by more than 5°C.</li><li>Cooling tower pump: check it has not tripped.</li></ol><p>Run at 80% speed until TC-3 is verified.</p>',
+    body: '<p>Symptom: barrel zone 3 over-temperature alarm, short shots.</p><p>Check in this order:</p><ol><li>Barrel cooling fan filter: clean if more than a third blocked.</li><li>Thermocouple TC-3: compare against a handheld probe. Replace if off by more than 5°C.</li><li>Cooling tower pump: check it has not tripped.</li></ol><p>Run at 80% speed until TC-3 is verified.</p>',
   },
   {
     title: 'Line 3 SOP: Moulder start-up after a stop',
@@ -328,7 +328,7 @@ export function demoNotes(shift) {
       match: 'Resin dryer 2',
       by: 'Raj (outgoing supervisor)',
       at: at(15),
-      text: 'Stores promised the PP granules for Dryer 2 by mid-shift. If they are not here by then, call them; Line 3 runs dry soon after.',
+      text: 'Stores promised the ABS granules for Dryer 2 in your first hour. If they are not here by then, call them: Line 3 stops when it runs dry.',
     },
   ];
 }

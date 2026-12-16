@@ -50,11 +50,11 @@ Shift keys are `YYYY-MM-DD-A|B|C`: the day's shifts in order, from the first shi
 > **Agent:** Night shift, 23:00–07:00. Line 1 and Line 3 are on watch.
 > 1. **Safety:** hydraulic oil leak on the walkway beside Conveyor-2 (PLANT-…). Slip hazard; area coned off.
 > 2. **Quality hold:** short shots on batch 4471 (PLANT-…). 1,200 pieces quarantined; don't release until QA re-inspects.
-> 3. **Breakdown:** Moulder-07 overheating, barrel zone 3 alarm (PLANT-…). The TC-3 check was due by 09:00 and is now overdue. This happened before (PLANT-…): a failing TC-3 thermocouple and a blocked cooling filter.
+> 3. **Breakdown:** Moulder-07 overheating, barrel zone 3 alarm (PLANT-…). The TC-3 check was due by 09:00 and is now overdue. This happened before (PLANT-…): a failing TC-3 thermocouple and a blocked fan filter.
 >
 > *(Issue keys come from the tool results; never write them from memory.)*
 >
-> **User:** I've read all three. I'm taking over. Tell the next shift the PP top-up is due at 16:00, on the dryer issue.
+> **User:** I've read all three. I'm taking over. Tell the next shift the ABS top-up is due at 16:00, on the dryer issue.
 >
 > *Call `take-the-turn` with `mustKnowRead` set to the three Must know keys the user just confirmed, then `leave-handover-note` with that note and the dryer issue's key from the brief. (Had the user only said "I'm taking over", `take-the-turn` would return `mustKnowToConfirm`: list the items and ask first.)*
 >
