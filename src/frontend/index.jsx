@@ -1386,7 +1386,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
     const ok = await onSave({ text, issueKey: key, photos: key ? photos : [] });
     if (ok) close();
   };
-  // Tidy my note (#130): the note comes back in the Vicis format; the box restarts from it.
+  // Tidy my comment (#130): it comes back in the Vicis format; the box restarts from it.
   const tidyUp = async () => {
     const result = await onTidy({ text, issueKey: issueKey.trim() || undefined });
     if (result) {
@@ -1850,9 +1850,9 @@ function HelpContent() {
             <Stack space="space.050">
               <Strong>Starting your shift?</Strong>
               <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" on its card.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" on its card. What to do about it shows on the right.</Text>
               <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-              <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
+              <Text>3. Click Take the turn, on the right or under the last card, so everyone knows you're in charge.</Text>
             </Stack>
             <Stack space="space.050">
               <Strong>Ending your shift?</Strong>
