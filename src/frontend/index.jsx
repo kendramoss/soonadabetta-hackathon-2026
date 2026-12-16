@@ -1052,16 +1052,24 @@ function ageText(issue) {
  * Jira under /jira/, and a plain link can bounce between the two (#102). If navigation fails, the
  * plain address opens in a new tab.
  */
-function IssueLink({ issueKey, url }) {
+const keyLink = xcss({ padding: 'space.0', backgroundColor: 'color.background.neutral.subtle' });
+function IssueLink({ issueKey, url, inText = false }) {
   const go = () =>
     router.navigate({ target: 'issue', issueKey }).catch((err) => {
       console.warn('Vicis Works: opening the issue in Jira failed, opening its address instead', err);
       if (url) router.open(url);
     });
-  return (
+  // A link button does not show as blue in Jira, so the key is coloured here. Inside a sentence only a button fits.
+  return inText ? (
     <Button appearance="link" spacing="none" onClick={go}>
       {issueKey}
     </Button>
+  ) : (
+    <Pressable xcss={keyLink} onClick={go}>
+      <Text weight="medium" color="color.text.accent.blue">
+        {issueKey}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -1114,7 +1122,7 @@ function SeenBefore({ memory, machine }) {
         <Text size="small">
           <Strong>Happened before:</Strong> {cap(machine)} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
           time:{' '}
-          <IssueLink issueKey={last.key} url={last.url} />{' '}
+          <IssueLink inText issueKey={last.key} url={last.url} />{' '}
           {last.summary}.
         </Text>
         {last.fix ? (
@@ -1881,7 +1889,7 @@ function HelpContent() {
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
               <Text>Open problems: one column per production line, headed by its machines, with its most urgent problems. See all shows the rest of a line. Search, filter or sort to find one problem. Hover a line's tag to see what it means.</Text>
-              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
+              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click an issue's number, such as PLANT-12, to open and update it.</Text>
               <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
               <Text>Report a problem: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every problem uses one, so each issue reads the same way.</Text>
               <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
@@ -2929,7 +2937,7 @@ function App({ onAskVicis }) {
               {added ? (
                 <SectionMessage appearance="success" title="Added">
                   <Text>
-                    <IssueLink issueKey={added.key} url={added.url} />{' '}
+                    <IssueLink inText issueKey={added.key} url={added.url} />{' '}
                     {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
                   </Text>
                 </SectionMessage>
@@ -2945,17 +2953,13 @@ function App({ onAskVicis }) {
                 />
               ) : (
                 <Stack space="space.200">
-                  <Stack space="space.100">
-                    <Heading size="medium">Found a new problem?</Heading>
-                    <Text>Report it here. The next supervisor will see it.</Text>
-                  </Stack>
                   <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
                     Report a problem
                   </Button>
                   {lineItems.length ? (
                     <Stack space="space.050">
                       <Strong>Fixed one of these?</Strong>
-                      <Text>{`Click its blue key, such as ${lineItems[0].key}, and close it in Jira. It then leaves this list.`}</Text>
+                      <Text>{`Click its number, such as ${lineItems[0].key}, and close it in Jira. It then leaves this list.`}</Text>
                     </Stack>
                   ) : null}
                 </Stack>
