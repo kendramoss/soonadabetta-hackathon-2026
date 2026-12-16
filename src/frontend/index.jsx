@@ -1891,14 +1891,9 @@ function HelpContent() {
             </Text>
           </Stack>
         </Box>
-        <Stack space="space.050">
-          <Text>
-            <Link href={`${SITE}/`} openNewTab>Visit the Vicis Works website</Link>
-          </Text>
-          <Text size="small">
-            <Link href={`${SITE}/support.html`} openNewTab>Support</Link> · <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> · <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>
-          </Text>
-        </Stack>
+        <Text size="small">
+          <Link href={`${SITE}/`} openNewTab>Vicis Works</Link> · <Link href={`${SITE}/support.html`} openNewTab>Support</Link> · <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> · <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>
+        </Text>
       </Stack>
     </Box>
   );
