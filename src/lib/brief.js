@@ -34,6 +34,9 @@ export function adfToText(node) {
   return node.type === 'paragraph' ? `${children}\n` : children;
 }
 
+/** Shown for an issue filed without a line. Not "Unassigned": that reads as nobody working on it. */
+export const NO_LINE = 'No line';
+
 /** Start of the comments Vicis Works posts by itself (see services/handover.js). */
 export const AUTO_PREFIX = 'Vicis Works (automatic):';
 
@@ -85,7 +88,7 @@ export function normaliseIssue(raw, siteUrl = '') {
     url: siteUrl ? `${siteUrl.replace(/\/$/, '')}/browse/${raw.key}` : `/browse/${raw.key}`,
     summary: f.summary ?? '',
     category: categorise(labels, f.issuetype?.name),
-    line: f.components?.[0]?.name ?? 'Unassigned',
+    line: f.components?.[0]?.name ?? NO_LINE,
     machine: machineLabel ? machineLabel.slice('machine-'.length) : null,
     status: f.status?.name ?? 'Unknown',
     done,
@@ -182,8 +185,11 @@ const WATCH = new Set(['safety', 'breakdown', 'quality-hold']);
 /** @param rankedOpen open issues, highest score first, so each line's headline is its top issue. */
 function lineStatuses(rankedOpen, cfg) {
   const names = [...new Set([...cfg.lines, ...rankedOpen.map((i) => i.line)])].filter(
-    (n) => n !== 'Unassigned' || rankedOpen.some((i) => i.line === 'Unassigned'),
+    (n) => n !== NO_LINE || rankedOpen.some((i) => i.line === NO_LINE),
   );
+  // Always in the same place: the plant's own order, then any other lines by name, "No line" last.
+  const place = (n) => (n === NO_LINE ? Infinity : cfg.lines.includes(n) ? cfg.lines.indexOf(n) : cfg.lines.length);
+  names.sort((a, b) => (place(a) === place(b) ? a.localeCompare(b, 'en', { numeric: true }) : place(a) - place(b)));
   return names.map((line) => {
     const issues = rankedOpen.filter((i) => i.line === line);
     const down = issues.filter((i) => i.category === 'line-down');
@@ -368,9 +374,9 @@ export const TRANSLATED_FIRST_LINE = 'Translated by Ask Vicis. The English in Ji
  */
 function keptNames(brief) {
   const names = new Set();
-  for (const l of brief.lines ?? []) if (l?.line && l.line !== 'Unassigned') names.add(l.line);
+  for (const l of brief.lines ?? []) if (l?.line && l.line !== NO_LINE) names.add(l.line);
   for (const list of [brief.open ?? [], brief.mustKnow ?? [], brief.carryOvers ?? []]) {
-    for (const i of list) if (i.line && i.line !== 'Unassigned') names.add(i.line);
+    for (const i of list) if (i.line && i.line !== NO_LINE) names.add(i.line);
   }
   return [...names].sort();
 }

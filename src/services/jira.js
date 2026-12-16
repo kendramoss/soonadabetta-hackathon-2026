@@ -125,6 +125,21 @@ export async function addComment(issueKey, text) {
   if (!res.ok) throw new Error(`Comment on ${issueKey} failed (${res.status})`);
 }
 
+/**
+ * The lines an item can be raised on: the ones in Plant settings, and any other line the project
+ * already has in Jira, so a line nobody added to the settings can still be reported on (#225).
+ */
+export async function plantLines(asked) {
+  if (CONFIG.lines.includes(String(asked ?? '').trim())) return CONFIG.lines;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}/components`, { headers: { Accept: 'application/json' } });
+    if (res.ok) return [...new Set([...CONFIG.lines, ...(await res.json()).map((c) => c.name)])];
+  } catch (err) {
+    console.warn('Reading the lines in Jira failed', err);
+  }
+  return CONFIG.lines;
+}
+
 /** Whether the plant's Jira project exists (the scheduler skips sites that haven't set it up). */
 /** The names of the plant project's issue types. */
 export async function issueTypeNames() {

@@ -3,7 +3,7 @@
 import { CONFIG } from '../lib/config.js';
 import { itemFields, TemplateError, validateItem } from '../lib/templates.js';
 import { checkRough, knownTemplate, numbersNotInNote, parseAnswers, previewOf } from '../lib/report.js';
-import { createPlantIssue, getDisplayName, getSiteUrl } from './jira.js';
+import { createPlantIssue, getDisplayName, getSiteUrl, plantLines } from './jira.js';
 import { requireCreate } from './permissions.js';
 
 /**
@@ -23,7 +23,7 @@ export async function writeUpReport(accountId, payload = {}) {
       priority: payload.priority,
       answers,
     },
-    { lines: CONFIG.lines },
+    { lines: await plantLines(payload.line) },
   );
   const added = numbersNotInNote(roughNote, item);
   if (added.length) {

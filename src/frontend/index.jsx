@@ -1519,7 +1519,7 @@ function SoFarRow({ issue }) {
 
 /** The outgoing side: what the handover for the shift in progress will contain so far. */
 function ShiftSoFar({ current, onLoad, busy }) {
-  const [all, setAll] = useState(false);
+  const [max, setMax] = useState(3);
   if (!current) {
     return (
       <Section title="So far">
@@ -1537,7 +1537,8 @@ function ShiftSoFar({ current, onLoad, busy }) {
   // Must know first, then everything else still open, each once.
   const seen = new Set();
   const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
-  const shown = all ? items : items.slice(0, 3);
+  const shown = items.slice(0, max);
+  const rest = items.length - shown.length;
   return (
     <Section title="So far">
       <Inline space="space.100" shouldWrap>
@@ -1551,11 +1552,8 @@ function ShiftSoFar({ current, onLoad, busy }) {
         <Text color="color.text.subtle">Nothing is open.</Text>
       )}
       <Inline space="space.100">
-        {items.length > 3 ? (
-          <Button onClick={() => setAll((v) => !v)}>
-            {all ? 'Show fewer' : `Show ${items.length - 3} more open problems`}
-          </Button>
-        ) : null}
+        {rest ? <Button onClick={() => setMax(max + 10)}>{`Show ${Math.min(10, rest)} more${rest > 10 ? ` of ${rest}` : ''}`}</Button> : null}
+        {max > 3 && items.length > 3 ? <Button onClick={() => setMax(3)}>Show fewer</Button> : null}
         <Button onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
@@ -2340,8 +2338,6 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
   const kindOptions = [{ label: 'All kinds', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
   const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) }));
-  const loose = sorted.filter((i) => !i.line);
-  if (loose.length) columns.push({ name: 'No line', line: null, items: loose });
   // Up to four lines fit side by side; a bigger plant gets rows of three.
   const perRow = columns.length > 4 ? 3 : columns.length;
   const columnRows = [];
@@ -2815,15 +2811,19 @@ function App({ onAskVicis }) {
   const live = data.current;
   const lineItems = live ? live.open ?? [] : openItems;
   const lineStatus = live ? live.lines : brief.lines;
-  const plantLines = (data.settings?.lines?.length ? data.settings.lines : (brief.lines ?? []).map((l) => l.line)).filter(
-    (n) => n && n !== 'Unassigned',
-  );
-  // Which machines each line has, from every item seen on it: answers "what is Line 3?".
+  // The lines in Plant settings, and any other line with an open problem.
+  const plantLines = [...new Set([...(data.settings?.lines ?? []), ...(lineStatus ?? []).map((l) => l.line)])].filter((n) => n && n !== 'No line');
+  // The machines that head each column: those with an open problem, the most urgent one first. A line
+  // with nothing open shows the machines just fixed on it.
   const machines = {};
-  for (const i of [...openItems, ...closed, ...(live?.open ?? []), ...(live?.resolvedThisShift ?? [])]) {
-    if (!i.line || !i.machine) continue;
-    machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
-  }
+  const addMachines = (list, skip = {}) => {
+    for (const i of list) {
+      if (!i.line || i.line === 'No line' || !i.machine || skip[i.line]) continue;
+      if (!machines[i.line]?.includes(i.machine)) (machines[i.line] ??= []).push(i.machine);
+    }
+  };
+  addMachines(sortItems(lineItems));
+  addMachines([...closed, ...(live?.resolvedThisShift ?? [])], { ...machines });
   // Report a problem opens the form on the right; "+ Report a problem" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);

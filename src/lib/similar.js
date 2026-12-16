@@ -14,7 +14,7 @@ const IDEAS = {
   wear: ['fray', 'frayed', 'fraying', 'worn', 'wear', 'torn', 'tear', 'crack', 'cracked'],
   belt: ['belt', 'belts'],
   sensor: ['sensor', 'sensors', 'probe', 'switch'],
-  stop: ['stop', 'stopped', 'down', 'halt', 'halted', 'trip', 'tripped', 'stall', 'stalled'],
+  stop: ['stop', 'stopped', 'down', 'halt', 'halted', 'trip', 'trips', 'tripping', 'tripped', 'stall', 'stalled'],
   noise: ['noise', 'noisy', 'rattle', 'rattling', 'squeal', 'squealing', 'vibration', 'vibrating', 'grinding'],
   calibration: ['calibration', 'calibrate', 'drift', 'drifting', 'misaligned', 'alignment', 'offset'],
   short: ['short', 'shots', 'underfill', 'incomplete'],
@@ -57,6 +57,30 @@ export function machinesIn(text, machines) {
     // Short form: first letter and number, "c 2" after tokens() splits "C2".
     return joined.includes(` ${t[0][0]} ${num} `);
   });
+}
+
+// Words in almost any problem's title: sharing one says nothing about the cause.
+const GENERIC = new Set(
+  'a an the and or of on in at to by for from with near after before is are was be not no will it its again one all alarm fault failed failure fail error problem issue broken working line machine stop stopped down halt halted running low high left right side new old check needs'.split(' '),
+);
+
+/**
+ * Whether two titles on the same machine describe the same problem (#225). "Slow ejector" and "sensor
+ * fault" are both breakdowns on Moulder-05, but one is no guide to the other. The machine's own name
+ * doesn't count ("Label-printer-2 offline" and "Faded print, Label-printer-2").
+ */
+export function sameProblem(a, b, machine) {
+  // The word lists are English: for a title in another script, the machine and kind have to do.
+  if (/[^\u0000-\u024f\u2000-\u206f]/.test(`${a}${b}`)) return true;
+  const own = new Set(tokens(machine));
+  const words = (t) => tokens(t).filter((w) => !own.has(w) && !GENERIC.has(w) && !/^\d+$/.test(w));
+  const mine = new Set(words(a));
+  const theirs = new Set(words(b));
+  const idea = (set) => new Set([...set].map((w) => IDEA_OF.get(w)).filter(Boolean));
+  const theirIdeas = idea(theirs);
+  if ([...idea(mine)].some((i) => theirIdeas.has(i))) return true;
+  const shared = [...mine].filter((w) => theirs.has(w)).length;
+  return shared >= 2 || (shared > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5);
 }
 
 const MAX_SIMILAR = 3;

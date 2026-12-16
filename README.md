@@ -151,7 +151,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
   - **Open problems:** one column per production line, headed by its machines, with its most urgent problems. Every open safety or line-down item always shows, and **See all** lists the rest of that line. Search by machine, key or word, filter by line or kind, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Report a problem** raises a new one, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
   - **End of shift:** photos, this shift so far, and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
   - **Settings:** when Jira was last checked, **Check Jira again**, and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
-- **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
+- **Plant memory.** When a machine has had the same problem in the last 120 days (same machine, same kind, and titles that describe the same fault), the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
 - **Photos for the next shift.** Add pictures when you raise an item or leave a comment about one. They show at the top of **Start of shift** and **End of shift**, one large with the others beside it, and open larger with a click. Photos are saved on the Jira issue and load with each person's own Jira access. The demo story has six made-up pictures, labelled as such.
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
@@ -244,7 +244,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 176 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 179 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
@@ -389,6 +389,7 @@ forge install --site <your-site>.atlassian.net --product confluence   # for hand
 ```bash
 cp .env.example .env             # fill in site URL, email and API token
 npm run seed                     # wipe earlier seed issues, then create the demo story around the shift that just ended
+node scripts/factory.mjs         # add 54 made-up issues on six lines, to see a busy plant (--remove takes them away)
 ```
 
 Then open **Settings** on the Shift Board and click **Check Jira again**. Seed issues carry their real-world timestamps in an issue property (`vicis`), because Jira won't let you back-date `created`. With `CONFLUENCE_SPACE_KEY` set, the seed also creates the two known-fix pages, labelled like the Jira issues (`machine-moulder-07`, `line-3`), so `get-line-history` returns them as `relatedPages`.

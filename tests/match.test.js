@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tokens, machineMatches, matchMachines, resolveLine } from '../src/lib/match.js';
+import { sameSpelling, spellings, tokens, machineMatches, matchMachines, resolveLine } from '../src/lib/match.js';
 
 const MACHINES = ['moulder-07', 'moulder-05', 'conveyor-2', 'dryer-2', 'label-printer-2', 'palletiser-2'];
 const LINES = ['Line 1', 'Line 2', 'Line 3'];
@@ -40,4 +40,11 @@ test('lines resolve from loose input', () => {
 
 test('non-numbered line names resolve exactly', () => {
   assert.equal(resolveLine('packing', ['Packing', 'Line 1']), 'Packing');
+});
+
+test('one machine written two ways is one machine (#225)', () => {
+  const got = sameSpelling([{ machine: 'moulder-07' }, { machine: 'moulder-7' }, { machine: null }, { machine: 'moulder-5' }]);
+  assert.deepEqual(got.map((i) => i.machine), ['moulder-07', 'moulder-07', null, 'moulder-5']);
+  assert.deepEqual(spellings('moulder-07'), ['moulder-07', 'moulder-7']);
+  assert.deepEqual(spellings('press'), ['press']);
 });

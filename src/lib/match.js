@@ -14,6 +14,28 @@ export function tokens(s) {
     .map((t) => (/^\d+$/.test(t) ? String(Number(t)) : t));
 }
 
+/** One machine, however its number is written: "moulder-7", "Moulder 07" and "moulder-07" give the same key. */
+export const machineKey = (m) => tokens(m).join(' ');
+
+/** Issues with each machine spelt one way: the spelling used most (the longer one on a tie), so Moulder-7 and Moulder-07 are one machine. */
+export function sameSpelling(issues) {
+  const uses = new Map();
+  for (const { machine } of issues) if (machine) uses.set(machine, (uses.get(machine) ?? 0) + 1);
+  const best = new Map();
+  for (const [name, n] of uses) {
+    const key = machineKey(name);
+    const now = best.get(key);
+    if (!now || n > uses.get(now) || (n === uses.get(now) && name.length > now.length)) best.set(key, name);
+  }
+  return issues.map((i) => (i.machine ? { ...i, machine: best.get(machineKey(i.machine)) } : i));
+}
+
+/** The ways a machine's number is commonly written in a label: moulder-7 and moulder-07. */
+export function spellings(machine) {
+  const [, name, num] = /^(.*?)[-_]?0*(\d+)$/.exec(machine) ?? [];
+  return [...new Set([machine, ...(num ? [`${name}-${num}`, `${name}-${num.padStart(2, '0')}`] : [])])];
+}
+
 /** True when the query names this machine, or a family it belongs to ("conveyor" → conveyor-2). */
 export function machineMatches(query, machine) {
   const q = tokens(query);

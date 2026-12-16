@@ -12,7 +12,7 @@ import { demoNotes } from '../lib/demoStory.js';
 import { rememberNew } from '../services/fresh.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { AccessError, UNCHECKED, checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
-import { createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
+import { plantLines, createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, removeMyNote, takeTurn } from '../services/turn.js';
@@ -306,7 +306,7 @@ define('translateNotes', async ({ payload, context }) => {
  */
 define('createItem', async ({ payload, context }) => {
   await requireBrowse(context.accountId, { write: true });
-  const item = validateItem(payload, { lines: CONFIG.lines });
+  const item = validateItem(payload, { lines: await plantLines(payload?.line) });
   await requireCreate(context.accountId);
   const by = (await getDisplayName(context.accountId)) ?? undefined;
   const created = await createPlantIssue((opts) => itemFields(item, { projectKey: CONFIG.projectKey, by, ...opts }));

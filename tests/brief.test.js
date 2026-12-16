@@ -252,3 +252,11 @@ test('an issue changed after the shift ended is not reported as "no update last 
   const brief = buildBrief({ issues: [untouched, later].map((r) => normaliseIssue(r)), shift, now: new Date(shift.end.getTime() + 3600000) });
   assert.deepEqual(brief.open.map((i) => i.quiet).sort(), [false, true]);
 });
+
+test('lines keep one order: the plant\'s own, then others by name, "No line" last (#225)', () => {
+  const on = (line, labels) => raw({ line, labels, opened: at(1) });
+  const noLine = on('x', ['safety']);
+  noLine.fields.components = [];
+  const brief = buildBrief({ issues: [on('Line 10', ['line-down']), noLine, on('Line 4', []), on('Line 3', [])].map((r) => normaliseIssue(r)), shift });
+  assert.deepEqual(brief.lines.map((l) => l.line), ['Line 1', 'Line 2', 'Line 3', 'Line 4', 'Line 10', 'No line']);
+});

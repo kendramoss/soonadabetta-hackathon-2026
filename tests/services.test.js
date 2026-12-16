@@ -362,18 +362,20 @@ test('read ticks refuse bad issue keys and unknown shifts', async () => {
 });
 
 test('plant memory for one issue: same machine, same kind, earlier, newest fix first', () => {
-  const issue = { key: 'PLANT-25', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
+  const issue = { key: 'PLANT-25', summary: 'Moulder-07 overheating', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
   const past = [
-    { key: 'PLANT-34', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
-    { key: 'PLANT-35', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
-    { key: 'PLANT-36', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
-    { key: 'PLANT-37', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-34', summary: 'Moulder-07 tripped on zone 3 temperature', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
+    { key: 'PLANT-35', summary: 'Moulder-07 overheating, zone 3', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
+    { key: 'PLANT-36', summary: 'Moulder-07 hot surface', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-37', summary: 'Dryer-2 overheating', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
   ];
   const memory = memoryFor(issue, past, new Date('2026-12-08T03:00:00Z'));
   assert.equal(memory.count, 2);
   assert.equal(memory.last.key, 'PLANT-34');
   assert.equal(memory.last.fix, 'Replaced TC-3.');
   assert.equal(memoryFor({ ...issue, machine: null }, past, new Date()), null);
+  assert.equal(memoryFor({ ...issue, summary: 'Moulder-07 slow ejector, cavity 4' }, past, new Date('2026-12-08T03:00:00Z')), null, 'another fault on the machine is not the same one (#225)');
+  assert.equal(memoryFor({ ...issue, machine: 'moulder-7' }, past, new Date('2026-12-08T03:00:00Z')).count, 2, 'moulder-7 is Moulder-07');
 });
 
 test('the issue glance says when an issue is not in the plant project', async () => {
@@ -688,8 +690,8 @@ test('demo setup puts the made-up photos on the oil leak and Moulder-07, and onl
 
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
-  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: new Date(now - 40 * 86400000).toISOString() });
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: new Date(now - 40 * 86400000).toISOString() });
   const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
   jira = laggingJira([open, fixed], [deleted]);
   const context = { accountId: 'acc-1' };
@@ -747,8 +749,8 @@ test('new issues are read by ID for a day, once each, and only from this plant (
 test('new issues are found by key and in past fixes while the search is behind (#183)', async () => {
   const now = new Date();
   const ago = (days) => new Date(now - days * 86400000).toISOString();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: ago(0.1) });
-  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: ago(40) });
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: ago(0.1) });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: ago(40) });
   const deleted = [];
   const lagging = laggingJira([open, fixed]);
   jira = (call) => {

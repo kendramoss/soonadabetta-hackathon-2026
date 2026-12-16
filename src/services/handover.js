@@ -6,7 +6,8 @@ import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, proj
 import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
-import { findSimilar } from '../lib/similar.js';
+import { findSimilar, sameProblem } from '../lib/similar.js';
+import { machineKey, sameSpelling, spellings } from '../lib/match.js';
 import { machineName } from '../lib/noteFormat.js';
 import { takePeople } from '../lib/people.js';
 
@@ -65,13 +66,14 @@ export async function searchWithNew(jql, { max, fresh } = {}) {
 async function pastFixes(machines, siteUrl, fresh) {
   // Labels come from issues anyone in the project can edit: escape backslashes as well as quotes,
   // or a label ending in \ would end the string early and change the search.
-  const labels = machines.map((m) => `"machine-${m.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  const labels = [...new Set(machines.flatMap(spellings))].map((m) => `"machine-${m.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
   try {
     const raw = await searchWithNew(
       `project = "${CONFIG.projectKey}" AND statusCategory = Done AND labels in (${labels}) ORDER BY resolved DESC`,
       { max: 100, fresh },
     );
-    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && machines.includes(i.machine));
+    const keys = new Set(machines.map(machineKey));
+    return raw.map((r) => normaliseIssue(r, siteUrl)).filter((i) => i.done && i.machine && keys.has(machineKey(i.machine)));
   } catch (err) {
     console.warn('Machine history lookup failed', err);
     return null;
@@ -92,13 +94,19 @@ async function attachMachineHistory(brief, siteUrl, now, fresh) {
   return { ...brief, open: withMemory(brief.open), mustKnow: withMemory(brief.mustKnow), carryOvers: withMemory(brief.carryOvers) };
 }
 
+/** Same machine, same kind and the same problem: a belt jam is no guide to fixing an oil leak. */
+const samePast = (p, issue) =>
+  !!p.machine &&
+  machineKey(p.machine) === machineKey(issue.machine) &&
+  sameKind(p.category, issue.category) &&
+  sameProblem(p.summary ?? '', issue.summary ?? '', issue.machine);
+
 /** This machine's earlier fixes for the same kind of problem, before this issue was raised. */
 export function memoryFor(issue, past, now) {
   if (!issue.machine) return null;
   const cutoff = now.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000;
   const before = past
-    // Same machine and the same kind of problem: a belt jam is no guide to fixing an oil leak.
-    .filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category) && p.key !== issue.key)
+    .filter((p) => p.key !== issue.key && samePast(p, issue))
     .filter((p) => !p.openedAt || new Date(p.openedAt).getTime() >= cutoff)
     .filter((p) => !issue.openedAt || !p.openedAt || new Date(p.openedAt) < new Date(issue.openedAt))
     .sort((a, b) => new Date(b.resolvedAt ?? b.openedAt) - new Date(a.resolvedAt ?? a.openedAt));
@@ -148,7 +156,7 @@ export async function issueMemory(issueKey, { now = new Date() } = {}) {
   const memory = issue.machine && past ? memoryFor(issue, past, now) : null;
   // Rule matches are shown already: "looks like" adds only the others.
   const ruleKeys = issue.machine && past
-    ? past.filter((p) => p.machine === issue.machine && sameKind(p.category, issue.category)).map((p) => p.key)
+    ? past.filter((p) => samePast(p, issue)).map((p) => p.key)
     : [];
   const similar = await similarPast(issue, { siteUrl, exclude: ruleKeys });
   return { inPlant: true, machine: machineName(issue.machine), memory: takePeople(memory).value, lookupFailed: !past, similar };
@@ -177,7 +185,7 @@ async function readHandover(shift, { now = new Date() } = {}) {
   }
   // Mapped before the site address is known, so each url is still only "/browse/KEY".
   const site = siteUrl.replace(/\/$/, '');
-  const issues = found.map((i) => ({ ...i, url: `${site}${i.url}` }));
+  const issues = sameSpelling(found).map((i) => ({ ...i, url: `${site}${i.url}` }));
   // Past the search limit, ask Jira how many open items were not read, so the handover can say so.
   let unread = 0;
   if (more) {

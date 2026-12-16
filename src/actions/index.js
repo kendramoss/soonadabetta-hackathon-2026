@@ -1,6 +1,6 @@
 // Rovo actions. The same functions back the Rovo agent and the MCP tools.
 import { CONFIG } from '../lib/config.js';
-import { normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
+import { NO_LINE, normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
 import { freshBrief, previewHandover, searchWithNew, similarPast } from '../services/handover.js';
 import { getSiteUrl } from '../services/jira.js';
@@ -42,7 +42,7 @@ export async function shiftBrief(payload = {}) {
   return { ...summariseForAgent(brief), turn, inProgress, now: formatLocal(now) };
 }
 
-const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== 'Unassigned');
+const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== NO_LINE);
 
 /** Everything still open at the last handover, longest-open first. Optional line filter. */
 export async function carryOvers(payload = {}) {
