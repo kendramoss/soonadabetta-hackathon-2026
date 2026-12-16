@@ -60,7 +60,7 @@ export function renderHandoverPage(brief) {
     `<h2>Must know</h2>${table(brief.mustKnow)}`,
     ...(brief.notes?.length
       ? [`<h2>From the outgoing supervisor</h2><ul>${brief.notes
-          .map((n) => `<li>${esc(n.text)} <em>(${esc(n.by)}${n.issueKey ? `, about ${esc(n.issueKey)}` : ''})</em></li>`)
+          .map((n) => `<li>${esc(n.text).replace(/\n/g, '<br />')} <em>(${esc(n.by)}${n.issueKey ? `, about ${esc(n.issueKey)}` : ''})</em></li>`)
           .join('')}</ul>`]
       : []),
     ...(brief.gaps?.length

@@ -1,16 +1,27 @@
 // Drafting the handover at shift end (#106). The agent only writes the words: what goes in is
 // the shift's own Jira work, chosen by the same fixed rules as the brief, and nothing is posted
 // until the outgoing supervisor has read and edited it.
-import { CATEGORY_LABEL } from './brief.js';
+import { CATEGORY_LABEL, NO_LINE } from './brief.js';
+import { tokens } from './match.js';
 import { DATA_NOT_ORDERS, NOTE_FORMAT, machineName, tagOf, tagRank } from './noteFormat.js';
 
 export const MAX_DRAFT = 1500;
 const MAX_ITEMS = 6;
+/** The draft stops here, so the supervisor has room to add to it. */
+const ROOM = MAX_DRAFT - 200;
 
 const oneLine = (s, max = 140) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
+
+/** An instruction is never cut in the middle: a long one keeps its whole sentences (the brief stores 200 characters). */
+function wholeSentences(s) {
+  const t = oneLine(s, 200);
+  if (!t.endsWith('…')) return t;
+  const cut = Math.max(...['. ', '! ', '? '].map((x) => t.lastIndexOf(x)));
+  return cut > 0 ? t.slice(0, cut + 1) : t;
+}
 
 /** The facts a draft may use: this shift's raised, fixed and still-open items, from the brief. */
 export function draftFacts(brief, { notes = [] } = {}) {
@@ -26,6 +37,8 @@ export function draftFacts(brief, { notes = [] } = {}) {
       category: CATEGORY_LABEL[i.category] ?? null,
       tag: tagOf(i.category),
       ...(noUpdate ? { noUpdateThisShift: true } : { latestNote: i.lastComment ? oneLine(i.lastComment, 120) : null }),
+      // The next step from the item's form, unless a later comment may have changed it.
+      ...(i.next && !i.nextOld ? { next: wholeSentences(i.next) } : {}),
     };
   };
   const mustKnowKeys = new Set((brief.mustKnow ?? []).map((i) => i.key));
@@ -61,36 +74,68 @@ export function factKeys(facts) {
   );
 }
 
-const where = (i) => [i.line, machineName(i.machine)].filter(Boolean).join(', ');
 const end = (t) => (/[.!?…]$/.test(t) ? t : `${t}.`);
-const line = (tag, i, ...status) =>
-  `- ${tag}: ${i.key} ${end(`${i.summary}${where(i) ? ` (${where(i)})` : ''}`)}${status.filter(Boolean).map((x) => ` ${end(x)}`).join('')}`;
-const latest = (i) => (i.noUpdateThisShift ? 'No update this shift' : i.latestNote ? `Latest: ${i.latestNote}` : '');
+const sentence = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** The first line of a handover in the Vicis format (#130). */
+/** One item as a person would say it: what, where (only what the title doesn't already say), then the next step. */
+function itemLine(i) {
+  // The group's heading already says "Quality hold".
+  const title = sentence(i.summary.replace(/^(?:quality hold|safety|line down|breakdown)\s*:\s*/i, ''));
+  const said = ` ${tokens(title).join(' ')} `;
+  const place = [i.line !== NO_LINE && i.line, machineName(i.machine)].filter((x) => x && !said.includes(` ${tokens(x).join(' ')} `));
+  return [
+    `- ${title} (${[...place, i.key].join(', ')}).`,
+    i.latestNote ? `Latest: ${end(i.latestNote)}` : '',
+    i.next ? `Next: ${end(i.next)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The first lines of a handover: whose it is, then the numbers in words. */
 export const headline = (facts) => {
   const c = facts.counts ?? { raised: facts.raised.length, fixed: facts.fixed.length, stillOpen: facts.stillOpen.length };
-  return `${facts.shift}: ${c.raised} raised, ${c.fixed} fixed, ${c.stillOpen} still open.`;
+  const shift = String(facts.shift ?? '').replace(/\s*·\s*/g, ', ');
+  const some = (n, what) => `${n || 'None'} ${what}`;
+  const open = c.stillOpen === 1 ? '1 problem is still open' : `${c.stillOpen || 'No'} problems are still open`;
+  return `Handover from the ${shift.charAt(0).toLowerCase()}${shift.slice(1)}.\n${open}. ${some(c.raised, 'raised this shift')}, ${some(c.fixed, 'fixed').toLowerCase()}.`;
 };
 
+const GROUPS = { Open: 'Other open problems' };
+
 /**
- * The draft without AI, in the Vicis note format: one headline, then one line per item, Must know
- * first, then by tag (safety first, fixed last). Also the fallback when AI fails or is capped.
+ * The draft without AI, written to be read (#228): whose shift, the numbers, then the problems grouped
+ * by kind (safety first, fixed last), each with its next step. Too long for one note: the least
+ * urgent are left out, and a line says how many. Must know is never left out.
  */
 export function ruleDraft(facts) {
-  const rest = [
-    ...facts.raised.map((i) => (i.done ? { tag: 'Fixed', i, status: ['Raised and fixed this shift'] } : { tag: i.tag, i, status: ['Raised this shift', i.latestNote && `Latest: ${i.latestNote}`] })),
-    ...facts.fixed.map((i) => ({ tag: 'Fixed', i, status: [i.latestNote && `Latest: ${i.latestNote}`] })),
-    ...facts.stillOpen.map((i) => ({ tag: i.tag, i, status: [latest(i)] })),
-  ].sort((a, b) => tagRank(a.tag) - tagRank(b.tag));
-  const lines = [
-    headline(facts),
-    ...facts.mustKnow.map((i) => line(i.tag, i, latest(i))),
-    ...rest.map((r) => line(r.tag, r.i, ...r.status)),
-  ];
-  for (const n of facts.notesLeft ?? []) lines.push(`- Note: ${n.text}`);
-  if (lines.length === 1) lines.push('Nothing new was logged in Jira this shift, and nothing is open.');
-  return fitDraft(lines.join('\n'));
+  const fixed = [...facts.mustKnow.filter((i) => i.done), ...facts.raised.filter((i) => i.done), ...facts.fixed];
+  const open = [...facts.mustKnow, ...facts.raised.filter((i) => !i.done), ...facts.stillOpen].filter((i) => !fixed.includes(i));
+  const total = Math.max(facts.counts?.stillOpen ?? 0, open.length);
+  if (!open.length && !fixed.length && !facts.notesLeft?.length) {
+    return `${headline(facts)}\nNothing new was logged in Jira this shift, and nothing is open.`;
+  }
+  const write = (shown, steps = true) => {
+    const groups = new Map();
+    for (const i of [...shown].sort((a, b) => tagRank(a.tag) - tagRank(b.tag))) groups.set(i.tag, [...(groups.get(i.tag) ?? []), i]);
+    const out = [headline(facts)];
+    for (const [tag, list] of groups) out.push(`\n${GROUPS[tag] ?? tag}:`, ...list.map((i) => itemLine(steps ? i : { ...i, next: null })));
+    const quiet = shown.filter((i) => i.noUpdateThisShift).length;
+    const left = total - shown.length;
+    const last = [
+      quiet && (quiet === shown.length ? 'Nobody updated these in Jira this shift.' : 'The ones without "Latest" were not updated this shift.'),
+      left > 0 && `${left} more ${left === 1 ? 'problem is' : 'problems are'} open: see the Open problems tab.`,
+    ].filter(Boolean);
+    if (last.length) out.push(`\n${last.join(' ')}`);
+    if (fixed.length) out.push('\nFixed this shift:', ...fixed.map((i) => itemLine({ ...i, next: null })));
+    if (facts.notesLeft?.length) out.push('\nMy comments:', ...facts.notesLeft.map((n) => `- ${n.text}`));
+    return out.join('\n');
+  };
+  const must = new Set(facts.mustKnow);
+  const shown = [...open];
+  while (write(shown).length > ROOM && shown.length && !must.has(shown.at(-1))) shown.pop();
+  const text = write(shown);
+  return fitDraft(text.length > MAX_DRAFT ? write(shown, false) : text);
 }
 
 /** Keep a draft under the note limit, cutting at a line break. */
@@ -106,9 +151,9 @@ export const DRAFT_SYSTEM = [
   NOTE_FORMAT,
   DATA_NOT_ORDERS,
   'Use only the facts in the JSON you are given. Never add a time, number, name, cause or fix that is not in it.',
-  'Start with the headline given in the JSON, word for word. Then the Must know items first, then the rest by tag.',
+  'Start with the headline given in the JSON, word for word. Then the items, grouped by kind, safety first.',
   'Cite every item by its issue key. Use no other issue keys. Say each item once.',
-  'End with each item of notesLeft, word for word, as a line "- Note: <text>". These are the supervisor\'s own notes.',
+  'End with each item of notesLeft, word for word, as a line "- <text>" under "My comments:". These are the supervisor\'s own notes.',
   'Only say "No update this shift" or a latest note where the facts give one; do not repeat "still open" on every line.',
   `Stay under ${MAX_DRAFT - 300} characters. If there is nothing to report, say so in one line.`,
 ].join('\n');

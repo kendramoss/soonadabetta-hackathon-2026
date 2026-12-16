@@ -858,7 +858,7 @@ function PhotoSlide({ photo, onOpen }) {
 }
 
 /** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
-function Photos({ issue, lead = false, strip = false, button = false, max = Infinity }) {
+function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   const [open, setOpen] = useState(-1);
   const [slide, setSlide] = useState(0);
   const all = issue?.photos ?? [];
@@ -869,16 +869,6 @@ function Photos({ issue, lead = false, strip = false, button = false, max = Infi
   // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
   const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
   const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
-  if (button) {
-    return (
-      <Inline>
-        <Button spacing="compact" onClick={() => setOpen(0)}>
-          {plural(all.length, 'photo')}
-        </Button>
-        {modal}
-      </Inline>
-    );
-  }
   if (strip) {
     return (
       <Stack space="space.050">
@@ -1168,7 +1158,8 @@ function NoteText({ note }) {
   return (
     <Stack space="space.025">
       {note.text.split('\n').map((line, i) => (
-        <Text key={i}>{line}</Text>
+        // A group's name, such as "Safety:", stands out from the lines under it.
+        <Text key={i}>{/^[^-].{0,40}:$/.test(line) ? <Strong>{line}</Strong> : line}</Text>
       ))}
     </Stack>
   );
@@ -2130,6 +2121,8 @@ function BoardCard({ issue, live = false, showLine = false }) {
           <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
+        {/* The picture itself, not a button: on the floor it says more than the text (#229). */}
+        <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
           {[showLine && issue.line, !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
@@ -2147,7 +2140,6 @@ function BoardCard({ issue, live = false, showLine = false }) {
             May be the same problem: <IssueLink issueKey={a.key} url={a.url} inText /> {a.summary}
           </Text>
         ))}
-        <Photos issue={issue} button />
       </Stack>
     </Box>
   );

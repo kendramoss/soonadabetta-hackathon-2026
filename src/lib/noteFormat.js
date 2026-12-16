@@ -8,13 +8,13 @@ export const MAX_NOTE = 500;
 // The format, in words: shown to people, given to our AI and to a plant's own agent.
 export const NOTE_FORMAT = [
   'Vicis note format:',
-  '- A handover starts with one line: the shift, then how many items were raised, fixed and are still open.',
-  '- One item per line: "- Tag: KEY what happened (line, machine). What is next."',
-  '- Tags, in this order: Safety, Line down, Quality hold, Breakdown, Open, Fixed.',
+  '- A handover starts with whose shift it is, then how many problems are open, raised and fixed.',
+  '- Then the problems grouped by kind, each group under one line such as "Safety:". Order: Safety, Line down, Quality hold, Breakdown, Other open problems, Fixed this shift.',
+  '- One problem per line: "- What is wrong (line, machine, KEY). Next: what to do." Say each fact once.',
   '- A note about one item starts with its tag and key: "Safety: PLANT-218 ...".',
   '- Plain, short English sentences for readers whose first language may not be English.',
   '- 24-hour times (16:00), machine names as Jira writes them (Moulder-07), lines as "Line 3".',
-  '- No abbreviations, slang, jokes, headings, bold or markdown.',
+  '- No abbreviations, slang, jokes, bold or markdown.',
 ].join('\n');
 
 const TAG_ORDER = ['Safety', 'Line down', 'Quality hold', 'Breakdown', 'Open', 'Fixed'];

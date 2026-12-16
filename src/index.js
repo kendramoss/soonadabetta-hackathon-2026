@@ -118,7 +118,7 @@ export const actionDraftHandover = safe(async (_payload, accountId) => {
       'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
       'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
       'text as note and draftedByVicis true. Posting it replaces their earlier notes for this shift (replaces says how ' +
-      'many); they are in the draft as "Note:" lines, so tell the person.',
+      'many); they are in the draft under "My comments:", so tell the person.',
   };
 });
 
