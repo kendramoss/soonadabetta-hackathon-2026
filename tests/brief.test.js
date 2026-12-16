@@ -241,3 +241,14 @@ test('photos added by the app (the demo setup) say Demo photo, with no app name 
   const [q] = photosOf([{ id: 8, filename: 'oil-leak-conveyor-2-demo.jpg', mimeType: 'image/jpeg', author: { displayName: 'Someone' } }]);
   assert.equal(q.demo, true);
 });
+
+test('an issue changed after the shift ended is not reported as "no update last shift"', () => {
+  n = 0;
+  const untouched = raw({ labels: ['task'], opened: at(-30) });
+  untouched.fields.updated = at(-20);
+  const later = raw({ labels: ['task'], opened: at(-30) });
+  later.fields.updated = shift.end.toISOString(); // Jira forgets any earlier change
+  for (const r of [untouched, later]) if (r.properties?.vicis) delete r.properties.vicis.occurredAt;
+  const brief = buildBrief({ issues: [untouched, later].map((r) => normaliseIssue(r)), shift, now: new Date(shift.end.getTime() + 3600000) });
+  assert.deepEqual(brief.open.map((i) => i.quiet).sort(), [false, true]);
+});

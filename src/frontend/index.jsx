@@ -2309,7 +2309,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const [find, setFind] = useState(NO_FILTER);
   const [by, setBy] = useState('urgent');
@@ -2334,6 +2334,10 @@ function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) }));
   const loose = sorted.filter((i) => !i.line);
   if (loose.length) columns.push({ name: 'No line', line: null, items: loose });
+  // Up to four lines fit side by side; a bigger plant gets rows of three.
+  const perRow = columns.length > 4 ? 3 : columns.length;
+  const columnRows = [];
+  for (let n = 0; n < columns.length; n += perRow) columnRows.push(columns.slice(n, n + perRow));
   const controls = (
     <Inline key={formKey} space="space.100">
       <Box xcss={searchBox}>
@@ -2391,43 +2395,45 @@ function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   return (
     <Stack space="space.200">
       {controls}
-      <Inline space="space.100" alignBlock="start">
-        {columns.map((c) => (
-          <Box key={c.name} xcss={columnFor(columns.length)}>
-            <Stack space="space.100">
-              <Inline space="space.100" alignBlock="center" spread="space-between">
-                <Inline space="space.075" alignBlock="center">
-                  <Strong>{c.name}</Strong>
-                  <Text color="color.text.subtle">{String(c.items.length)}</Text>
+      {columnRows.map((row) => (
+        <Inline key={row[0].name} space="space.100" alignBlock="start">
+          {row.map((c) => (
+            <Box key={c.name} xcss={columnFor(perRow)}>
+              <Stack space="space.100">
+                <Inline space="space.100" alignBlock="center" spread="space-between">
+                  <Inline space="space.075" alignBlock="center">
+                    <Strong>{c.name}</Strong>
+                    <Text color="color.text.subtle">{String(c.items.length)}</Text>
+                  </Inline>
+                  {c.line ? <LineTag line={c.line} /> : null}
                 </Inline>
-                {c.line ? <LineTag line={c.line} /> : null}
-              </Inline>
-              {machines[c.name]?.length ? (
-                <Text size="small" color="color.text.subtle">
-                  {`Machines: ${machines[c.name].map(cap).join(', ')}`}
-                </Text>
-              ) : null}
-              {c.items.length ? (
-                columnItems(c.items).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
-              ) : (
-                <Text size="small" color="color.text.subtle">
-                  Nothing open.
-                </Text>
-              )}
-              {c.items.length > columnItems(c.items).length ? (
-                <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
-                  {`See all ${c.items.length}`}
-                </Button>
-              ) : null}
-              {onAdd && c.name !== 'No line' ? (
-                <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-                  + Add item
-                </Button>
-              ) : null}
-            </Stack>
-          </Box>
-        ))}
-      </Inline>
+                {machines[c.name]?.length ? (
+                  <Text size="small" color="color.text.subtle">
+                    {`Machines: ${machines[c.name].map(cap).join(', ')}`}
+                  </Text>
+                ) : null}
+                {c.items.length ? (
+                  columnItems(c.items).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
+                ) : (
+                  <Text size="small" color="color.text.subtle">
+                    Nothing open.
+                  </Text>
+                )}
+                {c.items.length > columnItems(c.items).length ? (
+                  <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
+                    {`See all ${c.items.length}`}
+                  </Button>
+                ) : null}
+                {onAdd && (canAdd ?? names).includes(c.name) ? (
+                  <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
+                    + Add item
+                  </Button>
+                ) : null}
+              </Stack>
+            </Box>
+          ))}
+        </Inline>
+      ))}
     </Stack>
   );
 }
@@ -2482,7 +2488,8 @@ function App({ onAskVicis }) {
     }
   };
 
-  const run = async (name, payload, label) => {
+  /** `form`: the call comes from a form that stays open on failure, so its own button is the retry. */
+  const run = async (name, payload, label, { form = false } = {}) => {
     setBusy(name);
     setError(null);
     try {
@@ -2490,7 +2497,7 @@ function App({ onAskVicis }) {
     } catch (err) {
       const message = friendly(label, err);
       // Retrying can't fix a refused permission or a bad input.
-      const retry = userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
+      const retry = form || userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
       setError({ message, retry });
       return null;
     } finally {
@@ -2712,7 +2719,7 @@ function App({ onAskVicis }) {
     }
   };
   const saveNote = async ({ photos = [], ...note }) => {
-    const result = await run('leaveNote', note, 'saving the comment');
+    const result = await run('leaveNote', note, 'saving the comment', { form: true });
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
     if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
@@ -2731,23 +2738,23 @@ function App({ onAskVicis }) {
   };
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
   const draftNote = () =>
-    run('draftHandover', undefined, 'drafting the handover').then((result) =>
+    run('draftHandover', undefined, 'drafting the handover', { form: true }).then((result) =>
       apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() }, ai: result.ai }),
     );
   const postDraft = (text) => saveNote({ text, drafted: true });
   const tidyNote = async (note) => {
-    const result = await run('tidyNote', note, 'tidying the comment');
+    const result = await run('tidyNote', note, 'tidying the comment', { form: true });
     if (!result) return null;
     setData((d) => ({ ...d, ai: result.ai }));
     return result.tidy;
   };
   const translate = async (language) => {
-    const result = await run('translateNotes', { language }, 'translating the comments');
+    const result = await run('translateNotes', { language }, 'translating the comments', { form: true });
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
   const createItem = async ({ photos = [], ...item }) => {
-    const result = await run('createItem', item, 'adding the item');
+    const result = await run('createItem', item, 'adding the item', { form: true });
     if (!result) return;
     const { saved } = await addPhotos(result.key, photos);
     setAdding(null);
@@ -2756,7 +2763,7 @@ function App({ onAskVicis }) {
     loadCurrent();
   };
   const saveSettings = async (settings) => {
-    const result = await run('saveSettings', settings, 'saving Plant settings');
+    const result = await run('saveSettings', settings, 'saving Plant settings', { form: true });
     // New time zone or project: load the board again (the server has already rebuilt the handover).
     if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
   };
@@ -2906,7 +2913,7 @@ function App({ onAskVicis }) {
           read={
             <Stack space="space.150">
               <Text size="small" color="color.text.subtle">
-                {live ? `Live from Jira, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
+                {live ? `Live from Jira, ${formatTime(live.generatedAt, tz)}` : 'Loading…'}
               </Text>
               {!live && brief.storedTrim?.dropped ? (
                 <Text size="small" color="color.text.subtle">
@@ -2916,7 +2923,7 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={(line) => openAdd(line)} />
             </Stack>
           }
           act={
@@ -3088,8 +3095,8 @@ function App({ onAskVicis }) {
         shouldUnmountTabPanelOnChange={false}
         defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
         onChange={(index) => {
-          // End of shift and Open items both show this shift so far: load it without another click.
-          if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
+          // End of shift and Open items both show this shift so far: read it again when it's over a minute old.
+          if (['end', 'lines'].includes(tabs[index]?.id) && busy !== 'currentShift' && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) loadCurrent();
           // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
           if (tabs[index]?.id === 'end') readNotes();
           // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.

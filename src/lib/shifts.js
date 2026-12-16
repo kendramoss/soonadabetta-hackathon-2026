@@ -43,11 +43,16 @@ export function zoneLabel(cfg = CONFIG, at = new Date()) {
   return part?.value ?? cfg.timeZone;
 }
 
-/** UTC timestamp of local midnight for the local day containing `ms`. */
-function localMidnightUtc(ms, cfg) {
-  const local = ms + offsetAt(ms, cfg);
-  const midnightLocal = Math.floor(local / DAY) * DAY;
-  return midnightLocal - offsetAt(midnightLocal - offsetAt(ms, cfg), cfg);
+/** Local midnight of the plant's day containing `ms`, as wall-clock time (UTC numbers, no offset). */
+const localDay = (ms, cfg) => Math.floor((ms + offsetAt(ms, cfg)) / DAY) * DAY;
+
+/**
+ * The UTC timestamp at which the plant's clocks show `wall`. Worked out for each boundary, because a
+ * night the clocks change is an hour shorter or longer: the next shift still starts at 07:00.
+ */
+function wallToUtc(wall, cfg) {
+  const guess = wall - offsetAt(wall, cfg);
+  return wall - offsetAt(guess, cfg);
 }
 
 function pad(n) {
@@ -60,10 +65,10 @@ export function localDateString(ms, cfg = CONFIG) {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 }
 
-function instance(shift, dayStartUtc, cfg) {
-  const start = dayStartUtc + shift.startHour * HOUR;
+function instance(shift, day, cfg) {
+  const start = wallToUtc(day + shift.startHour * HOUR, cfg);
   const crossesMidnight = shift.endHour <= shift.startHour;
-  const end = dayStartUtc + (crossesMidnight ? DAY : 0) + shift.endHour * HOUR;
+  const end = wallToUtc(day + (crossesMidnight ? DAY : 0) + shift.endHour * HOUR, cfg);
   return {
     id: shift.id,
     name: shift.name,
@@ -76,10 +81,10 @@ function instance(shift, dayStartUtc, cfg) {
 /** The shift in progress at `date`. */
 export function getShiftAt(date = new Date(), cfg = CONFIG) {
   const t = date.getTime();
-  const today = localMidnightUtc(t, cfg);
-  for (const dayStart of [today, today - DAY]) {
+  const today = localDay(t, cfg);
+  for (const day of [today, today - DAY]) {
     for (const shift of cfg.shifts) {
-      const inst = instance(shift, dayStart, cfg);
+      const inst = instance(shift, day, cfg);
       if (inst.start.getTime() <= t && t < inst.end.getTime()) return inst;
     }
   }
@@ -105,9 +110,7 @@ export function getShiftByKey(key, cfg = CONFIG) {
   const [, y, m, d, id] = match;
   const shift = cfg.shifts.find((s) => s.id === id);
   if (!shift) return null;
-  const noonUtc = Date.UTC(+y, +m - 1, +d, 12);
-  const dayStartUtc = Date.UTC(+y, +m - 1, +d) - offsetAt(noonUtc, cfg);
-  return instance(shift, dayStartUtc, cfg);
+  return instance(shift, Date.UTC(+y, +m - 1, +d), cfg);
 }
 
 /** Resolve "latest" | "current" | "<shift key>" to a shift instance. */

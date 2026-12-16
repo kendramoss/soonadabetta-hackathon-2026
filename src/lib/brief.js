@@ -94,6 +94,8 @@ export function normaliseIssue(raw, siteUrl = '') {
     openedAt: prop.openedAt ?? f.created ?? null,
     lastActivityAt: activityTimes.reduce((a, t) => (!a || new Date(t) > new Date(a) ? t : a), null),
     activityTimes,
+    // Jira keeps only the latest change, so one made after the shift hides any made during it.
+    updatedAt: prop.occurredAt ? null : f.updated ?? null,
     resolvedAt: done ? prop.resolvedAt ?? f.resolutiondate ?? f.updated ?? null : null,
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
@@ -213,8 +215,9 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
         reason: reasonFor(i, start, end),
         shiftsOpen: shiftsOpen(i, end),
         isNew: !(ms(i.openedAt) < start),
-        // Gap check: carried in from an earlier shift and nobody touched it during this one.
-        quiet: !i.done && ms(i.openedAt) < start && !activeIn(i, start, end),
+        // Gap check: carried in from an earlier shift and nobody touched it during this one. Changed
+        // since the shift ended = we can't tell, so it isn't called out.
+        quiet: !i.done && ms(i.openedAt) < start && !activeIn(i, start, end) && !(ms(i.updatedAt) >= end),
       }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 

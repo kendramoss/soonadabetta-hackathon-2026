@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getShiftAt, getPreviousShift, getNextShift, getShiftByKey, resolveShift, shiftLabel } from '../src/lib/shifts.js';
+import { formatLocal, getShiftAt, getPreviousShift, getNextShift, getShiftByKey, resolveShift, shiftLabel } from '../src/lib/shifts.js';
+import { CONFIG } from '../src/lib/config.js';
 
 // Times are UTC; the plant runs on UTC+8 (MYT).
 const myt = (y, m, d, h, min = 0) => new Date(Date.UTC(y, m - 1, d, h - 8, min));
@@ -56,4 +57,26 @@ test('resolveShift selectors', () => {
 
 test('label is readable', () => {
   assert.equal(shiftLabel(getShiftByKey('2026-12-07-C')), 'Night shift · Mon 7 Dec, 23:00–07:00');
+});
+
+test('on the days the clocks change, shifts still start and end at the plant\'s wall-clock hours', () => {
+  for (const [timeZone, days] of [
+    ['America/Chicago', ['2026-03-07', '2026-03-08', '2026-11-01']],
+    ['Europe/London', ['2026-03-28', '2026-03-29', '2026-10-25']],
+    ['Europe/Berlin', ['2026-03-29', '2026-10-24', '2026-10-25']],
+  ]) {
+    const cfg = { ...CONFIG, timeZone };
+    for (const day of days) {
+      const [a, b, c] = ['A', 'B', 'C'].map((id) => getShiftByKey(`${day}-${id}`, cfg));
+      const hours = (s) => [s.start, s.end].map((d) => formatLocal(d, cfg).split(', ')[1]).join('-');
+      assert.deepEqual([a, b, c].map(hours), ['07:00-15:00', '15:00-23:00', '23:00-07:00'], `${timeZone} ${day}`);
+      // No gap and no overlap, and the same shift is found from a moment inside it.
+      assert.equal(a.end.getTime(), b.start.getTime());
+      assert.equal(b.end.getTime(), c.start.getTime());
+      for (const s of [a, b, c]) {
+        assert.equal(getShiftAt(s.start, cfg).key, s.key);
+        assert.equal(getShiftAt(new Date(s.end.getTime() - 1), cfg).key, s.key);
+      }
+    }
+  }
 });
