@@ -20,7 +20,7 @@
 
 **Your tasks, in order**
 
-1. [ ] Accept or reject the suggestions in the short version (pitch) and the long version (video script) ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
+1. [x] Accept or reject the suggestions in the short version (pitch) and the long version (video script) ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
 2. [ ] Decide the three layout questions: [#207](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/207), [#208](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/208), [#210](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/210)
 3. [ ] Say yes or no to a production release, so judges get the newest board
 4. [ ] Ask 3 to 5 people to try Vicis cold, ideally one who has worked shifts ([#159](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159))
