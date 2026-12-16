@@ -2855,15 +2855,9 @@ function App({ onAskVicis }) {
       label: 'Settings',
       panel: (
         <TwoPanel
-          readLabel="Status"
           actLabel="Your part"
           read={
             <Stack space="space.300">
-              <Section title="Up to date">
-                <Text>
-                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
-                </Text>
-              </Section>
               {isAdmin && data.settings ? (
                 <PlantSettings
                   settings={data.settings}
@@ -2905,9 +2899,9 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <Section title="Refresh">
-                <Text size="small" color="color.text.subtle">
-                  Just changed an issue in Jira and want to see it on the board now?
+              <Section title="Up to date">
+                <Text>
+                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
                 </Text>
                 <Inline>
                   <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
