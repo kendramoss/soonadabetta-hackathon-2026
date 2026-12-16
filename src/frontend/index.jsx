@@ -87,10 +87,14 @@ const card = xcss({
 });
 
 // ── Two panels (#169): what you read on the left, what you do on the right ──
-// The left side scrolls in its own box, so the right panel stays beside whatever is being read
-// (#208). UI Kit has no sticky positioning. maxHeight, not height: a quiet shift stays short.
-const readPane = xcss({ flexGrow: 1, minWidth: '0', maxHeight: '560px', overflow: 'auto', paddingInlineEnd: 'space.150' });
+// No scroll box here: a fixed height cut the cards off at its bottom edge (#208).
+const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const actPane = xcss({
+  // Stays in view while the left side scrolls (#208). Not in the UI Kit docs: if Jira ignores it,
+  // the panel scrolls away with the page.
+  position: 'sticky',
+  top: 'space.200',
+  insetBlockStart: 'space.200',
   width: '360px',
   // Same width on every tab: without this, a wide left panel squeezes it (#112).
   minWidth: '360px',
@@ -413,7 +417,7 @@ function PhotoGallery({ photos, onOpen }) {
 // all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
 // in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
 // says "+N more" so nobody misses that there are others.
-const SECTION_W = 708; // the left panel's box on a laptop screen (1280px and up), inside its padding and scrollbar
+const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
 const SECTION_THUMBS = 4;
 const SECTION_THUMB_GAP = 8; // space.100
 const SECTION_MAX_H = 460;
