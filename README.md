@@ -10,7 +10,7 @@
 | What | Where |
 |---|---|
 | Devpost page, the text to paste | [Short version](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#d79caada-a91d) |
-| Video script | [Long version and team notes](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#09571fc9-1bc7), near the end |
+| Video script and how to say it | [Video script](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#01c6e146-880a) |
 | Your story | [Guide](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#70b8b7a0-2662) |
 | Devpost updates | [Seven drafts](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#83fbbe1d-a40f) |
 | Architecture page | [Vicis Works architecture](https://claude.ai/artifact/AtBFPYs9HqR1881zQVCEA7) |
