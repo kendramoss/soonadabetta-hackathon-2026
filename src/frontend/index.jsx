@@ -1527,11 +1527,11 @@ function ShiftSoFar({ current, onLoad, busy }) {
       )}
       <Inline space="space.100">
         {items.length > 3 ? (
-          <Button appearance="subtle" onClick={() => setAll((v) => !v)}>
+          <Button onClick={() => setAll((v) => !v)}>
             {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
           </Button>
         ) : null}
-        <Button appearance="subtle" onClick={onLoad} isDisabled={!!busy}>
+        <Button onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
       </Inline>
