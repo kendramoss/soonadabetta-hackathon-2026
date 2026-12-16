@@ -1090,7 +1090,7 @@ function IssueRow({ issue, rank, showNext = false, showAge = true, quietText = '
       </Text>
       {showNext && issue.next ? (
         <Text>
-          <Strong>What to do:</Strong> {issue.next}
+          <Strong>{issue.nextOld ? 'What to do (when raised):' : 'What to do:'}</Strong> {issue.next}
         </Text>
       ) : null}
       {issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}

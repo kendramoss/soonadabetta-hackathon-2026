@@ -854,6 +854,21 @@ test('past the search limit: it stops there and points to Jira for the rest (#16
   assert.match(again.current.limitNote, /^Some open items are not in this handover/);
 });
 
+test('past the search limit, an old open safety item still comes first, by label or by issue type', async () => {
+  const old = (key, fields) => ({ key, fields: { summary: key, status: { name: 'To Do', statusCategory: { key: 'new' } }, labels: [], created: '2026-06-01T00:00:00Z', updated: '2026-06-01T00:00:00Z', ...fields } });
+  const latest = busyJira(1300);
+  jira = (call) => {
+    if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT', issueTypes: [{ name: 'Task' }, { name: 'Safety' }] } };
+    const jql = call.path === '/rest/api/3/search/jql' ? call.body.jql : '';
+    if (jql.includes('statusCategory != Done AND labels in ("safety", "line-down")')) return { body: { issues: [old('PLANT-9001', { labels: ['safety'] })] } };
+    if (jql.includes('issuetype in ("Safety")')) return { body: { issues: [old('PLANT-9002', { issuetype: { name: 'Safety' } }), old('PLANT-9001', { labels: ['safety'] })] } };
+    return latest(call);
+  };
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.deepEqual(current.mustKnow.slice(0, 2).map((i) => i.key).sort(), ['PLANT-9001', 'PLANT-9002']);
+  assert.equal(current.open.filter((i) => i.key === 'PLANT-9001').length, 1, 'found twice, shown once');
+});
+
 test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
   const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
   const shift = getPreviousShift(soon);

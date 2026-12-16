@@ -1,8 +1,8 @@
-import { CONFIG } from '../lib/config.js';
+import { CONFIG, parseCategoryLabels } from '../lib/config.js';
 import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brief.js';
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
-import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
+import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
 import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
@@ -18,6 +18,35 @@ function handoverJql() {
 // How many issues a handover reads and ranks (#168): 10 Jira calls at most. What it carries is
 // capped separately (limitBrief), so reading more does not make the stored handover bigger.
 export const SEARCH_MAX = 1000;
+
+/**
+ * Every open safety and line-down item, however long since anyone touched it. Asked only when the
+ * plant has more items than SEARCH_MAX, because the search above reads the latest updated ones and
+ * an old safety issue must still reach the Must know list. A failed search fails the handover:
+ * better the last one with its time than a new one that may be missing a hazard.
+ */
+async function urgentOpen(map) {
+  let own = {};
+  try {
+    own = parseCategoryLabels(CONFIG.categoryLabels);
+  } catch {
+    own = {};
+  }
+  const names = ['safety', 'line-down', ...Object.keys(own).filter((k) => ['safety', 'line-down'].includes(own[k]))];
+  const list = names.map((n) => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  const open = `project = "${CONFIG.projectKey}" AND statusCategory != Done AND`;
+  const [byLabel, byType] = await Promise.all([
+    searchPages(`${open} labels in (${list}) ORDER BY created ASC`, { max: SEARCH_MAX, map }),
+    // Jira refuses a search that names an issue type the site doesn't have: look the names up first.
+    issueTypeNames().then((types) => {
+      const known = types.filter((t) => names.includes(t.toLowerCase()));
+      return known.length
+        ? searchPages(`${open} issuetype in (${known.map((t) => `"${t.replace(/["\\]/g, '\\$&')}"`).join(', ')}) ORDER BY created ASC`, { max: SEARCH_MAX, map })
+        : { issues: [] };
+    }),
+  ]);
+  return [...byLabel.issues, ...byType.issues];
+}
 
 const HISTORY_DAYS = 120;
 
@@ -132,11 +161,20 @@ export const previewHandover = async (shift, opts) => (await readHandover(shift,
 async function readHandover(shift, { now = new Date() } = {}) {
   // First, because the search results are sorted out page by page as they arrive.
   const fresh = await newIssues(ISSUE_FIELDS, now);
+  const map = (r) => (fresh.skip(r) ? null : normaliseIssue(r));
   const [{ issues: searched, more }, siteUrl] = await Promise.all([
-    searchPages(handoverJql(), { max: SEARCH_MAX, map: (r) => (fresh.skip(r) ? null : normaliseIssue(r)) }),
+    searchPages(handoverJql(), { max: SEARCH_MAX, map }),
     getSiteUrl(),
   ]);
   const found = [...fresh.issues.map((r) => normaliseIssue(r)), ...searched.filter(Boolean)];
+  if (more) {
+    const have = new Set(found.map((i) => i.key));
+    for (const i of await urgentOpen(map)) {
+      if (!i || have.has(i.key)) continue;
+      have.add(i.key);
+      found.push(i);
+    }
+  }
   // Mapped before the site address is known, so each url is still only "/browse/KEY".
   const site = siteUrl.replace(/\/$/, '');
   const issues = found.map((i) => ({ ...i, url: `${site}${i.url}` }));

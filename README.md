@@ -25,7 +25,7 @@
 3. [x] Say yes or no to a production release (6.6.0, 16 Dec)
 4. [ ] Ask 3 to 5 people to try Vicis cold, ideally one who has worked shifts ([#159](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159))
 5. [ ] Retake Shift Board and Take the turn, then take the last two: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
-6. [ ] Record the video, upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
+6. [ ] Record the video with the [script and how to say it](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#01c6e146-880a), upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
 7. [ ] Check the video against the legal list, then comment **Approved** ([#138](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/138))
 8. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
 9. [ ] Post the Devpost updates you want to use ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
@@ -244,7 +244,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 174 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 175 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
@@ -330,7 +330,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 ## Limits and what's next
 
 - Vicis Works reads a plant's work from Jira. A plant that logs breakdowns only in a separate CMMS needs those issues in Jira first.
-- Each handover reads and ranks the 1,000 latest updated items and carries up to 300, Must know always included. Past that, it says how many open items are not in it.
+- Each handover reads and ranks the 1,000 latest updated items, plus every open safety and line-down item however old, and carries up to 300, Must know always included. Past that, it says how many open items are not in it.
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).

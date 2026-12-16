@@ -13,6 +13,7 @@ const clip = (s, n) => (typeof s === 'string' && s.length > n ? `${s.slice(0, n 
 function shorten(item) {
   const out = { ...item, lastComment: clip(item.lastComment, SHORT_TEXT) };
   delete out.next; // only Must know items show it, and those are never shortened
+  delete out.nextOld;
   if (item.seenBefore?.last) {
     out.seenBefore = { ...item.seenBefore, last: { ...item.seenBefore.last, fix: clip(item.seenBefore.last.fix, SHORT_TEXT) } };
   }

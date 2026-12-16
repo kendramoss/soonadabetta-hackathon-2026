@@ -126,6 +126,13 @@ export async function addComment(issueKey, text) {
 }
 
 /** Whether the plant's Jira project exists (the scheduler skips sites that haven't set it up). */
+/** The names of the plant project's issue types. */
+export async function issueTypeNames() {
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Reading the issue types failed (${res.status})`);
+  return ((await res.json()).issueTypes ?? []).map((t) => t.name).filter(Boolean);
+}
+
 export async function projectExists(projectKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: { Accept: 'application/json' } });
   return res.ok;

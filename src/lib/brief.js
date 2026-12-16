@@ -102,6 +102,8 @@ export function normaliseIssue(raw, siteUrl = '') {
     lastCommentBy: last?.author?.displayName ?? null,
     // What the next shift must do, shown on the board as each Must know item is read.
     next: clip(nextStepOf(f.description) ?? '', 200) || null,
+    // Someone has commented since it was raised, so the step may be out of date: the board says so.
+    nextOld: realComments.length > 0,
     photos: photosOf(f.attachment),
     // Whose names are above: taken off and kept once per handover before it is stored (#176).
     people: peopleOf(f.assignee, last?.author, ...photoFiles(f.attachment).map((a) => a.author)),
