@@ -21,7 +21,7 @@ import ForgeReconciler, {
   ModalTransition,
   Popup,
   Pressable,
-  ProgressTracker,
+  ProgressBar,
   RadioGroup,
   SectionMessage,
   Select,
@@ -85,7 +85,9 @@ const card = xcss({
 });
 
 // ── Two panels (#169): what you read on the left, what you do on the right ──
-const readPane = xcss({ flexGrow: 1, minWidth: '0' });
+// The left side scrolls in its own box, so the right panel stays beside whatever is being read
+// (#208). UI Kit has no sticky positioning. maxHeight, not height: a quiet shift stays short.
+const readPane = xcss({ flexGrow: 1, minWidth: '0', maxHeight: '560px', overflow: 'auto', paddingInlineEnd: 'space.150' });
 const actPane = xcss({
   width: '360px',
   // Same width on every tab: without this, a wide left panel squeezes it (#112).
@@ -110,7 +112,7 @@ function TwoPanel({ readLabel, actLabel, read, act }) {
     <Inline space="space.300" alignBlock="start">
       <Box xcss={readPane}>
         <Stack space="space.200">
-          <PanelLabel>{readLabel}</PanelLabel>
+          {readLabel ? <PanelLabel>{readLabel}</PanelLabel> : null}
           {read}
         </Stack>
       </Box>
@@ -412,7 +414,7 @@ function PhotoGallery({ photos, onOpen }) {
 // all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
 // in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
 // says "+N more" so nobody misses that there are others.
-const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
+const SECTION_W = 708; // the left panel's box on a laptop screen (1280px and up), inside its padding and scrollbar
 const SECTION_THUMBS = 4;
 const SECTION_THUMB_GAP = 8; // space.100
 const SECTION_MAX_H = 460;
@@ -1249,15 +1251,12 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   useEffect(() => setText(draft?.text ?? ''), [draft]);
   if (!draft) {
     return (
-      <Inline space="space.150" alignBlock="center" shouldWrap>
-        <LoadingButton appearance="primary" onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
+      <Stack space="space.100">
+        <LoadingButton appearance="primary" shouldFitContainer onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
           Draft handover
         </LoadingButton>
-        <Text size="small" color="color.text.subtle">
-          Written from this shift's Jira work. You check it before it's posted.
-        </Text>
         {busy === 'draftHandover' ? <AiWait busy={busy} aiOn={aiOn} /> : null}
-      </Inline>
+      </Stack>
     );
   }
   return (
@@ -1369,7 +1368,7 @@ function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy })
   );
 }
 
-/** Write the handover: Draft handover first, then a note of your own. Both are always there. */
+/** Write the handover: Draft handover first, then a note of your own, whose form opens on request. */
 function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
@@ -1378,16 +1377,19 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   const [formKey, setFormKey] = useState(0);
   const [tidy, setTidy] = useState(null);
   const [photos, setPhotos] = useState([]);
+  const [writing, setWriting] = useState(false);
+  const close = () => {
+    setText('');
+    setIssueKey('');
+    setTidy(null);
+    setPhotos([]);
+    setFormKey((k) => k + 1);
+    setWriting(false);
+  };
   const save = async () => {
     const key = issueKey.trim() || undefined;
     const ok = await onSave({ text, issueKey: key, photos: key ? photos : [] });
-    if (ok) {
-      setText('');
-      setIssueKey('');
-      setTidy(null);
-      setPhotos([]);
-      setFormKey((k) => k + 1);
-    }
+    if (ok) close();
   };
   // Tidy my note (#130): the note comes back in the Vicis format; the box restarts from it.
   const tidyUp = async () => {
@@ -1397,12 +1399,19 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
       setText(result.text);
     }
   };
+  if (!writing) {
+    return (
+      <Stack space="space.200">
+        {draft}
+        <Button shouldFitContainer onClick={() => setWriting(true)} isDisabled={!!busy}>
+          Write a note
+        </Button>
+      </Stack>
+    );
+  }
   return (
-    <Section title="Handover">
+    <Stack space="space.200">
       {draft}
-      <Text size="small" color="color.text.subtle">
-        or write a note yourself
-      </Text>
       <Stack space="space.100">
         <Label labelFor="vicis-note">Note for the next shift</Label>
         <TextArea
@@ -1442,6 +1451,9 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           >
             Leave note
           </LoadingButton>
+          <Button appearance="subtle" onClick={close} isDisabled={!!busy}>
+            Cancel
+          </Button>
         </Inline>
         {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" aiOn={aiOn} /> : null}
         {tidy ? (
@@ -1450,7 +1462,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           </Text>
         ) : null}
       </Stack>
-    </Section>
+    </Stack>
   );
 }
 
@@ -1544,6 +1556,15 @@ function zoneOptions(current) {
   return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
 }
 
+// Short fields side by side in the wide Settings form (#210).
+const third = xcss({ width: '33%', minWidth: '0' });
+const half = xcss({ width: '50%', minWidth: '0' });
+const FieldRow = ({ children }) => (
+  <Inline space="space.200" alignBlock="end">
+    {children}
+  </Inline>
+);
+
 function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
@@ -1579,32 +1600,46 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
       </Text>
       <Stack space="space.100">
         <Heading size="small">Shifts</Heading>
-        <Label labelFor="vicis-tz">Time zone</Label>
-        <Select
-          inputId="vicis-tz"
-          options={options}
-          defaultValue={options.find((o) => o.value === settings.timeZone)}
-          onChange={(opt) => setTimeZone(opt?.value ?? '')}
-        />
-        <Label labelFor="vicis-pattern">Shift pattern</Label>
-        <Select
-          inputId="vicis-pattern"
-          options={patternOptions}
-          defaultValue={patternOptions.find((o) => o.value === pattern)}
-          onChange={(opt) => setPattern(opt?.value ?? '3x8')}
-        />
-        <Label labelFor="vicis-first">First shift of the day starts at</Label>
-        <Select
-          inputId="vicis-first"
-          options={hourOptions}
-          defaultValue={hourOptions.find((o) => o.value === firstStart)}
-          onChange={(opt) => setFirstStart(opt?.value ?? 7)}
-        />
+        <FieldRow>
+          <Box xcss={third}>
+            <Label labelFor="vicis-tz">Time zone</Label>
+            <Select
+              inputId="vicis-tz"
+              options={options}
+              defaultValue={options.find((o) => o.value === settings.timeZone)}
+              onChange={(opt) => setTimeZone(opt?.value ?? '')}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-pattern">Shift pattern</Label>
+            <Select
+              inputId="vicis-pattern"
+              options={patternOptions}
+              defaultValue={patternOptions.find((o) => o.value === pattern)}
+              onChange={(opt) => setPattern(opt?.value ?? '3x8')}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-first">First shift of the day starts at</Label>
+            <Select
+              inputId="vicis-first"
+              options={hourOptions}
+              defaultValue={hourOptions.find((o) => o.value === firstStart)}
+              onChange={(opt) => setFirstStart(opt?.value ?? 7)}
+            />
+          </Box>
+        </FieldRow>
         <Heading size="small">Jira and Confluence</Heading>
-        <Label labelFor="vicis-project">Jira project key</Label>
-        <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
-        <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
-        <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
+        <FieldRow>
+          <Box xcss={half}>
+            <Label labelFor="vicis-project">Jira project key</Label>
+            <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
+          </Box>
+          <Box xcss={half}>
+            <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
+            <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
+          </Box>
+        </FieldRow>
         <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
@@ -1621,44 +1656,48 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         <Text size="small" color="color.text.subtle">
           What the next supervisor must read and sign. Fixed rules choose it, not AI.
         </Text>
-        <Label labelFor="vicis-mk-top">Top items by rank</Label>
-        <Box xcss={{ maxWidth: '160px' }}>
-          <Select
-            inputId="vicis-mk-top"
-            options={topOptions}
-            defaultValue={topOptions.find((o) => o.value === mkTop)}
-            onChange={(o) => setMkTop(o?.value ?? 3)}
-          />
-        </Box>
+        <FieldRow>
+          <Box xcss={third}>
+            <Label labelFor="vicis-mk-top">Top items by rank</Label>
+            <Select
+              inputId="vicis-mk-top"
+              options={topOptions}
+              defaultValue={topOptions.find((o) => o.value === mkTop)}
+              onChange={(o) => setMkTop(o?.value ?? 3)}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
+            <Select
+              inputId="vicis-mk-after"
+              options={afterOptions}
+              defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
+              onChange={(o) => setMkAfter(o?.value ?? 0)}
+            />
+          </Box>
+        </FieldRow>
         <Text size="small">Plus every open item that is:</Text>
-        <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
-        <Checkbox
-          id="vicis-mk-line-down"
-          label="Line down"
-          isChecked={mkAlways.has('line-down')}
-          onChange={(e) => toggleAlways('line-down', e.target.checked)}
-        />
-        <Checkbox
-          id="vicis-mk-quality"
-          label="Quality hold"
-          isChecked={mkAlways.has('quality-hold')}
-          onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
-        />
-        <Checkbox
-          id="vicis-mk-breakdown"
-          label="Breakdown"
-          isChecked={mkAlways.has('breakdown')}
-          onChange={(e) => toggleAlways('breakdown', e.target.checked)}
-        />
-        <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
-        <Box xcss={{ maxWidth: '160px' }}>
-          <Select
-            inputId="vicis-mk-after"
-            options={afterOptions}
-            defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
-            onChange={(o) => setMkAfter(o?.value ?? 0)}
+        <Inline space="space.200" shouldWrap>
+          <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
+          <Checkbox
+            id="vicis-mk-line-down"
+            label="Line down"
+            isChecked={mkAlways.has('line-down')}
+            onChange={(e) => toggleAlways('line-down', e.target.checked)}
           />
-        </Box>
+          <Checkbox
+            id="vicis-mk-quality"
+            label="Quality hold"
+            isChecked={mkAlways.has('quality-hold')}
+            onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
+          />
+          <Checkbox
+            id="vicis-mk-breakdown"
+            label="Breakdown"
+            isChecked={mkAlways.has('breakdown')}
+            onChange={(e) => toggleAlways('breakdown', e.target.checked)}
+          />
+        </Inline>
         {ai?.available ? (
           <Stack space="space.100">
             <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
@@ -1816,7 +1855,7 @@ function HelpContent() {
             <Stack space="space.050">
               <Strong>Starting your shift?</Strong>
               <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" on its card.</Text>
               <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
               <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
             </Stack>
@@ -1824,7 +1863,7 @@ function HelpContent() {
               <Strong>Ending your shift?</Strong>
               <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
               <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-              <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
+              <Text>2. Write a note in your own words. Tidy my note puts it in the same format as the others.</Text>
               <Text>Pick an open item to also post your note on that Jira issue, with your name, and to add photos to it.</Text>
             </Stack>
             <Stack space="space.050">
@@ -1832,7 +1871,7 @@ function HelpContent() {
               <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
               <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
               <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
-              <Text>New item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
+              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
               <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
               <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
               <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
@@ -1858,7 +1897,7 @@ function PageHeader({ onAskVicis }) {
       <Stack space="space.025">
         <Heading size="large">Vicis Works · Shift Board</Heading>
         <Text size="small" color="color.text.subtle">
-          Shift handover for factory lines. The next supervisor reads and signs before taking over.
+          Shift handover for factory lines. The next supervisor knows what matters before taking over.
         </Text>
       </Stack>
       <Inline space="space.100" alignBlock="center">
@@ -1880,43 +1919,45 @@ function PageHeader({ onAskVicis }) {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 }) {
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, total = 0, read = 0 }) {
   const ack = brief.acknowledgement;
   if (ack) {
     const mine = me && ack.accountId === me;
     return (
-      <SectionMessage appearance="success" title={mine ? "You're in charge. Have a good shift." : 'Turn taken'}>
-        <Stack space="space.100">
-          <Inline space="space.100" alignBlock="center" shouldWrap>
-            {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
-            <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
+      <Stack space="space.100">
+        <Strong>{mine ? "You're in charge. Have a good shift." : 'Turn taken'}</Strong>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
+          <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
+        </Inline>
+        {mine ? (
+          <Inline>
+            <LoadingButton appearance="subtle" spacing="compact" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
+              Took it by mistake? Give it back
+            </LoadingButton>
           </Inline>
-          {mine ? (
-            <Inline>
-              <LoadingButton appearance="subtle" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
-                Took it by mistake? Give it back
-              </LoadingButton>
-            </Inline>
-          ) : null}
-        </Stack>
-      </SectionMessage>
+        ) : null}
+      </Stack>
     );
   }
+  const done = Math.min(read, total);
   return (
-    <SectionMessage appearance="information" title={unread ? 'Read before you take over' : 'Ready to take over?'}>
-      <Stack space="space.100">
-        <Text>
-          {unread
-            ? `Tick ${unread === 1 ? 'the last Must know item' : `the ${unread} Must know items`} as read, then take the turn.`
-            : "You've read the handover. Take the turn so everyone knows you're briefed and in charge."}
-        </Text>
-        <Inline>
-          <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || unread > 0}>
-            Take the turn
-          </LoadingButton>
-        </Inline>
-      </Stack>
-    </SectionMessage>
+    <Stack space="space.200">
+      {total ? (
+        <Stack space="space.075">
+          <ProgressBar value={done / total} ariaLabel={`${done} of ${total} Must know items read`} />
+          <Strong>{`${done} of ${total} read`}</Strong>
+          {done < total ? (
+            <Text size="small" color="color.text.subtle">
+              Tick each Must know card.
+            </Text>
+          ) : null}
+        </Stack>
+      ) : null}
+      <LoadingButton appearance="primary" shouldFitContainer onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || done < total}>
+        Take the turn
+      </LoadingButton>
+    </Stack>
   );
 }
 
@@ -1978,56 +2019,32 @@ const todoDone = xcss({
   backgroundColor: 'color.background.success.subtlest',
 });
 
-/** A Must know item to read (left panel); it turns green once ticked on the right. */
-function MustKnowItem({ issue, rank, checked }) {
+const tickRow = xcss({
+  paddingBlockStart: 'space.100',
+  borderTopWidth: 'border.width',
+  borderTopStyle: 'solid',
+  borderTopColor: 'color.border',
+});
+
+/** A Must know item with its own tick (#208): the card turns green once it is read. */
+function MustKnowItem({ issue, rank, checked, onToggle }) {
   return (
     <Box xcss={checked ? todoDone : todo}>
-      <IssueRow issue={issue} rank={rank} />
+      <Stack space="space.100">
+        <IssueRow issue={issue} rank={rank} />
+        {onToggle ? (
+          <Box xcss={tickRow}>
+            {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
+            <Checkbox
+              id={`read-${issue.key}`}
+              label={`I've read ${issue.key}`}
+              isChecked={checked}
+              onChange={(e) => onToggle(issue.key, e.target.checked)}
+            />
+          </Box>
+        ) : null}
+      </Stack>
     </Box>
-  );
-}
-
-/** Read and sign (right panel): one tick per Must know item. */
-function ReadChecklist({ items, reads, onToggle }) {
-  if (!items.length) return null;
-  return (
-    <Section title="Read and sign">
-      {items.map((i) => (
-        <Stack key={i.key} space="space.025">
-          {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
-          <Checkbox
-            id={`read-${i.key}`}
-            label={`I've read ${i.key}`}
-            isChecked={reads.has(i.key)}
-            onChange={(e) => onToggle(i.key, e.target.checked)}
-          />
-          <Text size="small" color="color.text.subtle">
-            {i.summary.length > 60 ? `${i.summary.slice(0, 59)}…` : i.summary}
-          </Text>
-        </Stack>
-      ))}
-    </Section>
-  );
-}
-
-/** Read, take the turn, in charge: where the incoming supervisor is. */
-function StartTracker({ total, read, taken }) {
-  const allRead = read >= total;
-  return (
-    <ProgressTracker
-      label="Starting your shift"
-      spacing="compact"
-      items={[
-        {
-          id: 'read',
-          label: total ? `Read ${Math.min(read, total)}/${total}` : 'Read the handover',
-          percentageComplete: taken || allRead ? 100 : Math.round((read / Math.max(total, 1)) * 100),
-          status: taken || allRead ? 'visited' : 'current',
-        },
-        { id: 'turn', label: 'Take the turn', percentageComplete: taken ? 100 : 0, status: taken ? 'visited' : allRead ? 'current' : 'unvisited' },
-        { id: 'charge', label: "You're in charge", percentageComplete: 0, status: taken ? 'current' : 'unvisited' },
-      ]}
-    />
   );
 }
 
@@ -2088,7 +2105,7 @@ function BoardCard({ issue, live = false }) {
  * questions the next shift needs answered. Fields are uncontrolled (see WriteHandover); picking another
  * template remounts its questions empty.
  */
-function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
+function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
   const [templateId, setTemplateId] = useState(null);
   const [title, setTitle] = useState('');
   const [line, setLine] = useState(defaultLine ?? '');
@@ -2193,11 +2210,9 @@ function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
             >
               Add item
             </LoadingButton>
-            {templateId ? (
-              <Button appearance="subtle" onClick={onClear} isDisabled={!!busy}>
-                Clear
-              </Button>
-            ) : null}
+            <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
+              Cancel
+            </Button>
           </Inline>
     </Section>
   );
@@ -2567,7 +2582,7 @@ function App({ onAskVicis }) {
     const result = await run('createItem', item, 'adding the item');
     if (!result) return;
     const { saved } = await addPhotos(result.key, photos);
-    setAdding((a) => ({ line: null, n: (a?.n ?? 0) + 1 }));
+    setAdding(null);
     setAdded({ ...result, photos: saved });
     // The Lines view is live, so the new card shows once this shift is read again.
     loadCurrent();
@@ -2628,10 +2643,10 @@ function App({ onAskVicis }) {
     if (!i.line || !i.machine) continue;
     machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
   }
-  // The Add an item form is always on the right of Lines; "+ Add item" on a column starts it on that line.
+  // Add item opens the form on the right of Lines; "+ Add item" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
-    setAdding((a) => ({ line, n: (a?.n ?? 0) + 1 }));
+    setAdding({ line, n: Date.now() });
   };
 
   const tabs = [
@@ -2640,7 +2655,6 @@ function App({ onAskVicis }) {
       label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
-          readLabel="Last shift"
           actLabel="Your part"
           read={
             <Stack space="space.300">
@@ -2648,7 +2662,7 @@ function App({ onAskVicis }) {
               <Stack space="space.150">
                 <Heading size="medium">Must know</Heading>
                 {mustKnow.length ? (
-                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} />)
+                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
@@ -2679,8 +2693,6 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
-              {taken ? null : <ReadChecklist items={mustKnow} reads={myReads} onToggle={toggleRead} />}
               <Acknowledge
                 brief={brief}
                 me={data.me}
@@ -2688,7 +2700,8 @@ function App({ onAskVicis }) {
                 onGiveBack={giveBack}
                 busy={busy}
                 timeZone={tz}
-                unread={mustKnow.length - readCount}
+                total={mustKnow.length}
+                read={readCount}
               />
               {aiOn ? (
                 <ReadInLanguage
@@ -2741,14 +2754,20 @@ function App({ onAskVicis }) {
                   </Text>
                 </SectionMessage>
               ) : null}
-              <AddItem
-                key={`add-${adding?.n ?? 0}`}
-                lines={plantLines}
-                defaultLine={adding?.line ?? null}
-                onClear={() => openAdd(null)}
-                onCreate={createItem}
-                busy={busy}
-              />
+              {adding ? (
+                <AddItem
+                  key={`add-${adding?.n ?? 0}`}
+                  lines={plantLines}
+                  defaultLine={adding?.line ?? null}
+                  onClose={() => setAdding(null)}
+                  onCreate={createItem}
+                  busy={busy}
+                />
+              ) : (
+                <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
+                  Add item
+                </Button>
+              )}
             </Stack>
           }
         />
@@ -2759,7 +2778,6 @@ function App({ onAskVicis }) {
       label: 'End of shift',
       panel: (
         <TwoPanel
-          readLabel="Your shift"
           actLabel="Your part"
           read={
             <Stack space="space.300">
@@ -2812,6 +2830,18 @@ function App({ onAskVicis }) {
                   {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
                 </Text>
               </Section>
+              {isAdmin && data.settings ? (
+                <PlantSettings
+                  settings={data.settings}
+                  clock={clock}
+                  ai={data.ai}
+                  seedCount={data.setup?.seedCount ?? 0}
+                  onSave={saveSettings}
+                  onReset={setupDemo}
+                  busy={busy}
+                  progress={progress}
+                />
+              ) : null}
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
               <Section title="Saved handovers">
                 <Text>
@@ -2851,18 +2881,7 @@ function App({ onAskVicis }) {
                   </LoadingButton>
                 </Inline>
               </Section>
-              {isAdmin && data.settings ? (
-                <PlantSettings
-                  settings={data.settings}
-                  clock={clock}
-                  ai={data.ai}
-                  seedCount={data.setup?.seedCount ?? 0}
-                  onSave={saveSettings}
-                  onReset={setupDemo}
-                  busy={busy}
-                  progress={progress}
-                />
-              ) : (
+              {isAdmin && data.settings ? null : (
                 <Text size="small" color="color.text.subtle">
                   The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
                 </Text>

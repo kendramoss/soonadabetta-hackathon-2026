@@ -37,7 +37,7 @@
 
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor reads the few things they must know, ticks each one as read, and then takes over. Nothing important gets lost between shifts.
+When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. Nothing important gets lost between shifts.
 
 - **Read and sign.** Nobody can take over until they have confirmed each Must know item, and every open safety issue is always on that list.
 - **Help with writing.** Ask Vicis, in Rovo chat, turns rough notes into a clear report and answers questions about past problems. Fixed rules, not AI, decide what is Must know, so the board still works with AI turned off.
@@ -89,7 +89,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **What Vicis shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
-2. Tick **I've read** under each Must know item. The tracker fills.
+2. Tick **I've read** on each Must know card. The count on the right goes up.
 3. Click **Take the turn**. The board records who took over and when; a turn taken by mistake can be given back by the same person.
 
 ![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
