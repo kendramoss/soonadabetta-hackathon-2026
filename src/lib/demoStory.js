@@ -41,11 +41,11 @@ export function demoStory(shift) {
         wrong: `Barrel zone 3 over-temperature alarm. Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}.`,
         running: 'Running at reduced speed',
         done: 'Line 3 stopped. Maintenance cleaned the barrel cooling fan filter (half blocked) and restarted at 80% speed.',
-        next: `Keep Moulder-07 at 80%. Thermocouple TC-3 needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}: do not go back to full speed before that.`,
+        next: `Check thermocouple TC-3 by ${t(shift.end.getTime() - s + 2 * H)}. Keep Moulder-07 at 80% until it passes.`,
       },
       comments: [
         `${RAJ}: Zone 3 hit 265°C at ${t(4 * H + 10 * 60 * 1000)}. Stopped the line, called maintenance.`,
-        `${AHMAD}: Cleaned the barrel cooling fan filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}, do NOT go back to full speed before that.`,
+        `${AHMAD}: Cleaned the barrel cooling fan filter, it was half blocked. Restarted at 80% speed as a temporary fix. Thermocouple TC-3 reading looks jumpy. Needs a proper check by ${t(shift.end.getTime() - s + 2 * H)}. Stay at 80% until it passes.`,
       ],
     },
     {
@@ -87,7 +87,7 @@ export function demoStory(shift) {
         defect: 'Short shots in the hourly sample. Likely linked to the zone 3 overheating.',
         next: 'QA to re-inspect. Do not release until QA signs it off.',
       },
-      comments: [`${MEI}: 1,200 pcs quarantined in the red cage. Likely linked to the overheating. Do not release until QA re-inspects.`],
+      comments: [`${MEI}: 1,200 pcs quarantined in the red cage. Likely linked to the overheating. Parts made since the restart passed first-off approval. Do not release the held ones until QA re-inspects.`],
     },
     {
       summary: 'Resin dryer 2 running low on ABS granules',
@@ -237,10 +237,10 @@ export function demoStory(shift) {
       answers: {
         wrong: 'Temperature alarm on Moulder-07.',
         running: 'Stopped',
-        done: 'The cooling tower pump had tripped. Reset the pump; temperatures back to normal.',
+        done: 'The zone 3 barrel cooling fan had tripped. Reset it; temperatures back to normal.',
         next: 'Nothing.',
       },
-      comments: [`${AHMAD}: Cooling tower pump had tripped. Reset the pump, temperatures back to normal.`],
+      comments: [`${AHMAD}: The zone 3 barrel cooling fan had tripped. Reset it, temperatures back to normal.`],
       done: true,
     },
     {
@@ -271,7 +271,7 @@ export const DEMO_PAGES = [
   {
     title: 'Moulder-07 overheating fix',
     labels: ['machine-moulder-07', 'line-3', 'plant-memory'],
-    body: '<p>Symptom: barrel zone 3 over-temperature alarm, short shots.</p><p>Check in this order:</p><ol><li>Barrel cooling fan filter: clean if more than a third blocked.</li><li>Thermocouple TC-3: compare against a handheld probe. Replace if off by more than 5°C.</li><li>Cooling tower pump: check it has not tripped.</li></ol><p>Run at 80% speed until TC-3 is verified.</p>',
+    body: '<p>Symptom: barrel zone 3 over-temperature alarm, short shots.</p><p>Check in this order:</p><ol><li>Barrel cooling fan filter: clean if more than a third blocked.</li><li>Thermocouple TC-3: compare against a handheld probe. Replace if off by more than 5°C.</li><li>Zone 3 cooling fan: check it has not tripped.</li></ol><p>Run at 80% speed until TC-3 is verified.</p>',
   },
   {
     title: 'Line 3 SOP: Moulder start-up after a stop',

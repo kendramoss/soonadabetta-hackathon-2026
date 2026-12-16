@@ -1867,7 +1867,7 @@ function HelpContent() {
             <Stack space="space.050">
               <Strong>Starting your shift?</Strong>
               <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" on its card. What to do about it shows on the right.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" on its card. The card says what to do.</Text>
               <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
               <Text>3. Click Take the turn, on the right or under the last card, so everyone knows you're in charge.</Text>
             </Stack>
