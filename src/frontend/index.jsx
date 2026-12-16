@@ -1888,13 +1888,7 @@ function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
   return (
     <Inline spread="space-between" alignBlock="center">
-      {/* The same one line as the README, landing page and Devpost (#126). */}
-      <Stack space="space.025">
-        <Heading size="large">Vicis Works · Shift Board</Heading>
-        <Text size="small" color="color.text.subtle">
-          Shift handover for factory lines. The next supervisor knows what matters before taking over.
-        </Text>
-      </Stack>
+      <Heading size="large">Vicis Works · Shift Board</Heading>
       <Inline space="space.100" alignBlock="center">
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
@@ -2981,6 +2975,12 @@ function Root() {
     <Stack space="space.300">
       <PageHeader onAskVicis={askVicis} />
       <App onAskVicis={setAskVicis} />
+      {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
+      <Inline alignInline="center">
+        <Text size="small" color="color.text.subtlest">
+          Shift handover for factory lines. The next supervisor knows what matters before taking over.
+        </Text>
+      </Inline>
     </Stack>
   );
 }
