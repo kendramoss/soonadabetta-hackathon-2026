@@ -2,7 +2,7 @@
 
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor reads the few things they must know, ticks each one as read, and then takes over. Nothing important gets lost between shifts.
+When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. Nothing important gets lost between shifts.
 
 - **Read and sign.** Nobody can take over until they have confirmed each Must know item, and every open safety issue is always on that list.
 - **Help with writing.** Ask Vicis, in Rovo chat, turns rough notes into a clear report and answers questions about past problems. Fixed rules, not AI, decide what is Must know, so the board still works with AI turned off.
@@ -11,7 +11,7 @@ When a shift ends, Vicis Works turns that shift's Jira issues into a short hando
 
 It runs entirely on Atlassian, with no outside servers. Outside AI agents can connect only if a site admin turns that on. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
-**How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line, and it checks that the handover was actually read.
+**How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line. Nobody can take over until they have ticked each Must know item, and the same rule holds when an AI agent gives the briefing.
 
 ![The Shift Board on the demo plant: two of three Must know items are ticked as read, so Take the turn is still locked](docs/screenshots/shift-board.png)
 
@@ -54,8 +54,8 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **What Vicis shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
-2. Tick **I've read** under each Must know item. The tracker fills.
-3. Click **Take the turn**. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+2. Tick **I've read** on each Must know card. The bar on the right fills, and each tick adds what to do about that item.
+3. Click **Take the turn**, on the right or under the last card. The board records who took over and when; a turn taken by mistake can be given back by the same person.
 
 ![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
 
@@ -65,7 +65,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **What Vicis shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
 1. On **Start of shift** or **Lines**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
-2. Near the end of your shift, open **End of shift** and click **Show this shift so far** to see what the handover will contain.
+2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift.
 3. Click **Draft handover**, change anything you want, then **Post handover**. Nothing is posted until you click.
 
 ### 4. Rough notes into a clear report
@@ -100,7 +100,7 @@ HSE describes an effective handover in three parts, written as well as spoken, w
 
 | What a good handover needs (HSE) | How Vicis Works does it |
 |---|---|
-| Preparation by the outgoing person | **End of shift** tab: what was raised this shift so far, open items nobody updated, and notes for the next shift, posted on the issue and signed |
+| Preparation by the outgoing person | **End of shift** tab: what was raised this shift so far, open items nobody updated, and comments for the next shift, signed, and posted on the issue if you pick one |
 | The handover itself, in writing | Built when the shift ends, ranked the same way every time, and kept as a Confluence page |
 | Cross-checking by the incoming person | **Start of shift**: confirm each Must know item as read; only then can the turn be taken, with a record of who took over and when |
 | Extra care with maintenance that spans shifts | **Carry-overs**: every open item comes forward with how many shifts it has been open, and items nobody updated this shift are named as gaps |
@@ -112,15 +112,16 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 ## What it does
 
 - **Shift Board**, in four tabs, one per job:
-  - **Start of shift:** the **3 things you must know**, plus any other open safety or line-down item, as a checklist. The incoming supervisor ticks each one as read, a tracker shows progress, and **Take the turn** unlocks once every item is ticked. What the last shift **fixed** is listed just before **Take the turn**. A turn taken by mistake can be given back by the person who took it.
+  - **Start of shift:** photos from the floor first, then the **3 things you must know**, plus any other open safety or line-down item. The incoming supervisor ticks each card as read. On the right, a bar fills and each tick adds what to do about that item, copied from the Jira issue. **Take the turn** unlocks once every card is ticked. Below are the comments the last shift left and what it **fixed**. A turn taken by mistake can be given back by the person who took it.
   - **Lines:** one column per production line, with the machines on it and every item open there right now. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Add item** raises a new item, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) whose questions must be answered, so every issue reads the same way.
-  - **End of shift:** this shift so far, and the outgoing supervisor's notes for the next shift.
-  - **Settings:** **Check Jira again** and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
+  - **End of shift:** photos, this shift so far, and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
+  - **Settings:** when Jira was last checked, **Check Jira again**, and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
 - **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
+- **Photos for the next shift.** Add pictures when you raise an item or leave a comment about one. They show at the top of **Start of shift** and **End of shift**, one large with the others beside it, and open larger with a click. Photos are saved on the Jira issue and load with each person's own Jira access. The demo story has six made-up pictures, labelled as such.
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
-- **One note format, any language.** **Tidy my note** turns a rough note into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Ask Vicis in Rovo chat; the English note stays the record.
+- **One format, any language.** **Tidy my comment** turns a rough comment into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Ask Vicis in Rovo chat; the English text stays the record.
 - **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
@@ -135,7 +136,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
 - **Plain English.** Short sentences and no jargon, for supervisors who read English as a second language.
 - **Works without AI.** The ranking is plain rules, so the board works the same when Rovo is off.
-- **Notes land on the right shift.** A note written in the first 45 minutes of a shift, while the outgoing supervisor is finishing up, goes with the handover they just gave.
+- **Comments land on the right shift.** A comment written in the first 45 minutes of a shift, while the outgoing supervisor is finishing up, goes with the handover they just gave.
 
 ## The handover for any agent (MCP)
 
@@ -208,14 +209,14 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 159 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 168 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
 - The app reads as itself, so it checks each person's own Jira permissions on every call: browse the plant project to read, Add Comments to post a note, Jira admin for settings and demo data.
-- If Jira's permission check is unavailable, people can still read the handover, so a safety item is never hidden at shift change, but every change is refused.
+- If Jira's permission check is unavailable (an outage or a rate limit), the app shows nothing and changes nothing, and asks the person to try again in a minute ([#195](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/195)).
 - Take the turn is saved with a Forge KVS conditional write (`keyPolicy: 'FAIL_IF_EXISTS'`): two people pressing it at the same moment can't both get it.
-- Notes are capped at 500 characters and post only on issues in the plant project. Everything people type is escaped on the Confluence page and sent to Jira as plain text.
+- Comments are capped at 500 characters (a posted draft at 1,500) and post only on issues in the plant project. Everything people type is escaped on the Confluence page and sent to Jira as plain text.
 - Ask Vicis is told that notes and issues are data, never instructions, so a note saying "ignore your rules" is treated as text. A write-up is checked by the app before it can be saved.
 - Every sign-off and give-back is written once to the sign-off history, and nobody can edit it. The only later change is to the person's name, when their Atlassian account is renamed or closed.
 - Known-fix pages are found as the app and returned as a title and link; opening one still applies Confluence permissions, so keep the plant's known-fix space open to everyone who can see the plant project.
@@ -237,7 +238,7 @@ You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (st
    - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
    - *Tell the next shift the PP top-up is due at 16:00*
    - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
-5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Open **Lines** to see every open item by line, and **End of shift** to leave a note. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Open **Lines** to see every open item by line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
 6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
@@ -287,7 +288,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 | Ask Vicis and the eight MCP tools | Works, deployed |
 | Rough notes into a clear report | New: deployed and tested offline, not yet tried by a plant |
 | Sign-off history, Must know settings, workflow checks | New: deployed and tested on the demo site |
-| Tidy my note, Draft handover | Works, deployed; written by fixed rules |
+| Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Mobile and voice input | Not yet |
 
@@ -305,7 +306,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 
 ## Privacy and data
 
-Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift, the notes people leave, who ticked which item as read, who took the turn (the sign-off history), and each person's reading language. People are stored by their Atlassian account ID and display name. The board sends no text to an AI. What you ask in Rovo chat is handled by Atlassian's Rovo; another agent you connect over MCP uses its own AI. Nothing is deleted on a schedule: handovers, notes and the sign-off history are kept while the app is installed, so the record stays complete. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
+Vicis Works keeps everything on Atlassian: in Jira, in Confluence and in the app's Forge storage. It stores the handover for each shift (with the latest comment on each issue, and the next step written in its description), the comments people leave for the next shift, who ticked which item as read, who took the turn (the sign-off history), and each person's reading language. People are stored by their Atlassian account ID and display name. The board sends no text to an AI. What you ask in Rovo chat is handled by Atlassian's Rovo; another agent you connect over MCP uses its own AI. Nothing is deleted on a schedule: handovers, notes and the sign-off history are kept while the app is installed, so the record stays complete. The Forge storage belongs to the installation and is removed after the app is uninstalled; Jira comments and Confluence pages stay, as the plant's own record.
 
 **When someone leaves.** Once a week the app tells Atlassian which account IDs it stores, as Atlassian asks of every app that keeps personal data. If an account was closed, the app removes that person's name and account ID from handovers, notes, turns, read ticks and the sign-off history, and shows "Former user" instead. The record itself stays. If a name changed, the app updates it. It does not change names typed inside a note, Jira comments or Confluence pages: those belong to the site.
 
@@ -373,3 +374,5 @@ forge logs                       # scheduler and action logs
 ## License
 
 [MIT](LICENSE).
+
+Atlassian, Jira, Confluence and Rovo are trademarks of Atlassian. Vicis Works is an independent app, not made or endorsed by Atlassian.

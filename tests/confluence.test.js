@@ -56,14 +56,14 @@ test('notes and past fixes are small grey text, and the note column shows only w
     renderHandoverPage({ generatedAt: '2026-12-07T15:00:00Z', lines: [], mustKnow, carryOvers: [], resolvedThisShift: [] });
 
   const plain = page([issue]);
-  assert.doesNotMatch(plain, /Latest note/);
+  assert.doesNotMatch(plain, /Latest comment/);
   assert.equal(plain.match(/<col /g).length, 4);
 
   const full = page([
     { ...issue, lastComment: 'Run <slow>', seenBefore: { count: 2, days: 120, last: { key: 'PLANT-9', fix: 'New "TC-3"' } } },
     issue,
   ]);
-  assert.match(full, /Latest note/);
+  assert.match(full, /Latest comment/);
   assert.equal(full.match(/<col /g).length, 5);
   assert.match(full, /data-font-size="small"><span[^>]*>Run &lt;slow&gt;</);
   assert.match(full, /data-font-size="small"><span[^>]*>Happened before: 2 times in 120 days\. Last fix: New &quot;TC-3&quot;</);

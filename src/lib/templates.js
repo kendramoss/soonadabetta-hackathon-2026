@@ -81,6 +81,19 @@ export const TEMPLATES = [
   },
 ];
 
+const NEXT_LABELS = new Set(TEMPLATES.flatMap((t) => t.fields.filter((f) => f.id === 'next').map((f) => f.label.toLowerCase())));
+const plain = (n) => (n?.type === 'text' ? n.text ?? '' : n?.type === 'hardBreak' ? ' ' : (n?.content ?? []).map(plain).join(''));
+
+/** What the next shift must do, read back from an item's Jira description (its "next" answer), or null. */
+export function nextStepOf(description) {
+  const nodes = Array.isArray(description?.content) ? description.content : [];
+  const at = nodes.findIndex((n) => n.type === 'heading' && NEXT_LABELS.has(plain(n).trim().toLowerCase()));
+  if (at < 0) return null;
+  const rest = nodes.slice(at + 1);
+  const end = rest.findIndex((n) => n.type === 'heading' || n.type === 'rule');
+  return (end < 0 ? rest : rest.slice(0, end)).map(plain).join(' ').replace(/\s+/g, ' ').trim() || null;
+}
+
 export const PRIORITIES = ['Highest', 'High', 'Medium', 'Low'];
 export const MAX_TITLE = 120;
 export const MAX_ANSWER = 1000;

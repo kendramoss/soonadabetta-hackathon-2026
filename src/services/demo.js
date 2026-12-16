@@ -14,6 +14,7 @@ import {
   eventProperty,
   issueFields,
 } from '../lib/demoStory.js';
+import { demoPhotos } from '../lib/demoPhoto.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
 import { demoIssueKeys } from './fresh.js';
 import { countIssues } from './jira.js';
@@ -183,8 +184,28 @@ export async function setupIssue(shiftKey, index) {
       `Commenting on ${key}`,
     );
   }
+  // Last listed first, so the first listed ends up newest: it leads the item on the board.
+  for (const photo of demoPhotos(item.photos ?? []).reverse()) await addDemoPhoto(key, photo);
   if (item.done) await transitionToDone(key);
   return { key, id };
+}
+
+/** One of the demo story's made-up photos, as a Jira attachment. Never fails the setup: the story works without it. */
+export async function addDemoPhoto(key, photo) {
+  try {
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from(photo.base64, 'base64')], { type: photo.type }), photo.name);
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}/attachments`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'X-Atlassian-Token': 'no-check' },
+      body: form,
+    });
+    if (!res.ok) console.warn(`Demo photo ${photo.name} not added to ${key} (${res.status}): ${(await res.text()).slice(0, 300)}`);
+    return res.ok;
+  } catch (err) {
+    console.warn(`Demo photo not added to ${key}`, err);
+    return false;
+  }
 }
 
 async function ensureSpace() {

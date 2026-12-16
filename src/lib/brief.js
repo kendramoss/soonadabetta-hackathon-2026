@@ -3,6 +3,7 @@
 import { peopleOf } from './people.js';
 import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
+import { nextStepOf } from './templates.js';
 
 const CATEGORY_WEIGHT = {
   safety: 100,
@@ -97,6 +98,8 @@ export function normaliseIssue(raw, siteUrl = '') {
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    // What the next shift must do, shown on the board as each Must know item is read.
+    next: clip(nextStepOf(f.description) ?? '', 200) || null,
     photos: photosOf(f.attachment),
     // Whose names are above: taken off and kept once per handover before it is stored (#176).
     people: peopleOf(f.assignee, last?.author, ...photoFiles(f.attachment).map((a) => a.author)),
@@ -109,6 +112,15 @@ const photoFiles = (attachments) =>
     .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
     .slice(0, MAX_PHOTOS);
 
+/** The demo story's photo file names (src/lib/demoPhoto.js); kept here so the brief doesn't load the pictures. */
+export const DEMO_PHOTO_NAMES = [
+  'oil-leak-conveyor-2-demo.jpg',
+  'oil-leak-hose-fitting-demo.jpg',
+  'oil-leak-pads-demo.jpg',
+  'moulder-07-barrel-demo.jpg',
+  'moulder-07-alarm-demo.jpg',
+  'moulder-07-filter-demo.jpg',
+];
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
 /**
@@ -116,7 +128,12 @@ export const MAX_PHOTOS = 4;
  * through the person's own Jira session, so Jira's permissions apply to it (#169).
  */
 export function photosOf(attachments) {
-  return photoFiles(attachments).map((a) => ({ id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: a.author?.displayName ?? null, at: a.created ?? null }));
+  return photoFiles(attachments).map((a) => {
+    // Added by an app, so by Set up demo data (src/lib/demoPhoto.js): say "Demo photo", not the app's name
+    // and the setup time, which would read as if it was taken after the shift it belongs to.
+    const demo = a.author?.accountType === 'app' || DEMO_PHOTO_NAMES.includes(a.filename);
+    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo };
+  });
 }
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : NaN);

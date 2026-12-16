@@ -1,15 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
   Checkbox,
   FilePicker,
   Heading,
+  Icon,
   Image,
   Label,
   Inline,
   Link,
   LinkButton,
+  List,
+  ListItem,
   LoadingButton,
   Lozenge,
   Modal,
@@ -20,7 +23,7 @@ import ForgeReconciler, {
   ModalTransition,
   Popup,
   Pressable,
-  ProgressTracker,
+  ProgressBar,
   RadioGroup,
   SectionMessage,
   Select,
@@ -40,6 +43,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
+import { fitIn, imageSize } from '../lib/imageSize.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -83,6 +87,8 @@ const card = xcss({
 });
 
 // ── Two panels (#169): what you read on the left, what you do on the right ──
+// The right panel can't stay in view while this side scrolls (#208, tried live 16 Dec): Jira ignores
+// position: sticky, and a fixed-height scroll box here cut the cards off at its bottom edge.
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const actPane = xcss({
   width: '360px',
@@ -91,9 +97,6 @@ const actPane = xcss({
   padding: 'space.200',
   borderRadius: 'border.radius.200',
   backgroundColor: 'color.background.accent.blue.subtlest',
-  borderLeftWidth: 'border.width.outline',
-  borderLeftStyle: 'solid',
-  borderLeftColor: 'color.border.brand',
 });
 
 const PanelLabel = ({ children }) => (
@@ -108,7 +111,7 @@ function TwoPanel({ readLabel, actLabel, read, act }) {
     <Inline space="space.300" alignBlock="start">
       <Box xcss={readPane}>
         <Stack space="space.200">
-          <PanelLabel>{readLabel}</PanelLabel>
+          {readLabel ? <PanelLabel>{readLabel}</PanelLabel> : null}
           {read}
         </Stack>
       </Box>
@@ -200,29 +203,57 @@ function PhotoThumb({ photo, onOpen }) {
         )}
       </Pressable>
       <Text size="small" color="color.text.subtlest">
-        {photo.by ?? photo.name}
+        {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
       </Text>
     </Stack>
   );
 }
 
-function PhotoModal({ photo, issue, onClose }) {
+/** One line for a row of photos: "Demo photos", or who took them. */
+const stripCredit = (photos) => {
+  if (photos.every((p) => p.demo)) return photos.length === 1 ? 'Demo photo' : 'Demo photos';
+  const by = [...new Set(photos.map((p) => p.by).filter(Boolean))];
+  return by.length ? `by ${by.join(', ')}` : null;
+};
+
+/** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
+const photoCredit = (photo, tz) =>
+  photo.demo ? 'Demo photo, made up for the demo story' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
+
+/**
+ * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
+ * the "large" modal keeps a 4:3 picture, its title and buttons inside about 760 px of height.
+ */
+/** One photo in the large view, full width. */
+function ModalPhoto({ photo, active = true }) {
   const { src, failed } = usePhoto(photo.id, true);
+  return src ? (
+    <Image src={src} alt={active ? `Photo: ${photo.name}` : ''} width="100%" />
+  ) : (
+    <Box xcss={{ padding: 'space.300' }}>
+      <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+    </Box>
+  );
+}
+ModalPhoto.takesActive = true;
+
+function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose }) {
+  const photo = photos[index];
+  // The photo box passes every item's photos, so each photo names its own item (#204).
+  const issue = issueFor ? issueFor(index) : oneIssue;
+  const many = photos.length > 1;
   return (
     <ModalTransition>
       <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
         <ModalHeader>
-          <ModalTitle>{issue ? `${issue.key} · ${photo.name}` : photo.name}</ModalTitle>
+          <ModalTitle>{[issue?.key, photo.name].filter(Boolean).join(' · ')}</ModalTitle>
         </ModalHeader>
         <ModalBody>
           <Stack space="space.100">
-            {src ? (
-              <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
-            ) : (
-              <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-            )}
+            {/* The same sliding photo and faint arrows as on the board; no previews, just the count. */}
+            <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
             <Text size="small" color="color.text.subtle">
-              {[photo.by, photo.at && formatTime(photo.at)].filter(Boolean).join(' · ')}
+              {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
             </Text>
           </Stack>
         </ModalBody>
@@ -237,19 +268,629 @@ function PhotoModal({ photo, issue, onClose }) {
   );
 }
 
-/** An issue's photos as thumbnails; one opens larger. */
-function Photos({ issue }) {
-  const [open, setOpen] = useState(null);
-  const photos = issue?.photos ?? [];
-  if (!photos.length) return null;
+const leadBox = xcss({
+  width: '100%',
+  maxWidth: '620px',
+  minHeight: '120px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+/** The newest photo, at full width: on the floor a picture says more than the text (#199). */
+function PhotoLead({ photo, onOpen, fixed = false, count = null }) {
+  const { src, failed } = usePhoto(photo.id, true);
   return (
     <Stack space="space.050">
-      <Inline space="space.100" shouldWrap>
-        {photos.map((p) => (
-          <PhotoThumb key={p.id} photo={p} onOpen={setOpen} />
-        ))}
+      <Pressable xcss={fixed ? leadFixedBox : leadBox} onClick={() => onOpen(photo)}>
+        {src && fixed ? (
+          <Inline alignInline="center">
+            <Image src={src} alt={`Photo: ${photo.name}`} height={`${GALLERY_H}px`} />
+          </Inline>
+        ) : src ? (
+          <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+        ) : (
+          <Box xcss={{ padding: 'space.200' }}>
+            <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+          </Box>
+        )}
+      </Pressable>
+      <Text size="small" color="color.text.subtle">
+        {[count, photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
+      </Text>
+    </Stack>
+  );
+}
+
+// The other photos beside the main one, in a column that slides up and down (#199). The main photo
+// and the column share one fixed height, so the column's arrows sit on a fixed line: over the top and
+// bottom edges, level with the main photo's top and bottom.
+const GALLERY_H = 420;
+const GALLERY_SHOWN = 2;
+const CELL_H = GALLERY_H / GALLERY_SHOWN;
+const CELL_GAP = 6;
+const GALLERY_W = 200;
+const leadFixedBox = xcss({
+  width: '100%',
+  height: `${GALLERY_H}px`,
+  overflow: 'hidden',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+const galleryColumn = xcss({ width: `${GALLERY_W}px`, minWidth: `${GALLERY_W}px` });
+const galleryFrame = xcss({ height: `${GALLERY_H}px`, overflow: 'hidden' });
+const vCell = (share, k, n) => {
+  const gap = k < n - 1 ? CELL_GAP : 0;
+  return share < 0.002
+    ? HIDDEN_CELL
+    : cached(`v${round(share)}`, () => ({ height: `${round(share * CELL_H)}px`, minHeight: `${round(share * CELL_H)}px`, overflow: 'hidden' }));
+};
+// Thumbnails fill their box (cropped at the side); the large view shows the whole photo.
+const pickBase = {
+  width: '100%',
+  height: `${CELL_H - CELL_GAP}px`,
+  overflow: 'hidden',
+  padding: 'space.0',
+  borderRadius: 'border.radius.100',
+  borderWidth: 'border.width.outline',
+  borderStyle: 'solid',
+  backgroundColor: 'color.background.neutral',
+};
+const pickOn = xcss({ ...pickBase, borderColor: 'color.border.selected' });
+const pickOff = xcss({ ...pickBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
+const vArrowBase = {
+  // Block, not the button's usual inline-block: only then does the negative margin pull it over the photos.
+  display: 'block',
+  position: 'relative',
+  width: '100%',
+  height: '32px',
+  padding: 'space.0',
+  backgroundColor: 'color.background.neutral.bold',
+  opacity: 0.3,
+  ':hover': { opacity: 0.85 },
+  ':focus-visible': { opacity: 0.85 },
+};
+const vArrowUp = xcss({ ...vArrowBase, marginBlockEnd: 'space.negative.400', borderStartStartRadius: 'border.radius.100', borderStartEndRadius: 'border.radius.100' });
+const vArrowDown = xcss({ ...vArrowBase, marginBlockStart: 'space.negative.400', borderEndStartRadius: 'border.radius.100', borderEndEndRadius: 'border.radius.100' });
+const vArrowOff = { opacity: 0.1, ':hover': { opacity: 0.1 } };
+const vArrowUpOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockEnd: 'space.negative.400' });
+const vArrowDownOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockStart: 'space.negative.400' });
+
+function GalleryThumb({ photo, selected, onPick }) {
+  const { src } = usePhoto(photo.id);
+  return (
+    <Pressable xcss={selected ? pickOn : pickOff} onClick={() => onPick(photo)}>
+      {src ? <Image src={src} alt={`Show photo: ${photo.name}`} height={`${CELL_H - CELL_GAP}px`} /> : null}
+    </Pressable>
+  );
+}
+
+function GalleryArrow({ up, off, onClick }) {
+  return (
+    <Pressable xcss={up ? (off ? vArrowUpOff : vArrowUp) : off ? vArrowDownOff : vArrowDown} isDisabled={off} onClick={onClick}>
+      <Inline alignInline="center" alignBlock="center">
+        <Icon glyph={up ? 'chevron-up' : 'chevron-down'} label={up ? 'Earlier photos' : 'More photos'} color="color.icon.inverse" />
       </Inline>
-      {open ? <PhotoModal photo={open} issue={issue} onClose={() => setOpen(null)} /> : null}
+    </Pressable>
+  );
+}
+
+/** Main photo on the left; every photo in a column on its right, with arrows over its top and bottom. */
+function PhotoGallery({ photos, onOpen }) {
+  const [sel, setSel] = useState(0);
+  const [top, setTop] = useState(0);
+  const last = Math.max(0, photos.length - GALLERY_SHOWN);
+  const pos = useEased(Math.min(top, last));
+  const pick = (p) => setSel(Math.max(0, photos.findIndex((x) => x.id === p.id)));
+  const paged = photos.length > GALLERY_SHOWN;
+  return (
+    <Inline space="space.150" alignBlock="start">
+      <Box xcss={{ flexGrow: 1, minWidth: '0' }}>
+        <PhotoLead photo={photos[sel]} onOpen={onOpen} fixed count={`${sel + 1} of ${photos.length}`} />
+      </Box>
+      <Box xcss={galleryColumn}>
+        {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+        <Box xcss={galleryFrame}>
+          {photos.map((p, k) => (
+            <Box key={p.id} xcss={vCell(cellShare(k, pos), k, photos.length)}>
+              <GalleryThumb photo={p} selected={k === sel} onPick={pick} />
+            </Box>
+          ))}
+        </Box>
+        {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+      </Box>
+    </Inline>
+  );
+}
+
+// Photos have their own section on Start and End of shift (#199): the main photo on the left with
+// faint arrows that slide, every photo in a column on its right (one click reaches any), and a
+// caption inside each picture saying which item it belongs to.
+// Sizes are worked out so the main photo and the column together fill the box's width, the column's
+// bottom is level with the main photo's, and each picture is sized from its own width and height so
+// all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
+// in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
+// says "+N more" so nobody misses that there are others.
+const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
+const SECTION_THUMBS = 4;
+const SECTION_THUMB_GAP = 8; // space.100
+const SECTION_MAX_H = 460;
+/** Main photo and preview sizes when the column holds `n` previews (0 = no column). */
+function sectionLayout(n) {
+  for (let H = SECTION_MAX_H; H > 120; H -= 1) {
+    const mainW = Math.round((H * 4) / 3);
+    if (!n) {
+      if (mainW <= SECTION_W) return { mainW, mainH: H, thumb: null };
+      continue;
+    }
+    const h = Math.floor((H - (n - 1) * SECTION_THUMB_GAP) / n);
+    const w = Math.round((h * 4) / 3);
+    // The main photo takes the column's exact height, so their bottoms are level.
+    const mainH = n * h + (n - 1) * SECTION_THUMB_GAP;
+    const mW = Math.round((mainH * 4) / 3);
+    if (mW + SECTION_THUMB_GAP + w <= SECTION_W) return { mainW: mW, mainH, thumb: { w, h } };
+  }
+  return { mainW: 160, mainH: 120, thumb: null };
+}
+const sectionMainBox = (w) => cached(`mb${w}`, () => ({ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }));
+// Buttons are inline-block by default, which adds a line gap above them; block keeps the edges level.
+const sectionSlideBox = (h) =>
+  cached(`sb${h}`, () => ({ display: 'block', width: '100%', height: `${h}px`, overflow: 'hidden', padding: 'space.0' }));
+const sectionColumn = (w) => cached(`col${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
+const tagBase = { position: 'relative', backgroundColor: 'color.blanket' };
+const tagStrip = xcss({ ...tagBase, marginBlockStart: 'space.negative.400', height: '32px', paddingInline: 'space.100' });
+const tagStripSmall = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075' });
+// The preview on show is marked by a blue caption instead of a border, so nothing sits round the picture.
+const tagStripSmallOn = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075', backgroundColor: 'color.background.brand.bold' });
+const sectionThumb = (w, h) =>
+  cached(`st${w}x${h}`, () => ({ display: 'block', width: `${w}px`, height: `${h}px`, overflow: 'hidden', padding: 'space.0', opacity: 0.9, ':hover': { opacity: 1 } }));
+// Moving the whole column up by any number of pixels (#199): UI Kit allows no offsets, only negative
+// margins in fixed steps (2 to 32 px), so the column sits inside a fixed number of nested boxes, each
+// pulling it up by one step. Each step is inside a Stack (a flex box), so the margins add up instead
+// of collapsing into one. The nesting never changes while it moves, so the pictures don't reload.
+const NEG_STEPS = [
+  [32, 'space.negative.400'],
+  [24, 'space.negative.300'],
+  [20, 'space.negative.250'],
+  [16, 'space.negative.200'],
+  [12, 'space.negative.150'],
+  [8, 'space.negative.100'],
+  [6, 'space.negative.075'],
+  [4, 'space.negative.050'],
+  [2, 'space.negative.025'],
+];
+const NEG_XCSS = Object.fromEntries(NEG_STEPS.map(([px, token]) => [px, xcss({ marginBlockStart: token })]));
+const NO_SHIFT = xcss({ marginBlockStart: 'space.0' });
+/** Enough levels to move `maxPx`: whole 32 px steps, plus two for the rest. */
+const shiftLevels = (maxPx) => Math.ceil(Math.max(0, maxPx) / 32) + 2;
+/** The step at each level that together come to `px` (to the nearest 2 px). */
+function shiftSteps(px, levels) {
+  let left = Math.max(0, Math.round(px / 2) * 2);
+  return Array.from({ length: levels }, () => {
+    const step = NEG_STEPS.find(([s]) => s <= left);
+    if (!step) return 0;
+    left -= step[0];
+    return step[0];
+  });
+}
+function Shift({ px, levels, children }) {
+  let node = children;
+  for (const s of shiftSteps(px, levels).reverse()) {
+    node = (
+      <Stack space="space.0">
+        <Box xcss={s ? NEG_XCSS[s] : NO_SHIFT}>{node}</Box>
+      </Stack>
+    );
+  }
+  return node;
+}
+const fixedCell = (h) => cached(`fc${h}`, () => ({ height: `${h}px`, minHeight: `${h}px`, overflow: 'hidden' }));
+const columnFrame = (h) => cached(`cf${h}`, () => ({ height: `${h}px`, overflow: 'hidden' }));
+// A preview at the column's edge with more past it is darkened, so it reads as "there's more this way".
+const thumbShade = xcss({ backgroundColor: 'color.background.neutral.bold' });
+const thumbDim = xcss({ opacity: 0.35 });
+const thumbClear = xcss({ opacity: 1 });
+const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: 'border.radius.100' }));
+const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
+
+
+/** A photo shown whole and centred in a box, with its caption across the bottom of the picture. */
+function FittedPhoto({ src, alt, boxW, boxH, tag, small = false, on = false }) {
+  const size = useMemo(() => imageSize(src), [src]);
+  const { w, h } = fitIn(size, boxW, boxH);
+  return (
+    <Stack space="space.0">
+      <Box xcss={spacer(Math.floor((boxH - h) / 2))} />
+      <Inline alignInline="center">
+        <Box xcss={sized(w, h)}>
+          <Stack space="space.0">
+            <Image src={src} alt={alt} width={`${w}px`} height={`${h}px`} />
+            <PhotoTag text={tag} small={small} on={on} />
+          </Stack>
+        </Box>
+      </Inline>
+    </Stack>
+  );
+}
+
+/** Which item a photo is for, written inside the bottom of the picture. */
+function PhotoTag({ text, small = false, on = false }) {
+  return (
+    <Box xcss={on ? tagStripSmallOn : small ? tagStripSmall : tagStrip}>
+      <Inline alignBlock="center" grow="fill">
+        <Text size={small ? 'small' : 'medium'} color="color.text.inverse" maxLines={1}>
+          {text}
+        </Text>
+      </Inline>
+    </Box>
+  );
+}
+
+function SectionSlide({ entry, w, h, onOpen, active = true }) {
+  const { photo, issue, n, total } = entry;
+  const { src, failed } = usePhoto(photo.id, true);
+  // A disabled button can't be focused or clicked; staying a button keeps the picture from reloading.
+  return (
+    <Pressable xcss={sectionSlideBox(h)} isDisabled={!active} onClick={() => onOpen(entry)}>
+      {src ? (
+        <FittedPhoto
+          src={src}
+          alt={active ? `Photo ${n} of ${total} for ${issue.key}: ${photo.name}` : ''}
+          boxW={w}
+          boxH={h}
+          tag={[issue.key, total > 1 ? `photo ${n} of ${total}` : 'photo', issue.summary].join(' · ')}
+        />
+      ) : (
+        <Box xcss={{ padding: 'space.200' }}>
+          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+        </Box>
+      )}
+    </Pressable>
+  );
+}
+SectionSlide.takesActive = true;
+
+function SectionThumb({ entry, w, h, selected, more, onPick }) {
+  const { src } = usePhoto(entry.photo.id);
+  return (
+    <Pressable xcss={sectionThumb(w, h)} onClick={onPick}>
+      <Box xcss={more ? thumbShade : undefined}>
+        <Box xcss={more ? thumbDim : thumbClear}>
+          {src ? (
+            <FittedPhoto
+              src={src}
+              alt={`${entry.issue.key} photo ${entry.n}. ${more ? `More photos ${more === 'down' ? 'below' : 'above'}: scroll the column` : 'Show this photo'}`}
+              boxW={w}
+              boxH={h}
+              tag={`${entry.issue.key} · ${entry.n}`}
+              small
+              on={selected}
+            />
+          ) : null}
+        </Box>
+      </Box>
+    </Pressable>
+  );
+}
+
+/** Every photo on the given items, in one section. Nothing when none has a photo. */
+function PhotoSection({ issues }) {
+  const entries = [];
+  const seen = new Set();
+  for (const issue of issues ?? []) {
+    if (!issue || seen.has(issue.key)) continue;
+    seen.add(issue.key);
+    const ps = issue?.photos ?? [];
+    ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
+  }
+  const [at, setAt] = useState(0);
+  const [top, setTop] = useState(0);
+  const [open, setOpen] = useState(null);
+  const colPos = useEased(top);
+  if (!entries.length) return null;
+  const cur = Math.min(at, entries.length - 1);
+  const shownCount = Math.min(entries.length, SECTION_THUMBS);
+  const last = Math.max(0, entries.length - SECTION_THUMBS);
+  const layout = sectionLayout(entries.length > 1 ? shownCount : 0);
+  const size = layout.thumb;
+  const cellH = size ? size.h + SECTION_THUMB_GAP : 0;
+  // Whichever photo is on show, its preview is scrolled into view in the column, one preview in from
+  // the edge where there are more, so the darkened "more this way" preview stays in sight (#202).
+  const topFor = (i, t) => (i <= t ? i - 1 : i >= t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 2 : t);
+  const show = (i) => {
+    setAt(i);
+    setTop((t) => Math.max(0, Math.min(last, topFor(i, t))));
+  };
+  const openEntry = (e) => setOpen({ index: Math.max(0, entries.indexOf(e)) });
+  // While the column is still moving, a click on it does nothing: the preview under the pointer is
+  // changing, so it may not be the one meant (#203).
+  const colMoving = Math.abs(colPos - top) > 0.001;
+  const onlyDemo = entries.every((e) => e.photo.demo);
+  return (
+    // No heading: the photos speak for themselves.
+    <Box xcss={card}>
+     <Stack space="space.100">
+      <Inline space="space.100" alignBlock="start">
+        <Box xcss={sectionMainBox(layout.mainW)}>
+          <Slideshow
+            items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} w={layout.mainW} h={layout.mainH} onOpen={openEntry} />)}
+            index={cur}
+            onIndex={show}
+          />
+        </Box>
+        {size ? (
+          <Box xcss={sectionColumn(size.w)}>
+            {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+            <Box xcss={columnFrame(layout.mainH)}>
+             <Shift px={colPos * cellH} levels={shiftLevels(last * cellH)}>
+              {entries.map((e, k) => {
+                // At an edge with more past it: darkened, and a click scrolls that way.
+                const more = k === top + SECTION_THUMBS - 1 && top < last ? 'down' : k === top && top > 0 ? 'up' : null;
+                return (
+                  <Box key={e.photo.id} xcss={fixedCell(cellH)}>
+                    <SectionThumb
+                      entry={e}
+                      w={size.w}
+                      h={size.h}
+                      selected={k === cur}
+                      more={k === cur ? null : more}
+                      onPick={() => {
+                        if (colMoving) return;
+                        if (more && k !== cur) setTop(Math.min(last, Math.max(0, top + (more === 'down' ? 1 : -1))));
+                        else show(k);
+                      }}
+                    />
+                  </Box>
+                );
+              })}
+             </Shift>
+            </Box>
+            {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+          </Box>
+        ) : null}
+      </Inline>
+      <Text size="small" color="color.text.subtlest">
+        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+      </Text>
+      {open ? (
+        <PhotoModal
+          photos={entries.map((e) => e.photo)}
+          index={Math.min(open.index, entries.length - 1)}
+          issueFor={(i) => entries[i]?.issue}
+          onIndex={(i) => setOpen({ index: i })}
+          onClose={() => {
+            // Back on the board, show the photo you were last looking at (#204).
+            show(Math.min(open.index, entries.length - 1));
+            setOpen(null);
+          }}
+        />
+      ) : null}
+     </Stack>
+    </Box>
+  );
+}
+
+// Arrows that sit over the photo's edges: faint until the pointer is on them (#199). UI Kit has no
+// absolute positioning, so each arrow is relatively positioned (painted above the photo) and a
+// negative margin takes its width back, which puts it over the photo instead of beside it.
+const slideArrowBase = {
+  position: 'relative',
+  width: '32px',
+  paddingBlock: 'space.300',
+  paddingInline: 'space.050',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.neutral.bold',
+  opacity: 0.3,
+  ':hover': { opacity: 0.85 },
+  ':focus-visible': { opacity: 0.85 },
+};
+const slideArrowLeft = xcss({ ...slideArrowBase, marginInlineEnd: 'space.negative.400' });
+const slideArrowRight = xcss({ ...slideArrowBase, marginInlineStart: 'space.negative.400' });
+const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%', overflow: 'hidden' });
+// Slides (#199). UI Kit drops CSS transitions and transforms, and only accepts its own spacing steps
+// for margins, so a row can't simply be shifted. Widths and heights take any value, though: each slide
+// sits in a cell that shrinks from full size to nothing as the position moves past it, so the next
+// one slides in over it. All slides stay rendered, so the board's height never changes (swapping them
+// in and out made Jira jump the page to the top). The position eases in and out over about 0.3 s.
+const SLIDE_STEPS = 10;
+const SLIDE_STEP_MS = 28;
+const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+const reducedMotion = () => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
+
+/** A number that eases to `target` whenever it changes. */
+function useEased(target) {
+  const [pos, setPos] = useState(target);
+  const now = useRef(target);
+  const timers = useRef([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  useEffect(() => {
+    timers.current.forEach(clearTimeout);
+    const from = now.current;
+    if (from === target) return;
+    const set = (v) => {
+      now.current = v;
+      setPos(v);
+    };
+    if (reducedMotion()) return set(target);
+    timers.current = Array.from({ length: SLIDE_STEPS }, (_, n) =>
+      setTimeout(() => set(from + (target - from) * easeInOut((n + 1) / SLIDE_STEPS)), (n + 1) * SLIDE_STEP_MS),
+    );
+  }, [target]);
+  return pos;
+}
+
+/** How much of cell `k` is showing at position `pos`: 1 = all of it, 0 = none. */
+const cellShare = (k, pos) => Math.min(1, Math.max(0, k + 1 - pos));
+const xcssCache = new Map();
+const cached = (key, make) => {
+  if (!xcssCache.has(key)) xcssCache.set(key, xcss(make()));
+  return xcssCache.get(key);
+};
+const round = (n) => Math.round(n * 1000) / 1000;
+const HIDDEN_CELL = xcss({ display: 'none' });
+// A sideways cell and its content: the content stays the frame's full width while the cell narrows.
+const hCell = (share) =>
+  share < 0.002 ? HIDDEN_CELL : cached(`h${round(share)}`, () => ({ width: `${round(share * 100)}%`, minWidth: `${round(share * 100)}%`, overflow: 'hidden' }));
+const hInner = (share) => cached(`hi${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%` }));
+
+/**
+ * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
+ * `items` are elements that fill their width.
+ */
+function Slideshow({ items, index, onIndex }) {
+  const n = items.length;
+  const [own, setOwn] = useState(0);
+  const at = Math.min(index ?? own, n - 1);
+  // The row's position, in slides; n is a copy of the first slide after the last, so going on from
+  // the last photo keeps sliding the same way and brings the first one in (then jumps back to 0).
+  const [pos, setPosState] = useState(at);
+  const posRef = useRef(at);
+  const timers = useRef([]);
+  const wrap = useRef(0);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const setPos = (v) => {
+    posRef.current = v;
+    setPosState(v);
+  };
+  const animate = (from, to, done) => {
+    timers.current.forEach(clearTimeout);
+    if (reducedMotion()) {
+      setPos(to);
+      done?.();
+      return;
+    }
+    timers.current = Array.from({ length: SLIDE_STEPS }, (_, k) =>
+      setTimeout(() => {
+        setPos(from + (to - from) * easeInOut((k + 1) / SLIDE_STEPS));
+        if (k === SLIDE_STEPS - 1) done?.();
+      }, (k + 1) * SLIDE_STEP_MS),
+    );
+  };
+  useEffect(() => {
+    const w = wrap.current;
+    wrap.current = 0;
+    if (w === 1) animate(n - 1, n, () => setPos(0));
+    else if (w === -1) {
+      setPos(n);
+      animate(n, n - 1);
+    } else if (posRef.current !== at) animate(posRef.current, at);
+  }, [at]);
+  // Clicks faster than a redraw each count: step from the latest photo asked for, not the last one drawn (#201).
+  const atRef = useRef(at);
+  atRef.current = Math.min(atRef.current, n - 1);
+  useEffect(() => {
+    atRef.current = at;
+  }, [at]);
+  const step = (d) => {
+    const from = atRef.current;
+    const next = (from + d + n) % n;
+    atRef.current = next;
+    if (d === 1 && from === n - 1) wrap.current = 1;
+    if (d === -1 && from === 0) wrap.current = -1;
+    if (onIndex) onIndex(next);
+    else setOwn(next);
+  };
+  const many = n > 1;
+  // Only the slide on show can be focused or read out (#205); the others, and the wrap-around copy,
+  // are plain pictures to the keyboard and screen readers.
+  const live = (item, on) => (item?.type?.takesActive ? React.cloneElement(item, { active: on }) : item);
+  const slides = many ? [...items.map((item, i) => live(item, i === at)), live(React.cloneElement(items[0], { key: 'vicis-first-again' }), false)] : items;
+  return (
+    <Inline space="space.0" alignBlock="center">
+      {many ? (
+        <Pressable xcss={slideArrowLeft} onClick={() => step(-1)}>
+          <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
+        </Pressable>
+      ) : null}
+      <Box xcss={slideFrame}>
+        <Inline space="space.0" alignBlock="start">
+          {slides.map((item, i) => (
+            <Box key={item.key ?? i} xcss={hCell(cellShare(i, pos))}>
+              {/* Kept to the cell's right edge, so a slide on its way out moves left with the next one. */}
+              <Inline alignInline="end">
+                <Box xcss={hInner(cellShare(i, pos))}>{item}</Box>
+              </Inline>
+            </Box>
+          ))}
+        </Inline>
+      </Box>
+      {many ? (
+        <Pressable xcss={slideArrowRight} onClick={() => step(1)}>
+          <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
+        </Pressable>
+      ) : null}
+    </Inline>
+  );
+}
+
+const slideBox = xcss({
+  width: '100%',
+  minHeight: '160px',
+  borderRadius: 'border.radius.100',
+  overflow: 'hidden',
+  backgroundColor: 'color.background.neutral',
+  padding: 'space.0',
+});
+
+/** One slide: the full picture across the slideshow's width; a click opens it larger. */
+function PhotoSlide({ photo, onOpen }) {
+  const { src, failed } = usePhoto(photo.id, true);
+  return (
+    <Pressable xcss={slideBox} onClick={() => onOpen(photo)}>
+      {src ? (
+        <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+      ) : (
+        <Box xcss={{ padding: 'space.200' }}>
+          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+        </Box>
+      )}
+    </Pressable>
+  );
+}
+
+/** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
+function Photos({ issue, lead = false, strip = false, max = Infinity }) {
+  const [open, setOpen] = useState(-1);
+  const [slide, setSlide] = useState(0);
+  const all = issue?.photos ?? [];
+  const photos = all.slice(0, max);
+  if (!photos.length) return null;
+  const first = photos[0];
+  const thumbs = lead ? [] : photos;
+  // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
+  const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
+  const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
+  if (strip) {
+    return (
+      <Stack space="space.050">
+        <Slideshow items={photos.map((p) => <PhotoSlide key={p.id} photo={p} onOpen={openPhoto} />)} index={slide} onIndex={setSlide} />
+        <Text size="small" color="color.text.subtlest">
+          {[photos.length > 1 ? `${slide + 1} of ${photos.length}` : null, stripCredit(photos), 'click to enlarge'].filter(Boolean).join(' · ')}
+        </Text>
+        {modal}
+      </Stack>
+    );
+  }
+  return (
+    <Stack space="space.100">
+      {lead && photos.length > 1 ? <PhotoGallery photos={photos} onOpen={openPhoto} /> : null}
+      {lead && photos.length === 1 ? <PhotoLead photo={first} onOpen={openPhoto} count={all.length > 1 ? `Photo 1 of ${all.length}` : null} /> : null}
+      {thumbs.length ? (
+        <Inline space="space.100" shouldWrap>
+          {thumbs.map((p) => (
+            <PhotoThumb key={p.id} photo={p} onOpen={openPhoto} />
+          ))}
+        </Inline>
+      ) : null}
+      {modal}
     </Stack>
   );
 }
@@ -291,6 +932,7 @@ async function uploadPhotos(issueKey, files) {
 function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
   const [ready, setReady] = useState([]);
+  const [previews, setPreviews] = useState([]);
   return (
     <Stack space="space.050">
       <FilePicker
@@ -301,9 +943,18 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
           setReady(ok.map((f) => f.name || 'photo'));
+          setPreviews(
+            ok.map((f, i) => {
+              const raw = String(f.data ?? '');
+              return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
+            }),
+          );
           onChange(ok);
         }}
       />
+      {previews.length ? (
+        <Slideshow items={previews.map((p) => <Image key={p.key} src={p.src} alt={`Preview: ${p.name}`} width="100%" />)} />
+      ) : null}
       {ready.length ? <Text size="small">{`Ready to add: ${ready.join(', ')}`}</Text> : null}
       {skipped ? (
         <Text size="small" color="color.text.subtle">
@@ -362,7 +1013,7 @@ function userMessage(msg) {
   if (!m) return null;
   // Keep the sentence that holds the match, without any "Error:" prefix from the bridge.
   // Drop what the bridge puts in front ("There was an error invoking the function - ", "Error: ").
-  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim();
+  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim().replace(/\bnote\b/g, 'comment').replace(/\bnotes\b/g, 'comments'); // the board says "comment"
 }
 
 /** Plain words for the supervisor; the raw error goes to the browser console. */
@@ -425,8 +1076,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
-      {issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} />
+      {issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -505,7 +1155,7 @@ function HandoverNotes({ notes, timeZone, translation }) {
   if (!notes?.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="From the outgoing supervisor" count={notes.length} countNoun={['note', 'notes']}>
+    <Section title="Comments" count={notes.length} countNoun={['comment', 'comments']}>
       {notes.map((n) => (
         <Stack key={n.at} space="space.025">
           <NoteText note={n} />
@@ -533,7 +1183,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
   if (!notes?.length || !options.length) return null;
   const shown = translation?.byAt ?? {};
   return (
-    <Section title="Read the notes in another language">
+    <Section title="Translate">
       {/* A label, not only a placeholder, so a screen reader names the box after a pick (#151). */}
       <Label labelFor="vicis-language">Language</Label>
       <Select
@@ -560,7 +1210,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
         </Text>
       ) : translation && Object.values(shown).some((t) => !t) ? (
         <Text size="small" color="color.text.subtle">
-          Some notes stay in English: their translation changed an issue key or a number.
+          Some comments stay in English: their translation changed an issue key or a number.
         </Text>
       ) : (
         <Text size="small" color="color.text.subtle">
@@ -580,10 +1230,9 @@ const draftBox = xcss({
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const translatedBox = xcss({
-  paddingInlineStart: 'space.150',
-  borderInlineStartWidth: 'border.width.outline',
-  borderInlineStartStyle: 'solid',
-  borderInlineStartColor: 'color.border.brand',
+  padding: 'space.100',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const noteCard = xcss({
   padding: 'space.150',
@@ -600,15 +1249,12 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   useEffect(() => setText(draft?.text ?? ''), [draft]);
   if (!draft) {
     return (
-      <Inline space="space.150" alignBlock="center" shouldWrap>
-        <LoadingButton appearance="primary" onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
+      <Stack space="space.100">
+        <LoadingButton appearance="primary" shouldFitContainer onClick={onDraft} isLoading={busy === 'draftHandover'} isDisabled={!!busy}>
           Draft handover
         </LoadingButton>
-        <Text size="small" color="color.text.subtle">
-          Written from this shift's Jira work. You check it before it's posted.
-        </Text>
         {busy === 'draftHandover' ? <AiWait busy={busy} aiOn={aiOn} /> : null}
-      </Inline>
+      </Stack>
     );
   }
   return (
@@ -621,7 +1267,7 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
         <Label labelFor="vicis-draft">Draft handover. Change anything, then post it.</Label>
         {draft.replaces ? (
           <Text size="small" color="color.text.subtle">
-            {`Your ${plural(draft.replaces, 'earlier note')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any note it still contains word for word, so the next shift reads each thing once.`}
+            {`Your ${plural(draft.replaces, 'earlier comment')} for this shift ${draft.replaces === 1 ? 'is' : 'are'} in the draft. Posting it replaces your earlier draft and any comment it still contains word for word, so the next shift reads each thing once.`}
           </Text>
         ) : null}
         <Text size="small" color="color.text.subtle">
@@ -653,70 +1299,71 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
   );
 }
 
-/** What the outgoing supervisor has already left for the next shift: always shown, empty or not. */
+/** What the outgoing supervisor has already left for the next shift; nothing when there is none. */
 function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy }) {
   const list = notes ?? [];
-  const [asking, setAsking] = useState(null); // the note being removed, by its time
+  const [asking, setAsking] = useState(null); // the comment being removed, by its time
+  if (!list.length) return null;
   const remove = async (n) => {
     await onRemove(n);
     setAsking(null);
   };
+  // Who left them: "Comments left by Siti (you), Raj".
+  const authors = [];
+  for (const n of list) if (!authors.some((a) => a.id === n.accountId)) authors.push({ id: n.accountId, name: n.by });
+  const by = authors.map((a) => (me && a.id === me ? `${a.name} (you)` : a.name)).filter(Boolean);
   return (
-    <Section title="Already left for the next shift" count={list.length} countNoun={['note', 'notes']}>
-      {signed && list.length ? (
+    <Section title={by.length ? `Comments left by ${by.join(', ')}` : 'Comments left'} count={list.length} countNoun={['comment', 'comments']}>
+      {signed ? (
         <Text size="small" color="color.text.subtle">
-          The next supervisor has signed, so these notes can't be removed. Add a new note to correct one.
+          The next supervisor has signed, so these comments can't be removed. Add a new one to correct it.
         </Text>
       ) : null}
-      {list.length ? (
-        list.map((n) => (
-          <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
-            <Stack space="space.100">
-              <NoteText note={n} />
-              <Inline space="space.100" alignBlock="center" spread="space-between">
-                <Text size="small" color="color.text.subtle">
-                  {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
-                </Text>
-                {me && n.accountId === me && !signed && asking !== n.at ? (
-                  <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
-                    Remove
-                  </Button>
-                ) : null}
-              </Inline>
-              {me && n.accountId === me && !signed && asking === n.at ? (
-                <SectionMessage appearance="information" title="Remove this note?">
-                  <Stack space="space.100">
-                    <Text>
-                      {[
-                        "The next shift won't see it on the board.",
-                        n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
-                        savedCopy && 'If it is in the saved Confluence copy, it stays there.',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    </Text>
-                    <Inline space="space.100">
-                      <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
-                        Remove
-                      </LoadingButton>
-                      <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
-                        Keep
-                      </Button>
-                    </Inline>
-                  </Stack>
-                </SectionMessage>
+      {list.map((n) => (
+        <Box key={`${n.at}-${n.accountId}`} xcss={noteCard}>
+          <Stack space="space.100">
+            <NoteText note={n} />
+            <Inline space="space.100" alignBlock="center" spread="space-between">
+              <Text size="small" color="color.text.subtle">
+                {[noteBy(n), formatTime(n.at, timeZone), n.issueKey && !n.text.includes(n.issueKey) && `about ${n.issueKey}`].filter(Boolean).join(' · ')}
+              </Text>
+              {me && n.accountId === me && !signed && asking !== n.at ? (
+                <Button appearance="subtle" spacing="compact" onClick={() => setAsking(n.at)} isDisabled={!!busy}>
+                  Remove
+                </Button>
               ) : null}
-            </Stack>
-          </Box>
-        ))
-      ) : (
-        <Text color="color.text.subtle">Nothing left yet. Notes and posted drafts show here.</Text>
-      )}
+            </Inline>
+            {me && n.accountId === me && !signed && asking === n.at ? (
+              <SectionMessage appearance="information" title="Remove this comment?">
+                <Stack space="space.100">
+                  <Text>
+                    {[
+                      "The next shift won't see it on the board.",
+                      n.issueKey && `The comment on ${n.issueKey} stays in Jira.`,
+                      savedCopy && 'If it is in the saved Confluence copy, it stays there.',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </Text>
+                  <Inline space="space.100">
+                    <LoadingButton appearance="primary" onClick={() => remove(n)} isLoading={busy === 'removeNote'} isDisabled={!!busy}>
+                      Remove
+                    </LoadingButton>
+                    <Button onClick={() => setAsking(null)} isDisabled={!!busy}>
+                      Keep
+                    </Button>
+                  </Inline>
+                </Stack>
+              </SectionMessage>
+            ) : null}
+          </Stack>
+        </Box>
+      ))}
     </Section>
   );
 }
 
-/** Write the handover: Draft handover first, then a note of your own. Both are always there. */
+/** Write the handover: Draft handover first, then a note of your own, whose form opens on request. */
 function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
@@ -725,18 +1372,21 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   const [formKey, setFormKey] = useState(0);
   const [tidy, setTidy] = useState(null);
   const [photos, setPhotos] = useState([]);
+  const [writing, setWriting] = useState(false);
+  const close = () => {
+    setText('');
+    setIssueKey('');
+    setTidy(null);
+    setPhotos([]);
+    setFormKey((k) => k + 1);
+    setWriting(false);
+  };
   const save = async () => {
     const key = issueKey.trim() || undefined;
     const ok = await onSave({ text, issueKey: key, photos: key ? photos : [] });
-    if (ok) {
-      setText('');
-      setIssueKey('');
-      setTidy(null);
-      setPhotos([]);
-      setFormKey((k) => k + 1);
-    }
+    if (ok) close();
   };
-  // Tidy my note (#130): the note comes back in the Vicis format; the box restarts from it.
+  // Tidy my comment (#130): it comes back in the Vicis format; the box restarts from it.
   const tidyUp = async () => {
     const result = await onTidy({ text, issueKey: issueKey.trim() || undefined });
     if (result) {
@@ -744,14 +1394,21 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
       setText(result.text);
     }
   };
+  if (!writing) {
+    return (
+      <Stack space="space.200">
+        {draft}
+        <Button shouldFitContainer onClick={() => setWriting(true)} isDisabled={!!busy}>
+          Write a comment
+        </Button>
+      </Stack>
+    );
+  }
   return (
-    <Section title="Write the handover">
+    <Stack space="space.200">
       {draft}
-      <Text size="small" color="color.text.subtle">
-        or write a note yourself
-      </Text>
       <Stack space="space.100">
-        <Label labelFor="vicis-note">Note for the next shift</Label>
+        <Label labelFor="vicis-note">Comment for the next shift</Label>
         <TextArea
           key={`note-${formKey}-${tidy?.at ?? 0}`}
           id="vicis-note"
@@ -779,7 +1436,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
         )}
         <Inline space="space.100" alignBlock="center" shouldWrap>
           <LoadingButton onClick={tidyUp} isLoading={busy === 'tidyNote'} isDisabled={!!busy || !text.trim()}>
-            Tidy my note
+            Tidy my comment
           </LoadingButton>
           <LoadingButton
             appearance="primary"
@@ -787,17 +1444,20 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
             isLoading={busy === 'leaveNote' || busy === 'uploadPhotos'}
             isDisabled={!!busy || !text.trim()}
           >
-            Leave note
+            Leave comment
           </LoadingButton>
+          <Button appearance="subtle" onClick={close} isDisabled={!!busy}>
+            Cancel
+          </Button>
         </Inline>
-        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your note" aiOn={aiOn} /> : null}
+        {busy === 'tidyNote' ? <AiWait busy={busy} what="tidying your comment" aiOn={aiOn} /> : null}
         {tidy ? (
           <Text size="small" color="color.text.subtle">
             {tidy.capped ?? (tidy.by === 'ai' ? 'Tidied by Ask Vicis. Check it says what you meant.' : 'Tidied by the fixed rules.')}
           </Text>
         ) : null}
       </Stack>
-    </Section>
+    </Stack>
   );
 }
 
@@ -822,12 +1482,11 @@ function SoFarRow({ issue }) {
         ) : null}
         {hasMore ? (
           <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide note' : 'Show note'}
+            {open ? 'Hide comment' : 'Show comment'}
           </Button>
         ) : null}
       </Inline>
-      {open && issue.lastComment ? <NoteLine label="Latest note:" comment={issue.lastComment} /> : null}
-      <Photos issue={issue} />
+      {open && issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {open && issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
   );
@@ -838,10 +1497,10 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const [all, setAll] = useState(false);
   if (!current) {
     return (
-      <Section title="This shift so far">
+      <Section title="So far">
         <Inline>
           <LoadingButton onClick={onLoad} isLoading={busy === 'currentShift'} isDisabled={!!busy}>
-            Show this shift so far
+            Show
           </LoadingButton>
         </Inline>
       </Section>
@@ -855,7 +1514,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
   const shown = all ? items : items.slice(0, 3);
   return (
-    <Section title="This shift so far">
+    <Section title="So far">
       <Inline space="space.100" shouldWrap>
         <Lozenge>{`${raised} raised`}</Lozenge>
         <Lozenge>{`${closed} closed`}</Lozenge>
@@ -868,11 +1527,11 @@ function ShiftSoFar({ current, onLoad, busy }) {
       )}
       <Inline space="space.100">
         {items.length > 3 ? (
-          <Button appearance="subtle" onClick={() => setAll((v) => !v)}>
+          <Button onClick={() => setAll((v) => !v)}>
             {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
           </Button>
         ) : null}
-        <Button appearance="subtle" onClick={onLoad} isDisabled={!!busy}>
+        <Button onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
       </Inline>
@@ -892,7 +1551,17 @@ function zoneOptions(current) {
   return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
 }
 
+// Short fields side by side in the wide Settings form (#210).
+const third = xcss({ width: '33%', minWidth: '0' });
+const half = xcss({ width: '50%', minWidth: '0' });
+const FieldRow = ({ children }) => (
+  <Inline space="space.200" alignBlock="end">
+    {children}
+  </Inline>
+);
+
 function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -925,33 +1594,47 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         Only Jira admins see this. Shifts follow the plant's time zone, now {clock.zone}.
       </Text>
       <Stack space="space.100">
-        <Heading size="small">Time and shifts</Heading>
-        <Label labelFor="vicis-tz">Time zone</Label>
-        <Select
-          inputId="vicis-tz"
-          options={options}
-          defaultValue={options.find((o) => o.value === settings.timeZone)}
-          onChange={(opt) => setTimeZone(opt?.value ?? '')}
-        />
-        <Label labelFor="vicis-pattern">Shift pattern</Label>
-        <Select
-          inputId="vicis-pattern"
-          options={patternOptions}
-          defaultValue={patternOptions.find((o) => o.value === pattern)}
-          onChange={(opt) => setPattern(opt?.value ?? '3x8')}
-        />
-        <Label labelFor="vicis-first">First shift of the day starts at</Label>
-        <Select
-          inputId="vicis-first"
-          options={hourOptions}
-          defaultValue={hourOptions.find((o) => o.value === firstStart)}
-          onChange={(opt) => setFirstStart(opt?.value ?? 7)}
-        />
+        <Heading size="small">Shifts</Heading>
+        <FieldRow>
+          <Box xcss={third}>
+            <Label labelFor="vicis-tz">Time zone</Label>
+            <Select
+              inputId="vicis-tz"
+              options={options}
+              defaultValue={options.find((o) => o.value === settings.timeZone)}
+              onChange={(opt) => setTimeZone(opt?.value ?? '')}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-pattern">Shift pattern</Label>
+            <Select
+              inputId="vicis-pattern"
+              options={patternOptions}
+              defaultValue={patternOptions.find((o) => o.value === pattern)}
+              onChange={(opt) => setPattern(opt?.value ?? '3x8')}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-first">First shift of the day starts at</Label>
+            <Select
+              inputId="vicis-first"
+              options={hourOptions}
+              defaultValue={hourOptions.find((o) => o.value === firstStart)}
+              onChange={(opt) => setFirstStart(opt?.value ?? 7)}
+            />
+          </Box>
+        </FieldRow>
         <Heading size="small">Jira and Confluence</Heading>
-        <Label labelFor="vicis-project">Jira project key</Label>
-        <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
-        <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
-        <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
+        <FieldRow>
+          <Box xcss={half}>
+            <Label labelFor="vicis-project">Jira project key</Label>
+            <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
+          </Box>
+          <Box xcss={half}>
+            <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
+            <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
+          </Box>
+        </FieldRow>
         <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
@@ -968,44 +1651,48 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         <Text size="small" color="color.text.subtle">
           What the next supervisor must read and sign. Fixed rules choose it, not AI.
         </Text>
-        <Label labelFor="vicis-mk-top">Top items by rank</Label>
-        <Box xcss={{ maxWidth: '160px' }}>
-          <Select
-            inputId="vicis-mk-top"
-            options={topOptions}
-            defaultValue={topOptions.find((o) => o.value === mkTop)}
-            onChange={(o) => setMkTop(o?.value ?? 3)}
-          />
-        </Box>
+        <FieldRow>
+          <Box xcss={third}>
+            <Label labelFor="vicis-mk-top">Top items by rank</Label>
+            <Select
+              inputId="vicis-mk-top"
+              options={topOptions}
+              defaultValue={topOptions.find((o) => o.value === mkTop)}
+              onChange={(o) => setMkTop(o?.value ?? 3)}
+            />
+          </Box>
+          <Box xcss={third}>
+            <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
+            <Select
+              inputId="vicis-mk-after"
+              options={afterOptions}
+              defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
+              onChange={(o) => setMkAfter(o?.value ?? 0)}
+            />
+          </Box>
+        </FieldRow>
         <Text size="small">Plus every open item that is:</Text>
-        <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
-        <Checkbox
-          id="vicis-mk-line-down"
-          label="Line down"
-          isChecked={mkAlways.has('line-down')}
-          onChange={(e) => toggleAlways('line-down', e.target.checked)}
-        />
-        <Checkbox
-          id="vicis-mk-quality"
-          label="Quality hold"
-          isChecked={mkAlways.has('quality-hold')}
-          onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
-        />
-        <Checkbox
-          id="vicis-mk-breakdown"
-          label="Breakdown"
-          isChecked={mkAlways.has('breakdown')}
-          onChange={(e) => toggleAlways('breakdown', e.target.checked)}
-        />
-        <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
-        <Box xcss={{ maxWidth: '160px' }}>
-          <Select
-            inputId="vicis-mk-after"
-            options={afterOptions}
-            defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
-            onChange={(o) => setMkAfter(o?.value ?? 0)}
+        <Inline space="space.200" shouldWrap>
+          <Checkbox id="vicis-mk-safety" label="Safety (always)" isChecked isDisabled />
+          <Checkbox
+            id="vicis-mk-line-down"
+            label="Line down"
+            isChecked={mkAlways.has('line-down')}
+            onChange={(e) => toggleAlways('line-down', e.target.checked)}
           />
-        </Box>
+          <Checkbox
+            id="vicis-mk-quality"
+            label="Quality hold"
+            isChecked={mkAlways.has('quality-hold')}
+            onChange={(e) => toggleAlways('quality-hold', e.target.checked)}
+          />
+          <Checkbox
+            id="vicis-mk-breakdown"
+            label="Breakdown"
+            isChecked={mkAlways.has('breakdown')}
+            onChange={(e) => toggleAlways('breakdown', e.target.checked)}
+          />
+        </Inline>
         {ai?.available ? (
           <Stack space="space.100">
             <Label labelFor="vicis-ai-limit">Built-in AI uses per day (0 turns it off)</Label>
@@ -1013,7 +1700,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               <Textfield id="vicis-ai-limit" type="number" defaultValue={aiLimit} onChange={(e) => setAiLimit(e.target.value)} />
             </Box>
             <Text size="small" color="color.text.subtle">
-              {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied notes and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
+              {`Used today: ${ai?.used ?? 0} of ${ai?.limit ?? settings.aiDailyLimit ?? 20}. Drafts, tidied comments and translations each use one. Past the limit the fixed rules do the work. Rovo and other agents use their own AI and don't count.`}
             </Text>
           </Stack>
         ) : null}
@@ -1039,17 +1726,41 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           >
             Save settings
           </LoadingButton>
-          {seedCount ? (
-            <LoadingButton appearance="subtle" onClick={onReset} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
-              Reset demo story
-            </LoadingButton>
-          ) : null}
           {progress ? <Text>{progress}</Text> : null}
         </Inline>
+        {/* Set apart from Save settings, and asks first: it deletes and re-makes the demo issues (#209). */}
         {seedCount ? (
-          <Text size="small" color="color.text.subtle">
-            Reset deletes the {seedCount} demo issues and their comments, then makes them again. Your other issues stay.
-          </Text>
+          <Inline>
+            <LoadingButton onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+              Reset demo story
+            </LoadingButton>
+          </Inline>
+        ) : null}
+        {confirmReset ? (
+          <ModalTransition>
+            <Modal onClose={() => setConfirmReset(false)} width="small" label="Reset the demo story?">
+              <ModalHeader>
+                <ModalTitle>Reset the demo story?</ModalTitle>
+              </ModalHeader>
+              <ModalBody>
+                <Text>{`This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
+              </ModalBody>
+              <ModalFooter>
+                <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  appearance="primary"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    onReset();
+                  }}
+                >
+                  Reset
+                </Button>
+              </ModalFooter>
+            </Modal>
+          </ModalTransition>
         ) : null}
       </Stack>
     </Section>
@@ -1139,27 +1850,28 @@ function HelpContent() {
             <Stack space="space.050">
               <Strong>Starting your shift?</Strong>
               <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" for it on the right.</Text>
+              <Text>1. Read each Must know item, then tick "I've read" on its card. What to do about it shows on the right.</Text>
               <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-              <Text>3. Click Take the turn, so everyone knows you're in charge.</Text>
+              <Text>3. Click Take the turn, on the right or under the last card, so everyone knows you're in charge.</Text>
             </Stack>
             <Stack space="space.050">
               <Strong>Ending your shift?</Strong>
               <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
               <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-              <Text>2. Leave a note in your own words. Tidy my note puts it in the same format as the others.</Text>
-              <Text>Pick an open item to also post your note on that Jira issue, with your name.</Text>
+              <Text>2. Write a comment in your own words. Tidy my comment puts it in the same format as the others.</Text>
+              <Text>Pick an open item to also post your comment on that Jira issue, with your name, and to add photos to it.</Text>
             </Stack>
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
               <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
               <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
+              <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
               <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
               <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
               <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
               <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
               <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-              <Text>Saved copies: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+              <Text>Saved handovers: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
             </Stack>
           </Stack>
         </Box>
@@ -1176,13 +1888,7 @@ function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
   return (
     <Inline spread="space-between" alignBlock="center">
-      {/* The same one line as the README, landing page and Devpost (#126). */}
-      <Stack space="space.025">
-        <Heading size="large">Vicis Works · Shift Board</Heading>
-        <Text size="small" color="color.text.subtle">
-          Shift handover for factory lines. The next supervisor reads and signs before taking over.
-        </Text>
-      </Stack>
+      <Heading size="large">Vicis Works · Shift Board</Heading>
       <Inline space="space.100" alignBlock="center">
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
@@ -1202,43 +1908,73 @@ function PageHeader({ onAskVicis }) {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, unread = 0 }) {
+/**
+ * What to do about each item read so far: the "next" answer from its template, word for word, or
+ * its latest note if it wasn't raised with one. Copied, never written by AI.
+ */
+function KnowList({ items }) {
+  if (!items.length) return null;
+  return (
+    <List type="unordered">
+      {items.map((i) => {
+        const todoNow = i.next || String(i.lastComment ?? '').replace(/^[^:\n]{1,60}: /, '') || i.summary;
+        return (
+          <ListItem key={i.key}>
+            <Strong>{`${CATEGORY_LABEL[i.category] ?? 'Task'} · ${cap(i.machine) || i.line}`}</Strong>
+            {`: ${todoNow.length > 200 ? `${todoNow.slice(0, 199)}…` : todoNow}`}
+          </ListItem>
+        );
+      })}
+    </List>
+  );
+}
+
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
   const ack = brief.acknowledgement;
+  const total = items.length;
+  const known = items.filter((i) => reads.has(i.key));
+  const done = known.length;
+  const next = items.find((i) => !reads.has(i.key));
+  // The bar slides both ways as items are ticked and unticked.
+  const shown = useEased(total ? done / total : 0);
   if (ack) {
     const mine = me && ack.accountId === me;
     return (
-      <SectionMessage appearance="success" title={mine ? "You're in charge. Have a good shift." : 'Turn taken'}>
-        <Stack space="space.100">
-          <Inline space="space.100" alignBlock="center" shouldWrap>
-            {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
-            <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
+      <Stack space="space.100">
+        <Strong>{mine ? "You're in charge. Have a good shift." : 'Turn taken'}</Strong>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          {ack.accountId ? <User accountId={ack.accountId} /> : <Text>{ack.displayName}</Text>}
+          <Text>took over at {formatTime(ack.at, timeZone)}.</Text>
+        </Inline>
+        {mine ? <KnowList items={items} /> : null}
+        {mine ? (
+          <Inline>
+            <LoadingButton appearance="subtle" spacing="compact" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
+              Took it by mistake? Give it back
+            </LoadingButton>
           </Inline>
-          {mine ? (
-            <Inline>
-              <LoadingButton appearance="subtle" onClick={onGiveBack} isLoading={busy === 'giveBackTurn'} isDisabled={!!busy}>
-                Took it by mistake? Give it back
-              </LoadingButton>
-            </Inline>
-          ) : null}
-        </Stack>
-      </SectionMessage>
+        ) : null}
+      </Stack>
     );
   }
   return (
-    <SectionMessage appearance="information" title={unread ? 'Read before you take over' : 'Ready to take over?'}>
-      <Stack space="space.100">
-        <Text>
-          {unread
-            ? `Tick ${unread === 1 ? 'the last Must know item' : `the ${unread} Must know items`} as read, then take the turn.`
-            : "You've read the handover. Take the turn so everyone knows you're briefed and in charge."}
-        </Text>
-        <Inline>
-          <LoadingButton appearance="primary" onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || unread > 0}>
-            Take the turn
-          </LoadingButton>
-        </Inline>
-      </Stack>
-    </SectionMessage>
+    <Stack space="space.200">
+      {total ? (
+        <Stack space="space.075">
+          <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items read`} />
+          <Strong>{next ? `${done} of ${total} read` : `All ${total} read`}</Strong>
+          <KnowList items={known} />
+          {next ? (
+            <Text size="small" color="color.text.subtle">
+              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {next.summary}
+            </Text>
+          ) : null}
+        </Stack>
+      ) : null}
+      <LoadingButton appearance="primary" shouldFitContainer onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || done < total}>
+        Take the turn
+      </LoadingButton>
+    </Stack>
   );
 }
 
@@ -1300,68 +2036,48 @@ const todoDone = xcss({
   backgroundColor: 'color.background.success.subtlest',
 });
 
-/** A Must know item to read (left panel); it turns green once ticked on the right. */
-function MustKnowItem({ issue, rank, checked }) {
+const tickRow = xcss({
+  paddingBlockStart: 'space.100',
+  borderTopWidth: 'border.width',
+  borderTopStyle: 'solid',
+  borderTopColor: 'color.border',
+});
+
+/** A Must know item with its own tick (#208): the card turns green once it is read. */
+function MustKnowItem({ issue, rank, checked, onToggle }) {
   return (
     <Box xcss={checked ? todoDone : todo}>
-      <IssueRow issue={issue} rank={rank} />
+      <Stack space="space.100">
+        <IssueRow issue={issue} rank={rank} />
+        {onToggle ? (
+          <Box xcss={tickRow}>
+            {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
+            <Checkbox
+              id={`read-${issue.key}`}
+              label={`I've read ${issue.key}`}
+              isChecked={checked}
+              onChange={(e) => onToggle(issue.key, e.target.checked)}
+            />
+          </Box>
+        ) : null}
+      </Stack>
     </Box>
   );
 }
 
-/** Read and sign (right panel): one tick per Must know item. */
-function ReadChecklist({ items, reads, onToggle }) {
-  if (!items.length) return null;
-  return (
-    <Section title="Read and sign">
-      {items.map((i) => (
-        <Stack key={i.key} space="space.025">
-          {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
-          <Checkbox
-            id={`read-${i.key}`}
-            label={`I've read ${i.key}`}
-            isChecked={reads.has(i.key)}
-            onChange={(e) => onToggle(i.key, e.target.checked)}
-          />
-          <Text size="small" color="color.text.subtle">
-            {i.summary.length > 60 ? `${i.summary.slice(0, 59)}…` : i.summary}
-          </Text>
-        </Stack>
-      ))}
-    </Section>
-  );
-}
-
-/** Read, take the turn, in charge: where the incoming supervisor is. */
-function StartTracker({ total, read, taken }) {
-  const allRead = read >= total;
-  return (
-    <ProgressTracker
-      label="Starting your shift"
-      spacing="compact"
-      items={[
-        {
-          id: 'read',
-          label: total ? `Read ${Math.min(read, total)}/${total}` : 'Read the handover',
-          percentageComplete: taken || allRead ? 100 : Math.round((read / Math.max(total, 1)) * 100),
-          status: taken || allRead ? 'visited' : 'current',
-        },
-        { id: 'turn', label: 'Take the turn', percentageComplete: taken ? 100 : 0, status: taken ? 'visited' : allRead ? 'current' : 'unvisited' },
-        { id: 'charge', label: "You're in charge", percentageComplete: 0, status: taken ? 'current' : 'unvisited' },
-      ]}
-    />
-  );
-}
-
 // Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
-const column = xcss({
+const columnBase = {
   padding: 'space.100',
   borderRadius: 'border.radius.200',
   backgroundColor: 'elevation.surface.sunken',
   flexGrow: 1,
-  flexBasis: '0',
+  flexShrink: 1,
   minWidth: '0',
-});
+  overflow: 'hidden',
+};
+// One width per column count, so every line gets the same share however big its photos are.
+const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
+const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
 const boardCard = xcss({
   padding: 'space.150',
   borderRadius: 'border.radius.100',
@@ -1382,17 +2098,12 @@ function BoardCard({ issue, live = false }) {
           <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
+        <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
           {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
             .join(' · ')}
         </Text>
-        {issue.photos?.length ? <Photos issue={{ ...issue, photos: issue.photos.slice(0, 1) }} /> : null}
-        {issue.photos?.length > 1 ? (
-          <Text size="small" color="color.text.subtle">
-            {`${issue.photos.length} photos`}
-          </Text>
-        ) : null}
         {issue.seenBefore ? (
           <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
             <Text size="small" color="color.text.accent.blue">
@@ -1411,7 +2122,7 @@ function BoardCard({ issue, live = false }) {
  * questions the next shift needs answered. Fields are uncontrolled (see WriteHandover); picking another
  * template remounts its questions empty.
  */
-function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
+function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
   const [templateId, setTemplateId] = useState(null);
   const [title, setTitle] = useState('');
   const [line, setLine] = useState(defaultLine ?? '');
@@ -1434,7 +2145,7 @@ function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
   const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers, photos });
   const req = (label, required) => (required ? `${label} (required)` : label);
   return (
-    <Section title="Add an item">
+    <Section title="New item">
           <Stack space="space.200">
             <Text size="small" color="color.text.subtle">Every item uses a template, so each issue has the same parts in the same place.</Text>
             <Stack space="space.100">
@@ -1516,11 +2227,9 @@ function AddItem({ lines, defaultLine, onClear, onCreate, busy }) {
             >
               Add item
             </LoadingButton>
-            {templateId ? (
-              <Button appearance="subtle" onClick={onClear} isDisabled={!!busy}>
-                Clear
-              </Button>
-            ) : null}
+            <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
+              Cancel
+            </Button>
           </Inline>
     </Section>
   );
@@ -1539,7 +2248,7 @@ function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   return (
     <Inline space="space.100" alignBlock="start">
       {columns.map((c) => (
-        <Box key={c.name} xcss={column}>
+        <Box key={c.name} xcss={columnFor(columns.length)}>
           <Stack space="space.100">
             <Inline space="space.100" alignBlock="center" spread="space-between">
               <Inline space="space.075" alignBlock="center">
@@ -1852,7 +2561,7 @@ function App({ onAskVicis }) {
     }
   };
   const saveNote = async ({ photos = [], ...note }) => {
-    const result = await run('leaveNote', note, 'saving the note');
+    const result = await run('leaveNote', note, 'saving the comment');
     if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
     if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
@@ -1860,7 +2569,7 @@ function App({ onAskVicis }) {
     return !!result;
   };
   const removeNote = async (note) => {
-    const result = await run('removeNote', { at: note.at }, 'removing the note');
+    const result = await run('removeNote', { at: note.at }, 'removing the comment');
     if (!result) return;
     setData((d) => ({
       ...d,
@@ -1876,13 +2585,13 @@ function App({ onAskVicis }) {
     );
   const postDraft = (text) => saveNote({ text, drafted: true });
   const tidyNote = async (note) => {
-    const result = await run('tidyNote', note, 'tidying the note');
+    const result = await run('tidyNote', note, 'tidying the comment');
     if (!result) return null;
     setData((d) => ({ ...d, ai: result.ai }));
     return result.tidy;
   };
   const translate = async (language) => {
-    const result = await run('translateNotes', { language }, 'translating the notes');
+    const result = await run('translateNotes', { language }, 'translating the comments');
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
@@ -1890,7 +2599,7 @@ function App({ onAskVicis }) {
     const result = await run('createItem', item, 'adding the item');
     if (!result) return;
     const { saved } = await addPhotos(result.key, photos);
-    setAdding((a) => ({ line: null, n: (a?.n ?? 0) + 1 }));
+    setAdding(null);
     setAdded({ ...result, photos: saved });
     // The Lines view is live, so the new card shows once this shift is read again.
     loadCurrent();
@@ -1951,10 +2660,10 @@ function App({ onAskVicis }) {
     if (!i.line || !i.machine) continue;
     machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
   }
-  // The Add an item form is always on the right of Lines; "+ Add item" on a column starts it on that line.
+  // Add item opens the form on the right of Lines; "+ Add item" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
-    setAdding((a) => ({ line, n: (a?.n ?? 0) + 1 }));
+    setAdding({ line, n: Date.now() });
   };
 
   const tabs = [
@@ -1963,17 +2672,28 @@ function App({ onAskVicis }) {
       label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
-          readLabel="What happened"
           actLabel="Your part"
           read={
             <Stack space="space.300">
+              <PhotoSection issues={[...openItems, ...closed]} />
               <Stack space="space.150">
                 <Heading size="medium">Must know</Heading>
                 {mustKnow.length ? (
-                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} />)
+                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
+                {/* The right panel is out of sight down here, so the same button follows the last tick (#208). */}
+                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
+                  <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
+                    Take the turn
+                  </LoadingButton>
+                ) : null}
+                {taken && mustKnow.length ? (
+                  <Text>
+                    <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
+                  </Text>
+                ) : null}
                 {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
               </Stack>
               <HandoverNotes
@@ -1982,19 +2702,17 @@ function App({ onAskVicis }) {
                 translation={data.translation?.shiftKey === brief.shift.key ? data.translation : null}
               />
               {closed.length ? (
-                <Section title={`Fixed on the ${brief.shift.name.toLowerCase()} shift`} count={closed.length}>
+                <Section title="Fixed" count={closed.length}>
                   <Text size="small" color="color.text.subtle">
                     Already closed. A fix can change how a machine should run.
                   </Text>
                   {closed.map((i) => (
                     <Stack key={i.key} space="space.050">
                       <Inline space="space.100" alignBlock="center" shouldWrap>
-                        <Lozenge appearance="success">Fixed</Lozenge>
                         <IssueLink issueKey={i.key} url={i.url} />
                         <Text>{i.summary}</Text>
                       </Inline>
                       {i.lastComment ? <NoteLine label="How:" comment={i.lastComment} /> : null}
-                      <Photos issue={i} />
                     </Stack>
                   ))}
                 </Section>
@@ -2003,8 +2721,6 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <StartTracker total={mustKnow.length} read={readCount} taken={taken} />
-              {taken ? null : <ReadChecklist items={mustKnow} reads={myReads} onToggle={toggleRead} />}
               <Acknowledge
                 brief={brief}
                 me={data.me}
@@ -2012,7 +2728,8 @@ function App({ onAskVicis }) {
                 onGiveBack={giveBack}
                 busy={busy}
                 timeZone={tz}
-                unread={mustKnow.length - readCount}
+                items={mustKnow}
+                reads={myReads}
               />
               {aiOn ? (
                 <ReadInLanguage
@@ -2034,7 +2751,7 @@ function App({ onAskVicis }) {
       label: `Lines (${lineItems.length})`,
       panel: (
         <TwoPanel
-          readLabel="Lines now"
+          readLabel="Right now"
           actLabel="Your part"
           read={
             <Stack space="space.200">
@@ -2058,21 +2775,27 @@ function App({ onAskVicis }) {
           act={
             <Stack space="space.200">
               {added ? (
-                <SectionMessage appearance="success" title="Item added">
+                <SectionMessage appearance="success" title="Added">
                   <Text>
                     <IssueLink issueKey={added.key} url={added.url} />{' '}
                     {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
                   </Text>
                 </SectionMessage>
               ) : null}
-              <AddItem
-                key={`add-${adding?.n ?? 0}`}
-                lines={plantLines}
-                defaultLine={adding?.line ?? null}
-                onClear={() => openAdd(null)}
-                onCreate={createItem}
-                busy={busy}
-              />
+              {adding ? (
+                <AddItem
+                  key={`add-${adding?.n ?? 0}`}
+                  lines={plantLines}
+                  defaultLine={adding?.line ?? null}
+                  onClose={() => setAdding(null)}
+                  onCreate={createItem}
+                  busy={busy}
+                />
+              ) : (
+                <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
+                  Add item
+                </Button>
+              )}
             </Stack>
           }
         />
@@ -2083,10 +2806,12 @@ function App({ onAskVicis }) {
       label: 'End of shift',
       panel: (
         <TwoPanel
-          readLabel="Your shift"
           actLabel="Your part"
           read={
             <Stack space="space.300">
+              <PhotoSection
+                issues={data.current ? [...(data.current.mustKnow ?? []), ...(data.current.open ?? []), ...(data.current.resolvedThisShift ?? [])] : [...openItems, ...closed]}
+              />
               <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
               <LeftForNext
                 notes={data.myNotes}
@@ -2101,7 +2826,7 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <Text size="small" color="color.text.subtle">{`Your notes go to the ${data.notesFor ?? clock.next.label}.`}</Text>
+              <Text size="small" color="color.text.subtle">{`Your comments go to the ${data.notesFor ?? clock.next.label}.`}</Text>
               <WriteHandover
                 onSave={saveNote}
                 onTidy={tidyNote}
@@ -2124,17 +2849,23 @@ function App({ onAskVicis }) {
       label: 'Settings',
       panel: (
         <TwoPanel
-          readLabel="Status and records"
           actLabel="Your part"
           read={
             <Stack space="space.300">
-              <Section title="Board up to date">
-                <Text>
-                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
-                </Text>
-              </Section>
+              {isAdmin && data.settings ? (
+                <PlantSettings
+                  settings={data.settings}
+                  clock={clock}
+                  ai={data.ai}
+                  seedCount={data.setup?.seedCount ?? 0}
+                  onSave={saveSettings}
+                  onReset={setupDemo}
+                  busy={busy}
+                  progress={progress}
+                />
+              ) : null}
               {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="Saved copies of past handovers">
+              <Section title="Saved handovers">
                 <Text>
                   Each handover is saved as a Confluence page when its shift ends.
                 </Text>
@@ -2162,9 +2893,9 @@ function App({ onAskVicis }) {
           }
           act={
             <Stack space="space.200">
-              <Section title="Check Jira again">
-                <Text size="small" color="color.text.subtle">
-                  Just changed an issue in Jira and want to see it on the board now?
+              <Section title="Up to date">
+                <Text>
+                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
                 </Text>
                 <Inline>
                   <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
@@ -2172,18 +2903,7 @@ function App({ onAskVicis }) {
                   </LoadingButton>
                 </Inline>
               </Section>
-              {isAdmin && data.settings ? (
-                <PlantSettings
-                  settings={data.settings}
-                  clock={clock}
-                  ai={data.ai}
-                  seedCount={data.setup?.seedCount ?? 0}
-                  onSave={saveSettings}
-                  onReset={setupDemo}
-                  busy={busy}
-                  progress={progress}
-                />
-              ) : (
+              {isAdmin && data.settings ? null : (
                 <Text size="small" color="color.text.subtle">
                   The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
                 </Text>
@@ -2255,6 +2975,12 @@ function Root() {
     <Stack space="space.300">
       <PageHeader onAskVicis={askVicis} />
       <App onAskVicis={setAskVicis} />
+      {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
+      <Inline alignInline="center">
+        <Text size="small" color="color.text.subtlest">
+          Shift handover for factory lines. The next supervisor knows what matters before taking over.
+        </Text>
+      </Inline>
     </Stack>
   );
 }

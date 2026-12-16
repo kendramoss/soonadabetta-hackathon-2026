@@ -229,8 +229,15 @@ test('photos: image attachments only, newest first, at most four, ids and names 
     { id: 6, filename: 'e.png', mimeType: 'image/png', created: at(6), author: { displayName: 'Siti' } },
   ]);
   assert.deepEqual(photos.map((p) => p.id), ['6', '5', '4', '3']);
-  assert.deepEqual(photos[0], { id: '6', name: 'e.png', by: 'Siti', at: at(6) });
+  assert.deepEqual(photos[0], { id: '6', name: 'e.png', by: 'Siti', at: at(6), demo: false });
   assert.deepEqual(photosOf(undefined), []);
   const issue = normaliseIssue({ key: 'PLANT-1', fields: { summary: 's', attachment: [{ id: 9, filename: 'leak.jpg', mimeType: 'image/jpeg' }] } });
   assert.equal(issue.photos[0].name, 'leak.jpg');
+});
+
+test('photos added by the app (the demo setup) say Demo photo, with no app name or setup time (#199)', () => {
+  const [p] = photosOf([{ id: 7, filename: 'x.jpg', mimeType: 'image/jpeg', created: '2026-12-15T06:42:00.000Z', author: { displayName: 'Vicis Works', accountType: 'app' } }]);
+  assert.deepEqual(p, { id: '7', name: 'x.jpg', by: null, at: null, demo: true });
+  const [q] = photosOf([{ id: 8, filename: 'oil-leak-conveyor-2-demo.jpg', mimeType: 'image/jpeg', author: { displayName: 'Someone' } }]);
+  assert.equal(q.demo, true);
 });

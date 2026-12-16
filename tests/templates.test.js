@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TEMPLATES, describeItem, machineLabel, validateItem } from '../src/lib/templates.js';
+import { TEMPLATES, describeItem, machineLabel, nextStepOf, validateItem } from '../src/lib/templates.js';
 import { demoStory, issueFields } from '../src/lib/demoStory.js';
 import { getShiftByKey } from '../src/lib/shifts.js';
 
@@ -35,5 +35,20 @@ test('every demo issue is written with its template, every required answer fille
     for (const f of t.fields) if (f.required) assert.ok(item.answers[f.id], `${item.summary}: ${f.id}`);
     const { description } = issueFields(item, { projectKey: 'PLANT' });
     assert.ok(description.content.some((n) => n.type === 'heading'), item.summary);
+  }
+});
+
+test('the next step is read back word for word from every template description', () => {
+  for (const template of TEMPLATES) {
+    const answers = Object.fromEntries(template.fields.map((f) => [f.id, `Answer for ${f.id}`]));
+    answers.next = 'Keep Moulder-07 at 80%. Check TC-3 by 09:00.';
+    const doc = describeItem({ template, line: 'Line 3', machine: 'Moulder-07', answers }, { by: 'Raj', roughNote: 'keep slow' });
+    assert.equal(nextStepOf(doc), answers.next, template.id);
+  }
+});
+
+test('an issue without a template has no next step, and the board falls back to its latest note', () => {
+  for (const d of [null, undefined, 'plain text', { type: 'doc', content: [] }, { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Broken' }] }] }]) {
+    assert.equal(nextStepOf(d), null);
   }
 });

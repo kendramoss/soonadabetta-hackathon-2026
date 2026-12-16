@@ -7,6 +7,7 @@ const api = apiModule.default ?? apiModule;
 
 export const ISSUE_FIELDS = [
   'summary',
+  'description',
   'issuetype',
   'status',
   'priority',

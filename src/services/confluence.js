@@ -37,7 +37,7 @@ function table(issues) {
     )
     .join('');
   return `<table data-table-width="760"><colgroup>${cols}</colgroup><tbody><tr><th>Issue</th><th>Type</th><th>Line</th><th>Summary</th>${
-    notes ? '<th>Latest note</th>' : ''
+    notes ? '<th>Latest comment</th>' : ''
   }</tr>${rows}</tbody></table>`;
 }
 

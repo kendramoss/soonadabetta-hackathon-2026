@@ -56,7 +56,7 @@ const respond = ({ status = 200, body = {} }) => ({
 });
 const requester = () => ({
   requestJira: async (path, opts = {}) => {
-    const call = { path: String(path), method: opts.method ?? 'GET', body: opts.body ? JSON.parse(opts.body) : null };
+    const call = { path: String(path), method: opts.method ?? 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : (opts.body ?? null) };
     calls.push(call);
     return respond(jira(call));
   },
@@ -91,7 +91,8 @@ const { actionShiftBrief, actionLeaveNote } = await import('../src/index.js');
 const { CONFIG, FEATURES } = await import('../src/lib/config.js');
 const { sameKind, flagRepeats, memoryFor, issueMemory } = await import('../src/services/handover.js');
 const { rememberNew } = await import('../src/services/fresh.js');
-const { demoStatus, setupProject } = await import('../src/services/demo.js');
+const { demoStatus, setupProject, setupIssue } = await import('../src/services/demo.js');
+const { demoStory } = await import('../src/lib/demoStory.js');
 const { lineHistory } = await import('../src/actions/index.js');
 const { checkFixRequired } = await import('../src/services/workflowChecks.js');
 const { getPreviousShift, getShiftAt } = await import('../src/lib/shifts.js');
@@ -659,6 +660,32 @@ const laggingJira = (created, searched = []) => (call) => {
   return plantJira()(call);
 };
 
+test('demo setup puts the made-up photos on the oil leak and Moulder-07, and only there (#199)', async () => {
+  const shift = getPreviousShift(new Date());
+  const story = demoStory(shift);
+  const withPhoto = story.map((item, i) => (item.photos?.length ? i : -1)).filter((i) => i >= 0);
+  assert.equal(withPhoto.length, 2, 'two items with photos');
+  assert.match(story[withPhoto[1]].summary, /oil leak/i);
+  assert.match(story[withPhoto[0]].summary, /Moulder-07 overheating/);
+  assert.equal(withPhoto.reduce((s, i) => s + story[i].photos.length, 0), 6, 'six photos, so the board shows +N more');
+  let n = 0;
+  jira = (call) => {
+    if (call.path === '/rest/api/3/issue' && call.method === 'POST') return { status: 201, body: { key: `PLANT-${++n}`, id: String(n) } };
+    if (call.path.endsWith('/transitions')) return { body: { transitions: [{ id: '31', to: { statusCategory: { key: 'done' } } }] } };
+    return { status: 200, body: {} };
+  };
+  calls.length = 0;
+  await setupIssue(shift.key, withPhoto[1]);
+  const uploads = calls.filter((c) => c.path.endsWith('/attachments'));
+  assert.equal(uploads.length, 3, 'three photos');
+  const files = uploads.map((u) => u.body.get('file'));
+  assert.ok(files.every((f) => f.type === 'image/jpeg' && f.size > 10000), 'the pictures themselves are sent');
+  assert.equal(files.at(-1).name, 'oil-leak-conveyor-2-demo.jpg', 'the wide shot last, so it is newest and leads');
+  calls.length = 0;
+  await setupIssue(shift.key, story.findIndex((item) => !item.photos));
+  assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');
+});
+
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();
   const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
@@ -688,6 +715,20 @@ test('the saved Confluence page has the notes left for the next shift, after Mus
   await generateHandover(shift, { now: NOW });
   assert.equal(pages.length, 1);
   assert.match(pages[0], /Must know[^]*From the outgoing supervisor[^]*Chase stores for the PP top-up\.[^]*Siti Rahman/);
+});
+
+test('with no Confluence space the handover still builds, just without a saved page (#147)', async () => {
+  const writes = [];
+  wiki = ({ path, method }) => {
+    if (method !== 'GET') writes.push(path);
+    if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [] } };
+    return { status: 404 };
+  };
+  const shift = getPreviousShift(NOW);
+  const brief = await generateHandover(shift, { now: NOW });
+  assert.ok(brief.shift, 'the handover is built');
+  assert.equal(brief.confluenceUrl ?? null, null, 'and has no page link');
+  assert.deepEqual(writes, [], 'nothing is written to Confluence');
 });
 
 test('new issues are read by ID for a day, once each, and only from this plant (#181)', async () => {

@@ -27,6 +27,8 @@ export function demoStory(shift) {
     {
       summary: 'Moulder-07 overheating, barrel zone 3 alarm',
       line: 'Line 3',
+      // Made-up photos (#199): with the oil leak's, more than four, so the board shows "+N more".
+      photos: ['moulder-07-barrel-demo.jpg', 'moulder-07-alarm-demo.jpg', 'moulder-07-filter-demo.jpg'],
       // Not line-down: the moulder restarted at 80% speed, so Line 3 is on watch, not stopped (#40).
       labels: ['breakdown', 'machine-moulder-07'],
       priority: 'Highest',
@@ -62,6 +64,9 @@ export function demoStory(shift) {
         safe: 'Cones and absorbent down, walkway taped off.',
         next: 'Facilities to fix the leak (ticket raised). Check the tape and absorbent at the start of each shift until then.',
       },
+      // Made-up photos (#199), so a new board shows what photos for the next shift look like.
+      // Listed lead first: the wide shot.
+      photos: ['oil-leak-conveyor-2-demo.jpg', 'oil-leak-hose-fitting-demo.jpg', 'oil-leak-pads-demo.jpg'],
       comments: [
         `${RAJ}: Cones and absorbent down, walkway taped off. Source looks like the tensioner hydraulic line. Facilities ticket raised, nobody has fixed the leak yet.`,
       ],
