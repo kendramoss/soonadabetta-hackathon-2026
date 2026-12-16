@@ -8,6 +8,7 @@ export const TEMPLATES = [
   {
     id: 'safety',
     name: 'Safety',
+    short: 'A hazard to people',
     hint: 'A hazard to people: a spill, a missing guard, a near miss.',
     label: 'safety',
     priority: 'High',
@@ -22,6 +23,7 @@ export const TEMPLATES = [
   {
     id: 'line-down',
     name: 'Line down',
+    short: 'A line has stopped',
     hint: 'A line has stopped and is not making product.',
     label: 'line-down',
     priority: 'Highest',
@@ -36,6 +38,7 @@ export const TEMPLATES = [
   {
     id: 'quality-hold',
     name: 'Quality hold',
+    short: 'Product held for a check',
     hint: 'Product is held back until quality checks it.',
     label: 'quality-hold',
     priority: 'High',
@@ -50,6 +53,7 @@ export const TEMPLATES = [
   {
     id: 'breakdown',
     name: 'Breakdown',
+    short: 'A machine fault',
     hint: 'A machine fault. The line may still be running.',
     label: 'breakdown',
     priority: 'High',
@@ -69,6 +73,7 @@ export const TEMPLATES = [
   {
     id: 'task',
     name: 'Other task',
+    short: 'Anything else to follow up',
     hint: 'Anything else the next shift needs to follow up: materials, a changeover, a vendor visit.',
     label: null,
     priority: 'Medium',

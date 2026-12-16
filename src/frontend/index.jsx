@@ -24,7 +24,6 @@ import ForgeReconciler, {
   Popup,
   Pressable,
   ProgressBar,
-  RadioGroup,
   SectionMessage,
   Select,
   Spinner,
@@ -44,6 +43,7 @@ import ForgeReconciler, {
 import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
+import { SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -857,7 +857,7 @@ function PhotoSlide({ photo, onOpen }) {
 }
 
 /** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
-function Photos({ issue, lead = false, strip = false, max = Infinity }) {
+function Photos({ issue, lead = false, strip = false, button = false, max = Infinity }) {
   const [open, setOpen] = useState(-1);
   const [slide, setSlide] = useState(0);
   const all = issue?.photos ?? [];
@@ -868,6 +868,16 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
   // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
   const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
   const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
+  if (button) {
+    return (
+      <Inline>
+        <Button spacing="compact" onClick={() => setOpen(0)}>
+          {plural(all.length, 'photo')}
+        </Button>
+        {modal}
+      </Inline>
+    );
+  }
   if (strip) {
     return (
       <Stack space="space.050">
@@ -929,10 +939,17 @@ async function uploadPhotos(issueKey, files) {
 }
 
 /** Pick photos: pictures only, up to 10 MB each. */
-function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
+const previewsOf = (files) =>
+  files.map((f, i) => {
+    const raw = String(f.data ?? '');
+    return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
+  });
+
+/** `initial`: files already picked, so going Back and Next in a form doesn't lose sight of them. */
+function PhotoPicker({ onChange, initial = [], description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
-  const [ready, setReady] = useState([]);
-  const [previews, setPreviews] = useState([]);
+  const [ready, setReady] = useState(() => initial.map((f) => f.name || 'photo'));
+  const [previews, setPreviews] = useState(() => previewsOf(initial));
   return (
     <Stack space="space.050">
       <FilePicker
@@ -943,12 +960,7 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
           setReady(ok.map((f) => f.name || 'photo'));
-          setPreviews(
-            ok.map((f, i) => {
-              const raw = String(f.data ?? '');
-              return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
-            }),
-          );
+          setPreviews(previewsOf(ok));
           onChange(ok);
         }}
       />
@@ -1635,7 +1647,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
             <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
           </Box>
         </FieldRow>
-        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Open items tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
         <Textfield
@@ -1863,7 +1875,7 @@ function HelpContent() {
             </Stack>
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
-              <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
+              <Text>Open items: one column per production line, with its machines and its most urgent items. See all shows the rest of a line. Search, filter or sort to find one item. Hover a line's tag to see what it means.</Text>
               <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
               <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
               <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
@@ -2078,6 +2090,21 @@ const columnBase = {
 // One width per column count, so every line gets the same share however big its photos are.
 const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
 const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
+const kindButton = xcss({
+  width: '100%',
+  padding: 'space.100',
+  borderRadius: 'border.radius',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border.bold',
+  backgroundColor: 'elevation.surface',
+  ':hover': { backgroundColor: 'elevation.surface.hovered' },
+});
+const resultCell = xcss({ width: '33%', maxWidth: '33%', minWidth: '0' });
+const NO_FILTER = { text: '', line: '', kind: '' };
+const RESULTS = 24; // cards shown before "Show more"
+const searchBox = xcss({ width: '31%', minWidth: '0' });
+const filterBox = xcss({ width: '23%', minWidth: '0' });
 const boardCard = xcss({
   padding: 'space.150',
   borderRadius: 'border.radius.100',
@@ -2088,7 +2115,7 @@ const boardCard = xcss({
 });
 
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
-function BoardCard({ issue, live = false }) {
+function BoardCard({ issue, live = false, showLine = false }) {
   const urgent = URGENT.has(issue.category);
   return (
     <Box xcss={boardCard}>
@@ -2098,9 +2125,8 @@ function BoardCard({ issue, live = false }) {
           <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
-        <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
-          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
+          {[showLine && issue.line, !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
             .filter(Boolean)
             .join(' · ')}
         </Text>
@@ -2111,6 +2137,7 @@ function BoardCard({ issue, live = false }) {
             </Text>
           </Tooltip>
         ) : null}
+        <Photos issue={issue} button />
       </Stack>
     </Box>
   );
@@ -2123,6 +2150,7 @@ function BoardCard({ issue, live = false }) {
  * template remounts its questions empty.
  */
 function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
+  const [step, setStep] = useState(1);
   const [templateId, setTemplateId] = useState(null);
   const [title, setTitle] = useState('');
   const [line, setLine] = useState(defaultLine ?? '');
@@ -2131,153 +2159,271 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
   const [answers, setAnswers] = useState({});
   const [photos, setPhotos] = useState([]);
   const template = TEMPLATES.find((t) => t.id === templateId);
-  const missing = !template
-    ? ['a template']
-    : [
-        !title.trim() && 'title',
-        !line && 'line',
-        template.machineRequired && !machine.trim() && 'machine',
-        ...template.fields.filter((f) => f.required && !String(answers[f.id] ?? '').trim()).map((f) => f.label),
-      ].filter(Boolean);
   const setAnswer = (id, value) => setAnswers((a) => ({ ...a, [id]: value }));
   const lineOptions = lines.map((l) => ({ label: l, value: l }));
   const priorityOptions = PRIORITIES.map((p) => ({ label: p, value: p }));
   const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers, photos });
-  const req = (label, required) => (required ? `${label} (required)` : label);
-  return (
-    <Section title="New item">
-          <Stack space="space.200">
-            <Text size="small" color="color.text.subtle">Every item uses a template, so each issue has the same parts in the same place.</Text>
-            <Stack space="space.100">
-              <Label labelFor="vicis-template">1. What kind of item is it? (required)</Label>
-              <RadioGroup
-                name="vicis-template"
-                options={TEMPLATES.map((t) => ({ name: 'vicis-template', value: t.id, label: `${t.name}: ${t.hint}` }))}
-                onChange={(e) => {
-                  setTemplateId(e.target.value);
-                  setAnswers({});
-                  setPriority(null);
-                }}
-              />
-            </Stack>
-            {template ? (
-              <Stack key={template.id} space="space.150">
-                <Text>
-                  <Strong>2. The {template.name} template</Strong>
+  const req = (label, required) => (required ? label : `${label} (optional)`);
+  const pick = (id) => {
+    // Another kind has other questions; the title, line and machine still hold.
+    if (id !== templateId) {
+      setAnswers({});
+      setPriority(null);
+    }
+    setTemplateId(id);
+    setStep(2);
+  };
+  const head = (
+    <Stack space="space.050">
+      <ProgressBar value={step / 3} ariaLabel={`Step ${step} of 3`} />
+      <Text size="small" color="color.text.subtle">
+        {[`Step ${step} of 3`, step > 1 && template?.name].filter(Boolean).join(' · ')}
+      </Text>
+    </Stack>
+  );
+  const cancel = (
+    <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
+      Cancel
+    </Button>
+  );
+  if (step === 1 || !template) {
+    return (
+      <Stack space="space.150">
+        {head}
+        <Heading size="small">What kind of item?</Heading>
+        <Stack space="space.100">
+          {TEMPLATES.map((t) => (
+            <Pressable key={t.id} xcss={kindButton} onClick={() => pick(t.id)}>
+              <Stack space="space.025">
+                <Strong>{t.name}</Strong>
+                <Text size="small" color="color.text.subtle">
+                  {t.short}
                 </Text>
-                <Label labelFor="vicis-item-title">{req('Short title', true)}</Label>
-                <Textfield id="vicis-item-title" maxLength={120} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
-                <Inline space="space.200" shouldWrap>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-line">{req('Line', true)}</Label>
-                    <Box xcss={{ minWidth: '180px' }}>
-                      <Select
-                        inputId="vicis-item-line"
-                        options={lineOptions}
-                        defaultValue={lineOptions.find((o) => o.value === line)}
-                        onChange={(o) => setLine(o?.value ?? '')}
-                      />
-                    </Box>
-                  </Stack>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
-                    <Textfield id="vicis-item-machine" placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
-                  </Stack>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-priority">Priority</Label>
-                    <Box xcss={{ minWidth: '140px' }}>
-                      <Select
-                        inputId="vicis-item-priority"
-                        options={priorityOptions}
-                        defaultValue={priorityOptions.find((o) => o.value === template.priority)}
-                        onChange={(o) => setPriority(o?.value ?? null)}
-                      />
-                    </Box>
-                  </Stack>
-                </Inline>
-                {template.fields.map((f) => (
-                  <Stack key={f.id} space="space.050">
-                    <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
-                    {f.choices ? (
-                      <Select
-                        inputId={`vicis-item-${f.id}`}
-                        options={f.choices.map((c) => ({ label: c, value: c }))}
-                        onChange={(o) => setAnswer(f.id, o?.value ?? '')}
-                      />
-                    ) : (
-                      <TextArea id={`vicis-item-${f.id}`} maxLength={1000} placeholder={`e.g. ${f.placeholder}`} onChange={(e) => setAnswer(f.id, e.target.value)} />
-                    )}
-                  </Stack>
-                ))}
               </Stack>
-            ) : null}
-            {template ? <PhotoPicker onChange={setPhotos} /> : null}
+            </Pressable>
+          ))}
+        </Stack>
+        <Inline>{cancel}</Inline>
+      </Stack>
+    );
+  }
+  const missing = (
+    step === 2
+      ? [!title.trim() && 'title', !line && 'line', template.machineRequired && !machine.trim() && 'machine']
+      : template.fields.map((f) => f.required && !String(answers[f.id] ?? '').trim() && f.label)
+  ).filter(Boolean);
+  return (
+    <Stack space="space.150">
+      {head}
+      {step === 2 ? (
+        <Stack key="where" space="space.100">
+          <Heading size="small">What and where?</Heading>
+          <Stack space="space.050">
+            <Label labelFor="vicis-item-title">Short title</Label>
+            <Textfield id="vicis-item-title" maxLength={120} defaultValue={title} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
           </Stack>
-          <Inline space="space.100" alignBlock="center" shouldWrap>
-            {missing.length ? (
-              <Text size="small" color="color.text.subtle">
-                {`Still to fill: ${missing.join(', ')}`}
-              </Text>
-            ) : null}
-            <LoadingButton
-              appearance="primary"
-              onClick={save}
-              isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
-              isDisabled={!!busy || missing.length > 0}
-            >
-              Add item
-            </LoadingButton>
-            <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
-              Cancel
-            </Button>
+          <Inline space="space.100">
+            <Box xcss={half}>
+              <Label labelFor="vicis-item-line">Line</Label>
+              <Select inputId="vicis-item-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === line)} onChange={(o) => setLine(o?.value ?? '')} />
+            </Box>
+            <Box xcss={half}>
+              <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
+              <Textfield id="vicis-item-machine" defaultValue={machine} placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
+            </Box>
           </Inline>
-    </Section>
+          <Stack space="space.050">
+            <Label labelFor="vicis-item-priority">Priority</Label>
+            <Select
+              inputId="vicis-item-priority"
+              options={priorityOptions}
+              defaultValue={priorityOptions.find((o) => o.value === (priority ?? template.priority))}
+              onChange={(o) => setPriority(o?.value ?? null)}
+            />
+          </Stack>
+        </Stack>
+      ) : (
+        <Stack key={`details-${template.id}`} space="space.100">
+          <Heading size="small">Details</Heading>
+          {template.fields.map((f) => (
+            <Stack key={f.id} space="space.050">
+              <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
+              {f.choices ? (
+                <Select
+                  inputId={`vicis-item-${f.id}`}
+                  options={f.choices.map((c) => ({ label: c, value: c }))}
+                  defaultValue={answers[f.id] ? { label: answers[f.id], value: answers[f.id] } : undefined}
+                  onChange={(o) => setAnswer(f.id, o?.value ?? '')}
+                />
+              ) : (
+                <TextArea
+                  id={`vicis-item-${f.id}`}
+                  minimumRows={2}
+                  maxLength={1000}
+                  defaultValue={answers[f.id]}
+                  placeholder={`e.g. ${f.placeholder}`}
+                  onChange={(e) => setAnswer(f.id, e.target.value)}
+                />
+              )}
+            </Stack>
+          ))}
+          <PhotoPicker initial={photos} onChange={setPhotos} description="Up to 10 MB each." />
+        </Stack>
+      )}
+      {missing.length ? (
+        <Text size="small" color="color.text.subtle">
+          {`Still to fill: ${missing.join(', ')}`}
+        </Text>
+      ) : null}
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Button onClick={() => setStep(step - 1)} isDisabled={!!busy}>
+          Back
+        </Button>
+        {step === 2 ? (
+          <Button appearance="primary" onClick={() => setStep(3)} isDisabled={!!busy || missing.length > 0}>
+            Next
+          </Button>
+        ) : (
+          <LoadingButton
+            appearance="primary"
+            onClick={save}
+            isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
+            isDisabled={!!busy || missing.length > 0}
+          >
+            Add item
+          </LoadingButton>
+        )}
+        {cancel}
+      </Inline>
+    </Stack>
   );
 }
 
 /**
- * The Lines view: one column per production line, with the items open on it, most urgent first.
+ * The Open items tab: one column per production line, with the items open on it, most urgent first.
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
 function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
-  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
-  const loose = items.filter((i) => !i.line);
+  const [find, setFind] = useState(NO_FILTER);
+  const [by, setBy] = useState('urgent');
+  const [formKey, setFormKey] = useState(0);
+  const [max, setMax] = useState(RESULTS);
+  const set = (change) => {
+    setFind((f) => ({ ...f, ...change }));
+    setMax(RESULTS);
+  };
+  // UI Kit's fields keep their own value, so a filter set from elsewhere remounts them.
+  const reset = (change = {}) => {
+    set({ ...NO_FILTER, ...change });
+    setFormKey((k) => k + 1);
+  };
+  const sorted = sortItems(items, by);
+  const finding = !!(find.text.trim() || find.line || find.kind);
+  const found = finding ? filterItems(sorted, find) : [];
+  const lineNow = find.line ? (lines ?? []).find((l) => l.line === find.line) : null;
+  const lineOptions = [{ label: 'All lines', value: '' }, ...names.map((n) => ({ label: n, value: n }))];
+  const kindOptions = [{ label: 'All kinds', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
+  const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
+  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) }));
+  const loose = sorted.filter((i) => !i.line);
   if (loose.length) columns.push({ name: 'No line', line: null, items: loose });
-  return (
-    <Inline space="space.100" alignBlock="start">
-      {columns.map((c) => (
-        <Box key={c.name} xcss={columnFor(columns.length)}>
-          <Stack space="space.100">
-            <Inline space="space.100" alignBlock="center" spread="space-between">
-              <Inline space="space.075" alignBlock="center">
-                <Strong>{c.name}</Strong>
-                <Text color="color.text.subtle">{String(c.items.length)}</Text>
-              </Inline>
-              {c.line ? <LineTag line={c.line} /> : null}
-            </Inline>
-            {machines[c.name]?.length ? (
-              <Text size="small" color="color.text.subtle">
-                {`Machines: ${machines[c.name].map(cap).join(', ')}`}
-              </Text>
-            ) : null}
-            {c.items.length ? (
-              c.items.map((i) => <BoardCard key={i.key} issue={i} live={live} />)
-            ) : (
-              <Text size="small" color="color.text.subtle">
-                Nothing open.
-              </Text>
-            )}
-            {onAdd && c.name !== 'No line' ? (
-              <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-                + Add item
-              </Button>
-            ) : null}
-          </Stack>
-        </Box>
-      ))}
+  const controls = (
+    <Inline key={formKey} space="space.100">
+      <Box xcss={searchBox}>
+        <Label labelFor="vicis-find">Search</Label>
+        <Textfield id="vicis-find" defaultValue={find.text} placeholder="Machine, key or word" onChange={(e) => set({ text: e.target.value })} />
+      </Box>
+      <Box xcss={filterBox}>
+        <Label labelFor="vicis-find-line">Line</Label>
+        <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => set({ line: o?.value ?? '' })} />
+      </Box>
+      <Box xcss={filterBox}>
+        <Label labelFor="vicis-find-kind">Kind</Label>
+        <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
+      </Box>
+      <Box xcss={filterBox}>
+        <Label labelFor="vicis-find-sort">Sort by</Label>
+        <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
+      </Box>
     </Inline>
+  );
+  if (finding) {
+    // Three across, in rows, so the order reads left to right.
+    const rows = [];
+    for (let n = 0; n < Math.min(found.length, max); n += 3) rows.push(found.slice(n, Math.min(n + 3, max)));
+    return (
+      <Stack space="space.200">
+        {controls}
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Inline space="space.100" alignBlock="center">
+            <Strong>{[find.line, `${found.length} of ${plural(items.length, 'item')}`].filter(Boolean).join(' · ')}</Strong>
+            {lineNow ? <LineTag line={lineNow} /> : null}
+          </Inline>
+          <Button onClick={() => reset()}>Show all lines</Button>
+        </Inline>
+        {found.length ? null : <Text>Nothing open matches. Try fewer words, or show all lines.</Text>}
+        <Stack space="space.100">
+          {rows.map((row) => (
+            <Inline key={row[0].key} space="space.100" alignBlock="stretch">
+              {row.map((i) => (
+                <Box key={i.key} xcss={resultCell}>
+                  <BoardCard issue={i} live={live} showLine={!find.line} />
+                </Box>
+              ))}
+            </Inline>
+          ))}
+        </Stack>
+        {found.length > max ? (
+          <Inline>
+            <Button onClick={() => setMax(max + RESULTS)}>{`Show ${Math.min(RESULTS, found.length - max)} more`}</Button>
+          </Inline>
+        ) : null}
+      </Stack>
+    );
+  }
+  return (
+    <Stack space="space.200">
+      {controls}
+      <Inline space="space.100" alignBlock="start">
+        {columns.map((c) => (
+          <Box key={c.name} xcss={columnFor(columns.length)}>
+            <Stack space="space.100">
+              <Inline space="space.100" alignBlock="center" spread="space-between">
+                <Inline space="space.075" alignBlock="center">
+                  <Strong>{c.name}</Strong>
+                  <Text color="color.text.subtle">{String(c.items.length)}</Text>
+                </Inline>
+                {c.line ? <LineTag line={c.line} /> : null}
+              </Inline>
+              {machines[c.name]?.length ? (
+                <Text size="small" color="color.text.subtle">
+                  {`Machines: ${machines[c.name].map(cap).join(', ')}`}
+                </Text>
+              ) : null}
+              {c.items.length ? (
+                columnItems(c.items).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
+              ) : (
+                <Text size="small" color="color.text.subtle">
+                  Nothing open.
+                </Text>
+              )}
+              {c.items.length > columnItems(c.items).length ? (
+                <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
+                  {`See all ${c.items.length}`}
+                </Button>
+              ) : null}
+              {onAdd && c.name !== 'No line' ? (
+                <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
+                  + Add item
+                </Button>
+              ) : null}
+            </Stack>
+          </Box>
+        ))}
+      </Inline>
+    </Stack>
   );
 }
 
@@ -2601,7 +2747,7 @@ function App({ onAskVicis }) {
     const { saved } = await addPhotos(result.key, photos);
     setAdding(null);
     setAdded({ ...result, photos: saved });
-    // The Lines view is live, so the new card shows once this shift is read again.
+    // The Open items tab is live, so the new card shows once this shift is read again.
     loadCurrent();
   };
   const saveSettings = async (settings) => {
@@ -2646,7 +2792,7 @@ function App({ onAskVicis }) {
   );
   const closed = brief.resolvedThisShift ?? [];
 
-  // The Lines view shows the floor as it is now (this shift so far) once that has loaded; until
+  // The Open items tab shows the floor as it is now (this shift so far) once that has loaded; until
   // then, as it was handed over.
   const live = data.current;
   const lineItems = live ? live.open ?? [] : openItems;
@@ -2660,7 +2806,7 @@ function App({ onAskVicis }) {
     if (!i.line || !i.machine) continue;
     machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
   }
-  // Add item opens the form on the right of Lines; "+ Add item" on a column starts it on that line.
+  // Add item opens the form on the right of Open items; "+ Add item" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
     setAdding({ line, n: Date.now() });
@@ -2748,19 +2894,15 @@ function App({ onAskVicis }) {
     },
     {
       id: 'lines',
-      label: `Lines (${lineItems.length})`,
+      label: `Open items (${lineItems.length})`,
       panel: (
         <TwoPanel
-          readLabel="Right now"
           actLabel="Your part"
           read={
-            <Stack space="space.200">
-              <Stack space="space.050">
-                <Text>One column per production line, most urgent first.</Text>
-                <Text size="small" color="color.text.subtle">
-                  {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
-                </Text>
-              </Stack>
+            <Stack space="space.150">
+              <Text size="small" color="color.text.subtle">
+                {live ? `Live from Jira, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
+              </Text>
               {!live && brief.storedTrim?.dropped ? (
                 <Text size="small" color="color.text.subtle">
                   {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
@@ -2941,7 +3083,7 @@ function App({ onAskVicis }) {
         shouldUnmountTabPanelOnChange={false}
         defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
         onChange={(index) => {
-          // End of shift and Lines both show this shift so far: load it without another click.
+          // End of shift and Open items both show this shift so far: load it without another click.
           if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
           // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
           if (tabs[index]?.id === 'end') readNotes();

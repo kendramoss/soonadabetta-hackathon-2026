@@ -305,7 +305,7 @@ export const leftOutNote = (brief) =>
 /** What to tell people when the stored handover left out its lowest-ranked open items (#115). */
 export const trimNote = (n) =>
   `${n} lower-ranked open item${n === 1 ? ' was' : 's were'} left out of this stored handover to fit storage. ` +
-  'The Lines tab on the Shift Board shows them.';
+  'The Open items tab on the Shift Board shows them.';
 
 export function summariseForAgent(brief) {
   const slim = (i) => ({
