@@ -170,10 +170,9 @@ modules:
       function: actionCarryOvers
       actionVerb: GET
       description: >
-        Returns what is still open at the last handover, longest-open first,
-        with how many shifts each has been open. Busy plants get the first few
-        and a count per line; name a line for its full list. Use when the user asks what is
-        still open, overdue or open longest, optionally for one line.
+        Returns what is still open at the last handover, longest-open first, and
+        for how many shifts. A busy plant gets the first few and a count per
+        line; name a line for all of its items. Use for what is open or overdue.
       inputs:
         line:
           title: Production line
