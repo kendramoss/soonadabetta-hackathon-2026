@@ -119,16 +119,18 @@ test('agent summary of a busy plant: lists are cut, Must know, safety and the co
   n = 0;
   const issues = [
     ...Array.from({ length: 12 }, () => raw({ labels: ['safety'], opened: at(-10) })),
-    ...Array.from({ length: 30 }, () => raw({ labels: ['breakdown'], opened: at(-20) })),
+    ...Array.from({ length: 29 }, () => raw({ labels: [], opened: at(-200) })),
+    raw({ labels: ['quality-hold'], opened: at(-10), comment: 'Held in the red cage' }),
   ].map((r) => normaliseIssue(r));
   const s = summariseForAgent(buildBrief({ issues, shift }));
   assert.equal(s.mustKnow.length, 12);
   assert.equal(s.openSafetyIssues.length, 12);
   assert.equal(s.carryOvers.length, 10);
+  assert.deepEqual([s.carryOvers[0].category, s.carryOvers[0].latestNote], ['Quality hold', 'Held in the red cage'], 'urgent before old, with its note');
   assert.equal(s.gaps.length, 10);
   assert.equal(s.counts.carriedOver, 42);
   assert.ok(!s.carryOvers.some((i) => s.mustKnow.some((m) => m.key === i.key)));
-  assert.ok(s.partial.some((p) => p.startsWith('carryOvers: the 10 open longest of 30.')));
+  assert.ok(s.partial.some((p) => p.startsWith('carryOvers: the 10 most urgent of 30.')));
   const quiet = summariseForAgent(buildBrief({ issues: [], shift }));
   assert.ok(!('partial' in quiet));
 });

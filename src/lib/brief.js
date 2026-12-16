@@ -323,14 +323,15 @@ const AGENT_LIST = 10;
 /** A compact version for Rovo actions, so the agent gets signal, not noise. Must know is never cut. */
 export function summariseForAgent(brief) {
   const must = new Set(brief.mustKnow.map((i) => i.key));
-  const others = brief.carryOvers.filter((i) => !must.has(i.key));
+  // Most urgent first: by age, old small tasks would push out this week's breakdowns and quality holds.
+  const others = brief.carryOvers.filter((i) => !must.has(i.key)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const gaps = brief.gaps ?? [];
   const raised = brief.newThisShift ?? [];
   const short = (i) => ({ key: i.key, summary: i.summary, category: CATEGORY_LABEL[i.category], line: i.line, machine: i.machine, shiftsOpen: i.shiftsOpen });
   const cut = (list, what) => (list.length > AGENT_LIST ? [`${what}: the first ${AGENT_LIST} of ${list.length}.`] : []);
   const partial = [
     ...(brief.carryOvers.length > others.length ? ['Must know items are also still open; carryOvers does not repeat them.'] : []),
-    ...(others.length > AGENT_LIST ? [`carryOvers: the ${AGENT_LIST} open longest of ${others.length}. For the rest, call get-carry-overs with a line.`] : []),
+    ...(others.length > AGENT_LIST ? [`carryOvers: the ${AGENT_LIST} most urgent of ${others.length}. For the rest, call get-carry-overs with a line.`] : []),
     ...cut(gaps, 'gaps'),
     ...cut(raised, 'newThisShift'),
     ...cut(brief.resolvedThisShift, 'resolvedThisShift'),
@@ -355,7 +356,7 @@ export function summariseForAgent(brief) {
     lines: brief.lines,
     mustKnow: brief.mustKnow.map(slim),
     openSafetyIssues: (brief.open ?? brief.mustKnow).filter((i) => i.category === 'safety').map(short),
-    carryOvers: others.slice(0, AGENT_LIST).map(short),
+    carryOvers: others.slice(0, AGENT_LIST).map(slim),
     // Raised during this shift (open or already resolved). Empty means nothing new was logged.
     newThisShift: raised.slice(0, AGENT_LIST).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
     resolvedThisShift: brief.resolvedThisShift.slice(0, AGENT_LIST).map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
