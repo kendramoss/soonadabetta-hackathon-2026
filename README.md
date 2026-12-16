@@ -99,7 +99,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **Situation:** the Line 2 palletiser's gripper drift was raised on the previous shift, and nobody touched it all night.
 **What Vicis shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
-1. On **Start of shift** or **Open items**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
+1. On **Start of shift** or **Open problems**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
 2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift.
 3. Click **Draft handover**, change anything you want, then **Post handover**. Nothing is posted until you click.
 
@@ -148,7 +148,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 - **Shift Board**, in four tabs, one per job:
   - **Start of shift:** photos from the floor first, then the **3 things you must know**, plus any other open safety or line-down item. The incoming supervisor ticks each card as read. On the right, a bar fills and each tick adds what to do about that item, copied from the Jira issue. **Take the turn** unlocks once every card is ticked. Below are the comments the last shift left and what it **fixed**. A turn taken by mistake can be given back by the person who took it.
-  - **Open items:** one column per production line, with its machines and its most urgent items. Every open safety or line-down item always shows, and **See all** lists the rest of that line. Search by machine, key or word, filter by line or kind, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Add item** raises a new item, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
+  - **Open problems:** one column per production line, headed by its machines, with its most urgent problems. Every open safety or line-down item always shows, and **See all** lists the rest of that line. Search by machine, key or word, filter by line or kind, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **Report a problem** raises a new one, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
   - **End of shift:** photos, this shift so far, and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
   - **Settings:** when Jira was last checked, **Check Jira again**, and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
 - **Plant memory.** When a machine has had the same kind of problem in the last 120 days, the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
@@ -165,7 +165,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 ## Designed for the floor
 
-- **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Open items tab.
+- **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Open problems tab.
 - **A gate, not a reminder.** Take the turn stays locked until each Must know item is ticked. The same rule applies when the turn is taken through Rovo or MCP.
 - **Colour only where it means something.** Red and amber are for safety and line status; everything else is plain text, so a stopped line stands out.
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
@@ -244,7 +244,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 175 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 176 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **Security**
 
@@ -273,7 +273,7 @@ You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (st
    - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
    - *Tell the next shift the ABS top-up is due at 16:00*
    - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
-5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open items** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open problems** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
 6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
@@ -316,7 +316,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 
 | | State |
 |---|---|
-| Shift Board: Start of shift, Open items, End of shift, Settings | Works, deployed |
+| Shift Board: Start of shift, Open problems, End of shift, Settings | Works, deployed |
 | Read and sign before taking the turn (board, Rovo, MCP) | Works, deployed |
 | Automatic handover and Confluence pages | Works, deployed |
 | Plant memory (board, issue glance, Ask Vicis) | Works, deployed |

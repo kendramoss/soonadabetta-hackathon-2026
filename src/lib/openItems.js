@@ -1,4 +1,4 @@
-// Finding an item on the Open items tab: search, filter and sort. Plain rules, no Forge imports.
+// Finding an item on the Open problems tab: search, filter and sort. Plain rules, no Forge imports.
 
 export const SORTS = [
   { id: 'urgent', label: 'Most urgent first' },
@@ -42,3 +42,7 @@ export function filterItems(items, { text = '', line = '', kind = '' } = {}) {
 
 /** What a line's column shows: the first few, plus every safety and line-down item. Never hides one of those. */
 export const columnItems = (items, n = PER_LINE) => items.filter((i, at) => at < n || URGENT.has(i.category));
+
+/** A line's heading: the machines on it, the first few by name. Empty when none are known. */
+export const machineNames = (names = [], n = 3) =>
+  names.length > n ? `${names.slice(0, n).join(', ')} +${names.length - n} more` : names.join(', ');

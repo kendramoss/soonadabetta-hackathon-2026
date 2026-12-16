@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { columnItems, filterItems, sortItems } from '../src/lib/openItems.js';
+import { columnItems, filterItems, machineNames, sortItems } from '../src/lib/openItems.js';
 
 const item = (key, over = {}) => ({ key, summary: `Item ${key}`, line: 'Line 1', category: 'task', score: 0, ...over });
 const keys = (list) => list.map((i) => i.key).join(' ');
@@ -39,4 +39,10 @@ test('a line column shows three items but never hides a safety or line-down item
   assert.equal(keys(columnItems(many)), 'P-1 P-2 P-3');
   many[4] = item('P-5', { category: 'line-down' });
   assert.equal(keys(columnItems(many)), 'P-1 P-2 P-3 P-5');
+});
+
+test("a line's heading names its machines, three at most", () => {
+  assert.equal(machineNames(['Conveyor-2']), 'Conveyor-2');
+  assert.equal(machineNames(['A', 'B', 'C', 'D', 'E']), 'A, B, C +2 more');
+  assert.equal(machineNames(undefined), '');
 });

@@ -43,7 +43,7 @@ import ForgeReconciler, {
 import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
-import { SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
+import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -1545,7 +1545,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
       <Inline space="space.100">
         {items.length > 3 ? (
           <Button onClick={() => setAll((v) => !v)}>
-            {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
+            {all ? 'Show fewer' : `Show ${items.length - 3} more open problems`}
           </Button>
         ) : null}
         <Button onClick={onLoad} isDisabled={!!busy}>
@@ -1652,7 +1652,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
             <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
           </Box>
         </FieldRow>
-        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Open items tab.</Label>
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Open problems tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
         <Textfield
@@ -1880,10 +1880,10 @@ function HelpContent() {
             </Stack>
             <Stack space="space.050">
               <Strong>What the board shows</Strong>
-              <Text>Open items: one column per production line, with its machines and its most urgent items. See all shows the rest of a line. Search, filter or sort to find one item. Hover a line's tag to see what it means.</Text>
+              <Text>Open problems: one column per production line, headed by its machines, with its most urgent problems. See all shows the rest of a line. Search, filter or sort to find one problem. Hover a line's tag to see what it means.</Text>
               <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
               <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
-              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
+              <Text>Report a problem: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every problem uses one, so each issue reads the same way.</Text>
               <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
               <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
               <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
@@ -2195,7 +2195,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
     return (
       <Stack space="space.150">
         {head}
-        <Heading size="small">What kind of item?</Heading>
+        <Heading size="small">What kind of problem?</Heading>
         <Stack space="space.100">
           {TEMPLATES.map((t) => (
             <Pressable key={t.id} xcss={kindButton} onClick={() => pick(t.id)}>
@@ -2295,7 +2295,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
             isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
             isDisabled={!!busy || missing.length > 0}
           >
-            Add item
+            Report it
           </LoadingButton>
         )}
         {cancel}
@@ -2305,7 +2305,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
 }
 
 /**
- * The Open items tab: one column per production line, with the items open on it, most urgent first.
+ * The Open problems tab: one column per production line, with the items open on it, most urgent first.
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
@@ -2367,7 +2367,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
         {controls}
         <Inline space="space.100" alignBlock="center" spread="space-between">
           <Inline space="space.100" alignBlock="center">
-            <Strong>{[find.line, `${found.length} of ${plural(items.length, 'item')}`].filter(Boolean).join(' · ')}</Strong>
+            <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${found.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
             {lineNow ? <LineTag line={lineNow} /> : null}
           </Inline>
           <Button onClick={() => reset()}>Show all lines</Button>
@@ -2400,18 +2400,16 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
           {row.map((c) => (
             <Box key={c.name} xcss={columnFor(perRow)}>
               <Stack space="space.100">
-                <Inline space="space.100" alignBlock="center" spread="space-between">
-                  <Inline space="space.075" alignBlock="center">
-                    <Strong>{c.name}</Strong>
-                    <Text color="color.text.subtle">{String(c.items.length)}</Text>
-                  </Inline>
+                {/* People know the machines, not the line numbers, so the machines are the heading (#224). */}
+                <Inline space="space.100" alignBlock="start" spread="space-between">
+                  <Stack>
+                    <Strong>{machineNames(machines[c.name]?.map(cap)) || c.name}</Strong>
+                    <Text size="small" color="color.text.subtle">
+                      {[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}
+                    </Text>
+                  </Stack>
                   {c.line ? <LineTag line={c.line} /> : null}
                 </Inline>
-                {machines[c.name]?.length ? (
-                  <Text size="small" color="color.text.subtle">
-                    {`Machines: ${machines[c.name].map(cap).join(', ')}`}
-                  </Text>
-                ) : null}
                 {c.items.length ? (
                   columnItems(c.items).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
                 ) : (
@@ -2426,7 +2424,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
                 ) : null}
                 {onAdd && (canAdd ?? names).includes(c.name) ? (
                   <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-                    + Add item
+                    + Report a problem
                   </Button>
                 ) : null}
               </Stack>
@@ -2754,12 +2752,12 @@ function App({ onAskVicis }) {
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
   const createItem = async ({ photos = [], ...item }) => {
-    const result = await run('createItem', item, 'adding the item', { form: true });
+    const result = await run('createItem', item, 'reporting the problem', { form: true });
     if (!result) return;
     const { saved } = await addPhotos(result.key, photos);
     setAdding(null);
     setAdded({ ...result, photos: saved });
-    // The Open items tab is live, so the new card shows once this shift is read again.
+    // The Open problems tab is live, so the new card shows once this shift is read again.
     loadCurrent();
   };
   const saveSettings = async (settings) => {
@@ -2804,7 +2802,7 @@ function App({ onAskVicis }) {
   );
   const closed = brief.resolvedThisShift ?? [];
 
-  // The Open items tab shows the floor as it is now (this shift so far) once that has loaded; until
+  // The Open problems tab shows the floor as it is now (this shift so far) once that has loaded; until
   // then, as it was handed over.
   const live = data.current;
   const lineItems = live ? live.open ?? [] : openItems;
@@ -2818,7 +2816,7 @@ function App({ onAskVicis }) {
     if (!i.line || !i.machine) continue;
     machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
   }
-  // Add item opens the form on the right of Open items; "+ Add item" on a column starts it on that line.
+  // Report a problem opens the form on the right; "+ Report a problem" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
     setAdding({ line, n: Date.now() });
@@ -2906,7 +2904,7 @@ function App({ onAskVicis }) {
     },
     {
       id: 'lines',
-      label: `Open items (${lineItems.length})`,
+      label: `Open problems (${lineItems.length})`,
       panel: (
         <TwoPanel
           actLabel="Your part"
@@ -2946,9 +2944,21 @@ function App({ onAskVicis }) {
                   busy={busy}
                 />
               ) : (
-                <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
-                  Add item
-                </Button>
+                <Stack space="space.200">
+                  <Stack space="space.100">
+                    <Heading size="medium">Found a new problem?</Heading>
+                    <Text>Report it here. The next supervisor will see it.</Text>
+                  </Stack>
+                  <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
+                    Report a problem
+                  </Button>
+                  {lineItems.length ? (
+                    <Stack space="space.050">
+                      <Strong>Fixed one of these?</Strong>
+                      <Text>{`Click its blue key, such as ${lineItems[0].key}, and close it in Jira. It then leaves this list.`}</Text>
+                    </Stack>
+                  ) : null}
+                </Stack>
               )}
             </Stack>
           }
@@ -3095,7 +3105,7 @@ function App({ onAskVicis }) {
         shouldUnmountTabPanelOnChange={false}
         defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
         onChange={(index) => {
-          // End of shift and Open items both show this shift so far: read it again when it's over a minute old.
+          // End of shift and Open problems both show this shift so far: read it again when it's over a minute old.
           if (['end', 'lines'].includes(tabs[index]?.id) && busy !== 'currentShift' && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) loadCurrent();
           // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
           if (tabs[index]?.id === 'end') readNotes();
