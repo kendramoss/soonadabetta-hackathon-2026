@@ -87,14 +87,10 @@ const card = xcss({
 });
 
 // ── Two panels (#169): what you read on the left, what you do on the right ──
-// No scroll box here: a fixed height cut the cards off at its bottom edge (#208).
+// The right panel can't stay in view while this side scrolls (#208, tried live 16 Dec): Jira ignores
+// position: sticky, and a fixed-height scroll box here cut the cards off at its bottom edge.
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const actPane = xcss({
-  // Stays in view while the left side scrolls (#208). Not in the UI Kit docs: if Jira ignores it,
-  // the panel scrolls away with the page.
-  position: 'sticky',
-  top: 'space.200',
-  insetBlockStart: 'space.200',
   width: '360px',
   // Same width on every tab: without this, a wide left panel squeezes it (#112).
   minWidth: '360px',
@@ -2693,6 +2689,17 @@ function App({ onAskVicis }) {
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
+                {/* The right panel is out of sight down here, so the same button follows the last tick (#208). */}
+                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
+                  <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
+                    Take the turn
+                  </LoadingButton>
+                ) : null}
+                {taken && mustKnow.length ? (
+                  <Text>
+                    <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
+                  </Text>
+                ) : null}
                 {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
               </Stack>
               <HandoverNotes
