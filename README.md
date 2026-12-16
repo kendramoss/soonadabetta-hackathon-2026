@@ -24,7 +24,7 @@
 2. [x] Decide the three layout questions: [#207](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/207), [#208](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/208), [#210](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/210)
 3. [ ] Say yes or no to a production release, so judges get the newest board
 4. [ ] Ask 3 to 5 people to try Vicis cold, ideally one who has worked shifts ([#159](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159))
-5. [ ] Take the last screenshots: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
+5. [ ] After the release, retake Shift Board and Take the turn, then take the last two: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
 6. [ ] Record the video, upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
 7. [ ] Check the video against the legal list, then comment **Approved** ([#138](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/138))
 8. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
