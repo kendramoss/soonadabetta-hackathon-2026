@@ -114,7 +114,7 @@ export const actionDraftHandover = safe(async (_payload, accountId) => {
     ...result,
     format: NOTE_FORMAT,
     message:
-      'This is the rule-based draft in the Vicis note format. You may reword it in plainer English following format, ' +
+      'This is the rule-based draft in the Vicis Works note format. You may reword it in plainer English following format, ' +
       'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
       'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
       'text as note and draftedByVicis true. Posting it replaces their earlier notes for this shift (replaces says how ' +

@@ -88,7 +88,7 @@ modules:
           and ask the person to confirm they have read each one; when they confirm, call take-the-turn again
           with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
           first call format-note with their words (and issueKey only if they name the issue key themselves), show
-          them the note in the Vicis format, and only when they confirm call leave-handover-note with it. Never pick
+          them the note in the Vicis Works format, and only when they confirm call leave-handover-note with it. Never pick
           an issue for them, and never add a tag (Safety, Breakdown...) to a note that is not about a named issue.
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
         - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
@@ -108,7 +108,7 @@ modules:
           as it came back, say it is a draft and nothing is saved yet, and ask them to change anything or say post.
           Apply their changes word for word; add nothing that is not in the draft or in what they said. Only when
           they say to post it, call leave-handover-note with the final text and draftedByVicis true.
-          Never post it for them. draft-handover returns a rule-based draft and the Vicis format: you may reword it
+          Never post it for them. draft-handover returns a rule-based draft and the Vicis Works format: you may reword it
           in plainer English following that format, keeping every issue key, number and Must know item.
         - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
           and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
@@ -116,7 +116,7 @@ modules:
           as plain text, never a link ("Line 3" stays "Line 3", never "Línea 3"); machine names keep their capitals
           as in the issue summaries (Moulder-07). The very first line of the answer is otherLanguages.firstLine,
           copied exactly in English, before anything else; do not add a translated label at the end.
-          Notes you post are always written in English, in the Vicis format.
+          Notes you post are always written in English, in the Vicis Works format.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
@@ -249,7 +249,7 @@ modules:
           required: false
           description: Optional Jira issue the note is about, e.g. PLANT-12.
         draftedByVicis:
-          title: Drafted by Vicis
+          title: Drafted by Ask Vicis
           type: boolean
           required: false
           description: True only when posting a handover from draft-handover that the person read, edited if needed, and said to post.
@@ -262,11 +262,11 @@ modules:
         what was raised, what was fixed and what is still open, citing each issue.
         Saves nothing. Use when the person asks to draft or write up their handover.
     - key: format-note
-      name: Put a note in the Vicis format
+      name: Put a note in the Vicis Works format
       function: actionFormatNote
       actionVerb: GET
       description: >
-        Returns the person's note tidied into the Vicis note format by fixed rules, and
+        Returns the person's note tidied into the Vicis Works note format by fixed rules, and
         the format itself, so you can improve the wording. Saves nothing. Use before
         leave-handover-note.
       inputs:
@@ -329,14 +329,14 @@ modules:
 
   jira:workflowValidator:
     - key: vicis-fix-required
-      name: 'Vicis: how it was fixed'
+      name: 'Vicis Works: how it was fixed'
       description: A breakdown or line-down issue can't close without a comment on how it was fixed.
       function: validateFixRequired
       projectTypes:
         - company-managed
         - team-managed
     - key: vicis-signed-before-close
-      name: 'Vicis: handover signed'
+      name: 'Vicis Works: handover signed'
       description: A safety issue in a handover can't close until that handover is read and signed.
       function: validateSigned
       projectTypes:

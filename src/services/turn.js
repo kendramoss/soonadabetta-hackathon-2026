@@ -148,7 +148,7 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   const key = issueKey ? String(issueKey).trim().toUpperCase() : null;
   if (key && !ISSUE_KEY.test(key)) throw new Error(`"${issueKey}" is not an issue key like ${CONFIG.projectKey}-12.`);
   if (key && !key.startsWith(`${CONFIG.projectKey}-`)) {
-    throw new Error(`Vicis only adds notes to ${CONFIG.projectKey} issues.`);
+    throw new Error(`Vicis Works only adds notes to ${CONFIG.projectKey} issues.`);
   }
   // Every note in the Vicis format (#130), whoever wrote it: the fixed rules, free and always on.
   // Spelled-out shorthand can make it longer; then the person's own text is kept.

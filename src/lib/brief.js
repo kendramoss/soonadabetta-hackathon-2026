@@ -305,7 +305,7 @@ function limitNote(cut, unread, searched) {
   const items = unread === null ? 'Some open items are' : `${n} more open item${n === 1 ? ' is' : 's are'}`;
   return unread === 0
     ? `${items} not in this handover. Every Must know item is.`
-    : `${items} not in this handover. Vicis reads the ${searched.toLocaleString('en-US')} latest updated items, so check Jira for older ones.`;
+    : `${items} not in this handover. Vicis Works reads the ${searched.toLocaleString('en-US')} latest updated items, so check Jira for older ones.`;
 }
 
 /** Everything a reader should be told is missing from a handover, or null. */

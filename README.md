@@ -77,7 +77,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 1. Moulder-07 overheats again
 
 **Situation:** Moulder-07's barrel zone 3 trips at 265°C on the night shift, and it has happened before.
-**What Vicis shows:** next to Moulder-07, a *Happened before* box: it overheated twice in the last 120 days, and last time the cause was a failing TC-3 thermocouple and a blocked filter. Ask Vicis also suggests past fixes that sound like the problem in other words, and says why each one matched.
+**What Vicis Works shows:** next to Moulder-07, a *Happened before* box: it overheated twice in the last 120 days, and last time the cause was a failing TC-3 thermocouple and a blocked filter. Ask Vicis also suggests past fixes that sound like the problem in other words, and says why each one matched.
 
 1. Open **Apps → Vicis Works · Shift Board**. On **Start of shift**, read the *Happened before* box under Moulder-07.
 2. Open the Moulder-07 issue in Jira and click **Happened before?** under Details: the same history, where maintenance works.
@@ -86,7 +86,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 2. A safety leak carried across shifts
 
 **Situation:** the hydraulic oil leak beside Conveyor-2 is taped off but not fixed, and it is still open when the next shift arrives, and the one after.
-**What Vicis shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
+**What Vicis Works shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
 2. Tick **I've read** on each Must know card. The bar on the right fills, and each tick adds what to do about that item.
@@ -97,7 +97,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 3. A night shift with no updates
 
 **Situation:** the Line 2 palletiser's gripper drift was raised on the previous shift, and nobody touched it all night.
-**What Vicis shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
+**What Vicis Works shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
 1. On **Start of shift** or **Open problems**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
 2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift.
@@ -106,7 +106,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 4. Rough notes into a clear report
 
 **Situation:** a supervisor on the floor types what they'd say out loud: *c2 leaking again oil under belt told maint they said tmrw dont run fast*.
-**What Vicis shows:** a Breakdown write-up on Conveyor-2 (what's wrong, what's been done, what the next shift must do), with the original note underneath, word for word. It never adds a time, number or name the note didn't have.
+**What Vicis Works shows:** a Breakdown write-up on Conveyor-2 (what's wrong, what's been done, what the next shift must do), with the original note underneath, word for word. It never adds a time, number or name the note didn't have.
 
 1. Open Rovo chat and pick **Vicis** (or click **Ask Vicis** on the board).
 2. Type *Write up my rough notes:* followed by the note.
@@ -115,7 +115,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 5. Taking the turn away from the line-side PC
 
 **Situation:** the incoming supervisor is already walking the floor and wants to take the turn from Rovo chat, or from an AI assistant connected over MCP.
-**What Vicis shows:** the same read-and-sign rule as the board. The agent lists the Must know items, the supervisor confirms each one, and only then is the turn recorded in their name.
+**What Vicis Works shows:** the same read-and-sign rule as the board. The agent lists the Must know items, the supervisor confirms each one, and only then is the turn recorded in their name.
 
 1. In Rovo chat with **Vicis**, or in an MCP client connected to Vicis Works ([how to connect](#the-handover-for-any-agent-mcp)), type *Brief me on the last shift*.
 2. Type *I'm taking over*. The agent lists the Must know items to confirm.
@@ -156,7 +156,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Automatic handover.** A job that runs every 5 minutes builds the handover as soon as a shift ends and publishes it to Confluence, so it is ready before the next supervisor opens the board. If someone opens it first, the board builds it at once and the Confluence page follows a few minutes later. Board and agent refreshes never change the page. Only a Jira admin's **Check Jira again** (Settings tab) rewrites it, and Confluence keeps the earlier version in its page history.
 - **Vicis, the Rovo agent.** Ask *"Has Moulder-07 overheated before?"* and get the past incidents, how they were fixed and the known-fix page in Confluence. Vicis can also act: *"I'm taking over"* takes the turn after you confirm the Must know items, and *"Tell the next shift…"* leaves a note.
 - **Rough notes into a clear report.** Type what you'd say out loud, such as *"c2 leaking again oil under belt told maint they said tmrw dont run fast"*. Ask Vicis writes it up with the right template (Breakdown, on Conveyor-2, what's wrong, what's been done, what the next shift must do) and shows it to you. Nothing is saved until you say yes. The Jira issue keeps your original note word for word underneath, and the write-up can't add a time or number that your note didn't have.
-- **One format, any language.** **Tidy my comment** turns a rough comment into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Ask Vicis in Rovo chat; the English text stays the record.
+- **One format, any language.** **Tidy my comment** turns a rough comment into the plant's standard format (what, where, status). Fixed rules do it, so it's instant and free. To read the handover in another language, ask Vicis in Rovo chat; the English text stays the record.
 - **Checks in your Jira workflow.** A breakdown can't close without how it was fixed, and a safety item can't close before its handover is signed ([details](#checks-in-your-own-jira-workflow)).
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
@@ -185,7 +185,7 @@ Vicis Works is built to be run by agents as well as people. Its eight actions ar
 | `take-the-turn` | Takes the turn, only after the person confirms each Must know item |
 | `leave-handover-note` | Saves a note for the next shift, optionally as a signed comment on the issue |
 | `draft-handover` | Drafts the outgoing supervisor's handover from this shift's Jira work, citing each issue. Saves nothing: the person edits it and posts it with `leave-handover-note` |
-| `format-note` | Returns a note tidied into the Vicis note format by fixed rules, plus the format, so the agent can improve the wording with its own AI. Saves nothing |
+| `format-note` | Returns a note tidied into the Vicis Works note format by fixed rules, plus the format, so the agent can improve the wording with its own AI. Saves nothing |
 | `write-up-report` | Turns rough notes into a templated Jira item, previewed first and saved only once the person confirms |
 
 Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. An open skill, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:
@@ -301,16 +301,16 @@ Vicis Works reads four categories from labels or issue types: `safety`, `line-do
 
 Vicis Works adds two checks a Jira admin can put on a transition, in company-managed and team-managed projects:
 
-- **Vicis: how it was fixed.** A breakdown or line-down issue can't close without a comment on how it was fixed. Each fix then shows up as *Happened before* the next time that machine has the same problem.
-- **Vicis: handover signed.** A safety issue that is in the latest handover can't close until that handover has been read and signed.
+- **Vicis Works: how it was fixed.** A breakdown or line-down issue can't close without a comment on how it was fixed. Each fix then shows up as *Happened before* the next time that machine has the same problem.
+- **Vicis Works: handover signed.** A safety issue that is in the latest handover can't close until that handover has been read and signed.
 
 To add them:
 
 1. Open the workflow your plant project uses: **Settings > Issues > Workflows** (company-managed), or **Space settings > Work types > Edit workflow** (team-managed).
-2. Select the transition into Done, then **Rules > Add rule > Validate details**, and pick a Vicis check.
+2. Select the transition into Done, then **Rules > Add rule > Validate details**, and pick a Vicis Works check.
 3. Save the workflow. When a check stops a transition, Jira shows one short line saying what to do.
 
-If Vicis can't reach Jira, the check lets the transition through: Vicis never stops a plant closing its own issues because of an outage.
+If Vicis Works can't reach Jira, the check lets the transition through: Vicis Works never stops a plant closing its own issues because of an outage.
 
 ## Status
 
@@ -332,7 +332,7 @@ If Vicis can't reach Jira, the check lets the transition through: Vicis never st
 - Vicis Works reads a plant's work from Jira. A plant that logs breakdowns only in a separate CMMS needs those issues in Jira first.
 - Each handover reads and ranks the 1,000 latest updated items, plus every open safety and line-down item however old, and carries up to 300, Must know always included. Past that, it says how many open items are not in it.
 - One handover per plant per shift. Plants with one supervisor per line would want a handover per line.
-- Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
+- Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis Works yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
 - Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.

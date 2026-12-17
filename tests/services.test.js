@@ -864,7 +864,7 @@ test('past the search limit: it stops there and points to Jira for the rest (#16
   jira = busyJira(1300);
   const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
   assert.equal(searchesFor(), SEARCH_MAX / 100);
-  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis reads the 1,000 latest/);
+  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis Works reads the 1,000 latest/);
   // Jira can't count: still says something is missing.
   jira = busyJira(1300, { count: null });
   const again = await resolvers.currentShift({ context: { accountId: 'acc-1' } });

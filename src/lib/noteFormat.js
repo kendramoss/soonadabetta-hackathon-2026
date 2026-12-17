@@ -7,7 +7,7 @@ export const MAX_NOTE = 500;
 
 // The format, in words: shown to people, given to our AI and to a plant's own agent.
 export const NOTE_FORMAT = [
-  'Vicis note format:',
+  'Vicis Works note format:',
   '- A handover starts with whose shift it is, then how many problems are open, raised and fixed.',
   '- Then the problems grouped by kind, each group under one line such as "Safety:". Order: Safety, Line down, Quality hold, Breakdown, Other open problems, Fixed this shift.',
   '- One problem per line: "- What is wrong (line, machine, KEY). Next: what to do." Say each fact once.',

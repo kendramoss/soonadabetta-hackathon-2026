@@ -77,7 +77,7 @@ async function checkAccessFor(accountId, id) {
 export async function requireComment(accountId, access) {
   access ??= await checkAccess(accountId);
   if (access.browse === false || access.comment === false) {
-    throw new AccessError(`You can't add comments in the ${CONFIG.projectKey} project, so Vicis can't post this note on the issue.`);
+    throw new AccessError(`You can't add comments in the ${CONFIG.projectKey} project, so Vicis Works can't post this note on the issue.`);
   }
   return access;
 }
@@ -115,7 +115,7 @@ export async function requireAdmin(accountId) {
   return access;
 }
 
-export const UNCHECKED = "Jira couldn't confirm your access just now, so Vicis shows and changes nothing. Try again in a minute.";
+export const UNCHECKED = "Jira couldn't confirm your access just now, so Vicis Works shows and changes nothing. Try again in a minute.";
 
 // `write` is kept for callers' readability: reads and writes now both fail closed (#195).
 export async function requireBrowse(accountId, _opts = {}) {
