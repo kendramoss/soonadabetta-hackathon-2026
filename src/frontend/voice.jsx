@@ -5,10 +5,10 @@ import { Box, Button, Frame, Icon, Inline, Modal, ModalBody, ModalTransition, Pr
 import { events } from '@forge/bridge';
 import { useLayout } from './shared.jsx';
 
-// Round, like a phone's own microphone button (#241).
-const micBase = { padding: 'space.0', borderRadius: 'border.radius.circle', backgroundColor: 'color.background.brand.bold', ':hover': { backgroundColor: 'color.background.brand.bold.hovered' } };
-const mic = xcss({ ...micBase, width: '32px', height: '32px' });
-const micMobile = xcss({ ...micBase, width: '44px', height: '44px' });
+// Round, like a phone's own microphone button (#241). Jira ignores the older 'border.radius.*' names, so this is half the size.
+const micBase = { padding: 'space.0', backgroundColor: 'color.background.brand.bold', ':hover': { backgroundColor: 'color.background.brand.bold.hovered' } };
+const mic = xcss({ ...micBase, width: '32px', height: '32px', borderRadius: '16px' });
+const micMobile = xcss({ ...micBase, width: '44px', height: '44px', borderRadius: '22px' });
 
 export function MicButton({ onClick }) {
   const { mobile } = useLayout();
