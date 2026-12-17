@@ -54,6 +54,7 @@ import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib
 const SCREEN = globalThis.screen;
 // Only for words that depend on the device: "tap", and the microphone on a phone's keyboard.
 const PHONE = isPhone(SCREEN);
+const TO_ENLARGE = PHONE ? 'tap to look closer' : 'click to enlarge';
 const measure = () => layoutFor(globalThis.innerWidth, SCREEN);
 const Layout = createContext(measure());
 const useLayout = () => useContext(Layout);
@@ -304,11 +305,66 @@ function ModalPhoto({ photo, active = true }) {
 }
 ModalPhoto.takesActive = true;
 
+// Mobile: the board already shows a photo as wide as the phone, so opening it starts closer (#231).
+// The photo sits in a box that scrolls both ways: drag to look around, and zoom in or out.
+const ZOOMS = [1, 2, 3, 4.5];
+const zoomFrame = (h) => cached(`zf${h}`, () => ({ width: '100%', maxHeight: `${h}px`, overflow: 'auto', backgroundColor: 'color.background.neutral' }));
+const zoomPhoto = (z) => cached(`zp${z}`, () => ({ display: 'block', width: `${z * 100}%`, minWidth: `${z * 100}%`, padding: 'space.0' }));
+
+function ZoomPhoto({ photo, index, count, onIndex }) {
+  const [level, setLevel] = useState(1);
+  const { src, failed } = usePhoto(photo.id, true);
+  const height = Math.max(200, Math.round((SCREEN?.height || 700) * 0.55));
+  const go = (d) => {
+    setLevel(1);
+    onIndex((index + d + count) % count);
+  };
+  return (
+    <Stack space="space.100">
+      {/* Above the photo, so the buttons stay under the thumb while the photo changes size. */}
+      <Inline space="space.100" alignBlock="center" spread="space-between">
+        <Inline space="space.100" alignBlock="center">
+          <Button onClick={() => setLevel(level - 1)} isDisabled={!src || level === 0}>
+            Zoom out
+          </Button>
+          <Button onClick={() => setLevel(level + 1)} isDisabled={!src || level === ZOOMS.length - 1}>
+            Zoom in
+          </Button>
+        </Inline>
+        {count > 1 ? (
+          <Inline space="space.100">
+            <ToolButton onClick={() => go(-1)}>
+              <Icon glyph="chevron-left" label="Previous photo" />
+            </ToolButton>
+            <ToolButton onClick={() => go(1)}>
+              <Icon glyph="chevron-right" label="Next photo" />
+            </ToolButton>
+          </Inline>
+        ) : null}
+      </Inline>
+      {src ? (
+        // A new photo is a new box, so it starts from its own top left corner.
+        <Box key={photo.id} xcss={zoomFrame(height)}>
+          <Pressable xcss={zoomPhoto(ZOOMS[level])} onClick={() => setLevel(level === 0 ? 1 : 0)}>
+            <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
+          </Pressable>
+        </Box>
+      ) : (
+        <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
+      )}
+      <Text size="small" color="color.text.subtle">
+        {level ? 'Drag to look around. Tap for the whole photo.' : 'Tap the photo to look closer.'}
+      </Text>
+    </Stack>
+  );
+}
+
 function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose }) {
   const photo = photos[index];
   // The photo box passes every item's photos, so each photo names its own item (#204).
   const issue = issueFor ? issueFor(index) : oneIssue;
   const many = photos.length > 1;
+  const { mobile } = useLayout();
   return (
     <ModalTransition>
       <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
@@ -318,7 +374,11 @@ function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose
         <ModalBody>
           <Stack space="space.100">
             {/* The same sliding photo and faint arrows as on the board; no previews, just the count. */}
-            <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
+            {mobile ? (
+              <ZoomPhoto photo={photo} index={index} count={photos.length} onIndex={onIndex} />
+            ) : (
+              <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
+            )}
             <Text size="small" color="color.text.subtle">
               {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
             </Text>
@@ -364,7 +424,7 @@ function PhotoLead({ photo, onOpen, fixed = false, count = null }) {
         )}
       </Pressable>
       <Text size="small" color="color.text.subtle">
-        {[count, photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
+        {[count, photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), TO_ENLARGE].filter(Boolean).join(' · ')}
       </Text>
     </Stack>
   );
@@ -721,7 +781,7 @@ function PhotoSection({ issues }) {
         ) : null}
       </Inline>
       <Text size="small" color="color.text.subtlest">
-        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to enlarge' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to look closer' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
       </Text>
       {open ? (
         <PhotoModal
@@ -942,7 +1002,7 @@ function Photos({ issue, lead = false, strip = false, max = Infinity }) {
       <Stack space="space.050">
         <Slideshow items={photos.map((p) => <PhotoSlide key={p.id} photo={p} onOpen={openPhoto} />)} index={slide} onIndex={setSlide} />
         <Text size="small" color="color.text.subtlest">
-          {[photos.length > 1 ? `${slide + 1} of ${photos.length}` : null, stripCredit(photos), 'click to enlarge'].filter(Boolean).join(' · ')}
+          {[photos.length > 1 ? `${slide + 1} of ${photos.length}` : null, stripCredit(photos), TO_ENLARGE].filter(Boolean).join(' · ')}
         </Text>
         {modal}
       </Stack>
