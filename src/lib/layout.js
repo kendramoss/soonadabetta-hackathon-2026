@@ -70,16 +70,17 @@ const LANE_GAP = 8;
 const NEW_REPORT = 130; // the New report button and the space before it
 
 /**
- * The Problems board in `width`, one column per line in a single row that scrolls sideways. `lane` is
- * a column's width, or null where every line fits and they share the row. Where they don't fit, part
- * of the next line always shows at the edge, so it's clear there is more.
+ * The Problems board in `width`, one column per line. Where every line fits, they share the row. Where
+ * they don't, a phone gets a row to swipe, with columns `lane` wide, so part of the next line shows at
+ * the edge; a wider window gets `across` whole columns, moved with the dots under them.
  */
 export function boardFor(width, lines, mobile = false) {
   const whole = mobile ? 1 : Math.max(1, Math.floor((width + LANE_GAP) / (250 + LANE_GAP)));
-  const peek = Math.floor((width - whole * LANE_GAP) / (whole + 0.4) / STEP) * STEP;
   const room = mobile ? width : width - NEW_REPORT;
+  const fit = lines <= whole;
   return {
-    lane: lines <= whole ? null : mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : Math.min(300, peek),
+    lane: !fit && mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : null,
+    across: !fit && !mobile ? whole : null,
     cards: across(width, 196, width >= 1000 ? 4 : 3), // cards side by side in a search
     fields: room >= 520 ? 'row' : room >= (mobile ? 420 : 340) ? 'pairs' : 'stack',
   };

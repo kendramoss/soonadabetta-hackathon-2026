@@ -43,7 +43,7 @@ import { boardFor, rowsOf } from '../lib/layout.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 import { MicButton, VoicePopup } from './voice.jsx';
-import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased } from './photos.jsx';
+import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased, HIDDEN_CELL, cellShare, round } from './photos.jsx';
 
 // What someone typed outlives the form it was typed in: see lib/kept.js.
 const kept = createKept();
@@ -1337,7 +1337,21 @@ const laneRow = xcss({ width: '100%', overflow: 'auto' });
 const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, width: `${w}px`, minWidth: `${w}px` }));
 // On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
-const laneCards = cached('laneCards', () => ({ maxHeight: `${Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10)}px`, overflow: 'auto' }));
+const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
+const laneCards = cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflow: 'auto' }));
+// The row the dots move. It keeps its height, so the dots stay put when a shorter line slides in.
+const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
+const laneCell = (share, across) => {
+  const w = round((share * 100) / across);
+  return share < 0.002 ? HIDDEN_CELL : cached(`lc${w}`, () => ({ width: `${w}%`, minWidth: `${w}%`, overflow: 'hidden' }));
+};
+const laneInner = (share) => cached(`li${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%`, paddingInline: 'space.050' }));
+const laneFull = xcss({ ...columnBase, width: '100%' });
+// Small dots in a 24 px target, the least a mouse or a finger needs.
+const dotButton = xcss({ width: '24px', height: '24px', padding: 'space.0', borderRadius: '12px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
+const dotBase = { width: '8px', height: '8px', borderRadius: '4px' };
+const dotOff = xcss({ ...dotBase, backgroundColor: 'color.background.accent.gray.subtle' });
+const dotOn = xcss({ ...dotBase, backgroundColor: 'color.background.brand.bold' });
 // The fields keep to the left, and New report to the right.
 const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 // Big enough for a thumb in a work glove.
@@ -1587,58 +1601,29 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
   );
 }
 
+const KIND_OPTIONS = [{ label: 'All types', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
+const SORT_OPTIONS = SORTS.map((o) => ({ label: o.label, value: o.id }));
+
 /**
- * The Open problems tab: one column per production line, with the items open on it, most urgent first.
- * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
- * issue is closed.
+ * Search, filters, sort and New report, for every line or (without `lines`) for one line on its own.
+ * UI Kit's fields keep their own value, so a filter set from elsewhere remounts this with a new `key`.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, asked = null }) {
-  const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
-  const { twoPanels, mobile, content, read } = useLayout();
-  const { lane, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
-  const [tool, setTool] = useState(null); // mobile: 'search', 'filter' or 'sort' while its fields are open
-  const [find, setFind] = useState(NO_FILTER);
-  const [by, setBy] = useState('urgent');
-  const [formKey, setFormKey] = useState(0);
+function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, isDisabled, live, start = null }) {
+  const { mobile } = useLayout();
+  const [tool, setTool] = useState(start); // mobile: 'search', 'filter' or 'sort' while its fields are open
   const [focusKey, setFocusKey] = useState(0);
-  const [max, setMax] = useState(RESULTS);
-  const set = (change) => {
-    setFind((f) => ({ ...f, ...change }));
-    setMax(RESULTS);
-  };
-  // UI Kit's fields keep their own value, so a filter set from elsewhere remounts them.
-  const reset = (change = {}) => {
-    set({ ...NO_FILTER, ...change });
-    setFocusKey(0);
-    setFormKey((k) => k + 1);
-  };
-  // Asked for by voice (#232): the same filters, set from outside.
-  useEffect(() => {
-    if (!asked) return;
-    reset(asked.find);
-    setTool(asked.find.text ? 'search' : 'filter');
-  }, [asked]);
-  const sorted = sortItems(items, by);
-  const finding = !!(find.text.trim() || find.line || find.kind);
-  const matching = finding ? filterItems(sorted, find) : [];
-  // A problem reported twice is one card that names both (#225); the counts stay Jira's.
-  const found = groupReports(matching);
-  const lineNow = find.line ? (lines ?? []).find((l) => l.line === find.line) : null;
-  const lineOptions = [{ label: 'All lines', value: '' }, ...names.map((n) => ({ label: n, value: n }))];
-  const kindOptions = [{ label: 'All types', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
-  const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
-  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   const showing = (t) => !mobile || tool === t;
   const toggleTool = (t) => {
     // Opening the search puts the cursor in it, so one tap is enough to start typing.
     setFocusKey((k) => (t === 'search' && tool !== t ? k + 1 : 0));
     setTool(tool === t ? null : t);
   };
+  const lineOptions = lines ? [{ label: 'All lines', value: '' }, ...lines.map((n) => ({ label: n, value: n }))] : null;
   const fieldsRow = (
-    <Inline key={formKey} space="space.100" shouldWrap={fields !== 'row'}>
+    <Inline space="space.100" shouldWrap={fields !== 'row'}>
       {showing('search') ? (
         <Box xcss={controlBox(fields, true)}>
-          <HiddenLabel htmlFor="vicis-find">Search</HiddenLabel>
+          <HiddenLabel htmlFor="vicis-find">{lines ? 'Search' : 'Search this line'}</HiddenLabel>
           <Inline space="space.0" alignBlock="center">
             <Box xcss={searchField}>
               {/* The list follows every letter. The button puts the cursor back in the box: a new box that starts focused. */}
@@ -1647,8 +1632,8 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
                 id="vicis-find"
                 autoFocus={focusKey > 0}
                 defaultValue={find.text}
-                placeholder="Machine, key or word"
-                onChange={(e) => set({ text: e.target.value })}
+                placeholder={lines ? 'Machine, key or word' : 'Search this line'}
+                onChange={(e) => onFind({ text: e.target.value })}
               />
             </Box>
             <Pressable xcss={searchButton} onClick={() => setFocusKey((k) => k + 1)}>
@@ -1659,100 +1644,258 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
           </Inline>
         </Box>
       ) : null}
-      {showing('filter') ? (
+      {showing('filter') && lineOptions ? (
         <Box xcss={controlBox(fields, false)}>
           <HiddenLabel htmlFor="vicis-find-line">Line</HiddenLabel>
-          <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => set({ line: o?.value ?? '' })} />
+          <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => onFind({ line: o?.value ?? '' })} />
         </Box>
       ) : null}
       {showing('filter') ? (
         <Box xcss={controlBox(fields, false)}>
           <HiddenLabel htmlFor="vicis-find-kind">Type</HiddenLabel>
-          <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
+          <Select inputId="vicis-find-kind" options={KIND_OPTIONS} defaultValue={KIND_OPTIONS.find((o) => o.value === find.kind)} onChange={(o) => onFind({ kind: o?.value ?? '' })} />
         </Box>
       ) : null}
       {showing('sort') ? (
         <Box xcss={controlBox(fields, false)}>
           <HiddenLabel htmlFor="vicis-find-sort">Sort by</HiddenLabel>
-          <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
+          <Select inputId="vicis-find-sort" options={SORT_OPTIONS} defaultValue={SORT_OPTIONS.find((o) => o.value === by)} onChange={(o) => onSort(o?.value ?? 'urgent')} />
         </Box>
       ) : null}
     </Inline>
   );
-  // On mobile the fields wait behind three buttons; one stays lit while it is changing what's shown.
-  // Disabled while the form is open, so a second click can't clear what was typed.
-  const newReport = (
-    <Button appearance="primary" shouldFitContainer={mobile} onClick={() => onAdd(null)} isDisabled={busy || adding}>
+  const newReport = onReport ? (
+    <Button appearance="primary" shouldFitContainer={mobile} onClick={onReport} isDisabled={isDisabled}>
       New report
     </Button>
-  );
-  const controls = (
-    <Stack key="controls" space="space.100">
-      {mobile && !adding ? <Box paddingBlockEnd="space.100">{newReport}</Box> : null}
-      {mobile ? (
-        <Inline space="space.100" alignBlock="center" spread="space-between">
-          <Text size="small" color="color.text.subtle">
-            {live ? '' : 'Loading…'}
-          </Text>
-          <Inline space="space.100">
-            <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
-              <Icon glyph="search" label="Search" />
-            </ToolButton>
-            <ToolButton on={tool === 'filter' || !!(find.line || find.kind)} onClick={() => toggleTool('filter')}>
-              <Icon glyph="filter" label="Filter by line or type" />
-            </ToolButton>
-            <ToolButton on={tool === 'sort' || by !== 'urgent'} onClick={() => toggleTool('sort')}>
-              <Inline space="space.0">
-                <Icon glyph="arrow-up" label="Sort" size="small" />
-                <Icon glyph="arrow-down" label="" size="small" />
-              </Inline>
-            </ToolButton>
-          </Inline>
+  ) : null;
+  if (!mobile) {
+    return (
+      <Inline space="space.200" alignBlock={fields === 'row' ? 'center' : 'start'} spread="space-between">
+        <Box xcss={toolFields}>{fieldsRow}</Box>
+        {newReport}
+      </Inline>
+    );
+  }
+  // On mobile the fields wait behind three buttons; one stays lit while it is changing what's shown.
+  return (
+    <Stack space="space.100">
+      {newReport ? <Box paddingBlockEnd="space.100">{newReport}</Box> : null}
+      <Inline space="space.100" alignBlock="center" spread="space-between">
+        <Text size="small" color="color.text.subtle">
+          {live ? '' : 'Loading…'}
+        </Text>
+        <Inline space="space.100">
+          <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
+            <Icon glyph="search" label="Search" />
+          </ToolButton>
+          <ToolButton on={tool === 'filter' || !!(find.line || find.kind)} onClick={() => toggleTool('filter')}>
+            <Icon glyph="filter" label={lines ? 'Filter by line or type' : 'Filter by type'} />
+          </ToolButton>
+          <ToolButton on={tool === 'sort' || by !== 'urgent'} onClick={() => toggleTool('sort')}>
+            <Inline space="space.0">
+              <Icon glyph="arrow-up" label="Sort" size="small" />
+              <Icon glyph="arrow-down" label="" size="small" />
+            </Inline>
+          </ToolButton>
         </Inline>
-      ) : null}
-      {mobile ? (
-        tool ? fieldsRow : null
-      ) : (
-        <Inline space="space.200" alignBlock={fields === 'row' ? 'center' : 'start'} spread="space-between">
-          <Box xcss={toolFields}>{fieldsRow}</Box>
-          {newReport}
-        </Inline>
-      )}
+      </Inline>
+      {tool ? fieldsRow : null}
     </Stack>
   );
+}
+
+/** The cards that match, up to three or four across, in rows, so the order reads left to right. */
+function FoundCards({ found, cards, live, showLine }) {
+  const [max, setMax] = useState(RESULTS);
+  return (
+    <Stack space="space.200">
+      {found.length ? null : <Text>Nothing open matches. Try fewer words or another type.</Text>}
+      <Stack space="space.100">
+        {rowsOf(found.slice(0, max), cards).map((row) => (
+          <Inline key={row[0].key} space="space.100" alignBlock="stretch">
+            {row.map((i) => (
+              <Box key={i.key} xcss={cardCell(cards)}>
+                <BoardCard issue={i} live={live} showLine={showLine} />
+              </Box>
+            ))}
+          </Inline>
+        ))}
+      </Stack>
+      {found.length > max ? (
+        <Inline>
+          <Button onClick={() => setMax(max + RESULTS)}>{`Show ${Math.min(RESULTS, found.length - max)} more`}</Button>
+        </Inline>
+      ) : null}
+    </Stack>
+  );
+}
+
+const BackButton = ({ onClick }) => (
+  <Button iconBefore="arrow-left" onClick={onClick}>
+    Back
+  </Button>
+);
+
+/** One line's problems, opened with See all: its own search, type and sort. The board keeps its own. */
+function LineView({ name, line, items, machines, opened, cards, fields, onBack, onReport, isDisabled, live }) {
+  const [find, setFind] = useState({ ...NO_FILTER, ...opened.find, line: '' });
+  const [by, setBy] = useState(opened.by);
+  const all = items.filter((i) => i.line === name);
+  const matching = filterItems(sortItems(all, by), find);
+  const some = !!(find.text.trim() || find.kind);
+  const names = machineNames(machines?.map(cap));
+  return (
+    <Stack space="space.200">
+      <Inline space="space.150" alignBlock="center" shouldWrap>
+        <BackButton onClick={onBack} />
+        <Stack>
+          <Inline space="space.100" alignBlock="center">
+            <Strong>{names || name}</Strong>
+            {line ? <LineTag line={line} /> : null}
+          </Inline>
+          <Text size="small" color="color.text.subtle">
+            {[names && name, some ? `${matching.length} of ${all.length} open` : `${all.length} open`].filter(Boolean).join(' · ')}
+          </Text>
+        </Stack>
+      </Inline>
+      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} isDisabled={isDisabled} live={live} start={opened.start} />
+      <FoundCards key={`${find.text}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={false} />
+    </Stack>
+  );
+}
+
+/**
+ * The lines in one row. With a mouse, whole columns show and dots under the row say which are in view;
+ * a dot or an arrow moves the row. UI Kit can't tell the app how far something has been scrolled, so
+ * dots can only be right when the app moves the row itself. On a phone the row is swiped instead.
+ */
+function LaneRow({ columns, names, across, lane, height, column }) {
+  const last = across ? Math.max(0, columns.length - across) : 0;
+  const [picked, setPicked] = useState(0);
+  const at = Math.min(picked, last);
+  const pos = useEased(at);
+  if (!across) {
+    return (
+      <Box xcss={laneRow}>
+        <Inline space="space.100" alignBlock="start">
+          {columns.map((c) => column(c, lane ? laneFor(lane) : columnFor(columns.length)))}
+        </Inline>
+      </Box>
+    );
+  }
+  const step = (d) => setPicked(Math.max(0, Math.min(last, at + d)));
+  return (
+    <Stack space="space.100">
+      <Box xcss={laneFrame(height)}>
+        <Inline space="space.0" alignBlock="start">
+          {columns.map((c, k) => {
+            const share = cellShare(k, pos);
+            return (
+              <Box key={c.name} xcss={laneCell(share, across)}>
+                <Inline alignInline="end">
+                  <Box xcss={laneInner(share)}>{column(c, laneFull)}</Box>
+                </Inline>
+              </Box>
+            );
+          })}
+        </Inline>
+      </Box>
+      <Inline space="space.050" alignInline="center" alignBlock="center">
+        <Pressable xcss={dotButton} onClick={() => step(-1)}>
+          <Inline alignInline="center" alignBlock="center">
+            <Icon glyph="chevron-left" label="Earlier lines" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
+          </Inline>
+        </Pressable>
+        {Array.from({ length: last + 1 }, (_, k) => (
+          <Pressable key={k} xcss={dotButton} onClick={() => setPicked(k)}>
+            <Inline alignInline="center" alignBlock="center">
+              <Box xcss={k === at ? dotOn : dotOff} />
+            </Inline>
+            <Box xcss={unseen}>
+              <Text>{`${names[k]} to ${names[k + across - 1]}${k === at ? ', showing now' : ''}`}</Text>
+            </Box>
+          </Pressable>
+        ))}
+        <Pressable xcss={dotButton} onClick={() => step(1)}>
+          <Inline alignInline="center" alignBlock="center">
+            <Icon glyph="chevron-right" label="More lines" color={at < last ? 'color.icon' : 'color.icon.disabled'} />
+          </Inline>
+        </Pressable>
+      </Inline>
+    </Stack>
+  );
+}
+
+/**
+ * The Open problems tab: one column per production line, with the items open on it, most urgent first.
+ * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
+ * issue is closed.
+ */
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, asked = null }) {
+  const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
+  const { twoPanels, mobile, content, read } = useLayout();
+  const { lane, across, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
+  const [find, setFind] = useState(NO_FILTER);
+  const [by, setBy] = useState('urgent');
+  const [bar, setBar] = useState({ n: 0, start: null }); // a new `n` remounts the search and filters
+  const [opened, setOpened] = useState(null); // { line, find, by, start }: the line whose See all is open
+  const reset = (change = {}, start = null) => {
+    setFind({ ...NO_FILTER, ...change });
+    setBar((b) => ({ n: b.n + 1, start }));
+  };
+  const openLine = (line, more = {}) => setOpened({ line, find: {}, by, start: null, n: Date.now(), ...more });
+  // Asked for by voice (#232): the same filters, set from outside.
+  useEffect(() => {
+    if (!asked) return;
+    const start = asked.find.text ? 'search' : asked.find.kind ? 'filter' : null;
+    if (asked.find.line) return openLine(asked.find.line, { find: asked.find, start });
+    setOpened(null);
+    reset(asked.find, start);
+  }, [asked]);
+  const isDisabled = busy || adding;
+  const lineNamed = (name) => (lines ?? []).find((l) => l.line === name);
+  if (opened && names.includes(opened.line)) {
+    return (
+      <LineView
+        key={opened.n}
+        name={opened.line}
+        line={lineNamed(opened.line)}
+        items={items}
+        machines={machines[opened.line]}
+        opened={opened}
+        cards={cards}
+        fields={fields}
+        onBack={() => setOpened(null)}
+        onReport={mobile && adding ? null : () => onAdd((canAdd ?? names).includes(opened.line) ? opened.line : null)}
+        isDisabled={isDisabled}
+        live={live}
+      />
+    );
+  }
+  const sorted = sortItems(items, by);
+  const finding = !!(find.text.trim() || find.line || find.kind);
+  const controls = (
+    // Disabled while the form is open, so a second click can't clear what was typed.
+    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} isDisabled={isDisabled} live={live} start={bar.start} />
+  );
   if (finding) {
-    // Up to three across, in rows, so the order reads left to right.
-    const rows = rowsOf(found.slice(0, max), cards);
+    const matching = filterItems(sorted, find);
+    const lineNow = find.line ? lineNamed(find.line) : null;
     return (
       <Stack space="space.200">
         {controls}
-        <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
-          <Inline space="space.100" alignBlock="center">
-            <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
-            {lineNow ? <LineTag line={lineNow} /> : null}
-          </Inline>
-          <Button onClick={() => reset()}>Show all lines</Button>
+        <Inline space="space.150" alignBlock="center" shouldWrap>
+          <BackButton onClick={() => reset()} />
+          <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
+          {lineNow ? <LineTag line={lineNow} /> : null}
         </Inline>
-        {found.length ? null : <Text>Nothing open matches. Try fewer words, or show all lines.</Text>}
-        <Stack space="space.100">
-          {rows.map((row) => (
-            <Inline key={row[0].key} space="space.100" alignBlock="stretch">
-              {row.map((i) => (
-                <Box key={i.key} xcss={cardCell(cards)}>
-                  <BoardCard issue={i} live={live} showLine={!find.line} />
-                </Box>
-              ))}
-            </Inline>
-          ))}
-        </Stack>
-        {found.length > max ? (
-          <Inline>
-            <Button onClick={() => setMax(max + RESULTS)}>{`Show ${Math.min(RESULTS, found.length - max)} more`}</Button>
-          </Inline>
-        ) : null}
+        {/* A problem reported twice is one card that names both (#225); the counts stay Jira's. */}
+        <FoundCards key={`${find.text}|${find.line}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={!find.line} />
       </Stack>
     );
   }
+  const columns = names.map((name) => ({ name, line: lineNamed(name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   const column = (c, style) => (
     <Box key={c.name} xcss={style}>
       <Stack space="space.100">
@@ -1780,7 +1923,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
           </Text>
         )}
         {c.cards.length > columnItems(c.cards).length ? (
-          <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
+          <Button shouldFitContainer onClick={() => openLine(c.name)}>
             {`See all ${c.items.length}`}
           </Button>
         ) : null}
@@ -1795,11 +1938,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   return (
     <Stack space="space.200">
       {controls}
-      <Box xcss={laneRow}>
-        <Inline space="space.100" alignBlock="start">
-          {columns.map((c) => column(c, lane ? laneFor(lane) : columnFor(columns.length)))}
-        </Inline>
-      </Box>
+      <LaneRow columns={columns} names={names} across={across} lane={lane} height={columns.some((c) => columnItems(c.cards).length * 130 > LANE_H) ? LANE_H + 150 : 0} column={column} />
     </Stack>
   );
 }

@@ -45,14 +45,13 @@ test('layout: before the frame has a width, the screen stands in', () => {
   assert.equal(layoutFor(0, undefined).twoPanels, true);
 });
 
-test('board: lines that fit share the row; with more, the last one in view is always cut off', () => {
+test('board: lines that fit share the row; with more, whole columns show and the dots move them', () => {
   assert.equal(across(343, 196, 4), 1);
-  assert.equal(boardFor(1208, 4).lane, null);
-  assert.equal(boardFor(1208, 1).lane, null);
+  for (const n of [1, 4]) assert.deepEqual([boardFor(1208, n).lane, boardFor(1208, n).across], [null, null]);
   for (let w = 476; w <= 1208; w += 1) {
-    const { lane } = boardFor(w, 9);
-    const part = (w % (lane + 8)) / lane; // how much of the last line shows
-    assert.ok(lane >= 200 && lane <= 300 && part >= 0.25 && part <= 0.8, `width ${w}: lane ${lane}, part ${part}`);
+    const b = boardFor(w, 9);
+    assert.equal(b.lane, null);
+    assert.ok(b.across >= 1 && b.across < 9 && w / b.across >= 240, `width ${w}: ${b.across} across`);
   }
 });
 
