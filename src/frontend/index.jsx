@@ -76,7 +76,7 @@ function LayoutProvider({ children }) {
     };
     window.addEventListener('resize', soon);
     // Chrome sends no resize events to a hidden frame of no height, like this one (tested 17 Dec), so look.
-    const look = setInterval(check, 200);
+    const look = setInterval(check, 500);
     check();
     return () => {
       window.removeEventListener('resize', soon);
@@ -229,21 +229,25 @@ function loadPhoto(id, full = false) {
 }
 
 function usePhoto(id, full = false) {
-  const [state, setState] = useState({ src: null, failed: false });
+  const [state, setState] = useState({ id, src: null, failed: false });
   useEffect(() => {
     let live = true;
-    setState({ src: null, failed: false });
+    // Going from the thumbnail to the full picture, the thumbnail stays until the picture is here.
+    const keep = (s) => (s.id === id ? s.src : null);
+    setState((s) => ({ id, src: keep(s), failed: false }));
     loadPhoto(id, full)
-      .then((src) => live && setState({ src, failed: false }))
+      // Jira makes no thumbnail of some pictures; the picture itself still shows.
+      .catch((err) => (full ? Promise.reject(err) : loadPhoto(id, true)))
+      .then((src) => live && setState({ id, src, failed: false }))
       .catch((err) => {
         console.warn('Vicis Works: photo not loaded', id, err?.message ?? err);
-        if (live) setState({ src: null, failed: true });
+        if (live) setState((s) => ({ id, src: keep(s), failed: !keep(s) }));
       });
     return () => {
       live = false;
     };
   }, [id, full]);
-  return state;
+  return state.id === id ? state : { src: null, failed: false };
 }
 
 const thumbBox = xcss({
@@ -358,19 +362,21 @@ function ZoomedPhoto({ src, alt, frame, place, maxY, onSpot }) {
 }
 
 function ZoomPhoto({ photo, index, count, onIndex }) {
-  const [level, setLevel] = useState(1);
+  const { viewer, sideways, tall } = useLayout();
+  // Held sideways there is room for the whole photo but not much more, so it starts whole.
+  const first = sideways ? 0 : 1;
+  const [level, setLevel] = useState(first);
   const [at, setAt] = useState(MIDDLE);
-  const { viewer } = useLayout();
   const { src, failed } = usePhoto(photo.id, true);
   const size = useMemo(() => (src ? imageSize(src) : null), [src]);
-  // Even heights: the photo is moved up in steps of 2 px. 0.5 of the screen leaves room for the popup's title and buttons.
-  const frame = { w: viewer, h: Math.round(Math.min(viewer * 1.25, Math.max(180, (SCREEN?.height || 700) * 0.5)) / 10) * 10 };
+  // Even heights: the photo is moved up in steps of 2 px. Half the screen leaves room for the popup's title and buttons; sideways they take more of it.
+  const frame = { w: viewer, h: Math.round(Math.min(viewer * 1.25, Math.max(140, tall * (sideways ? 0.4 : 0.5))) / 10) * 10 };
   const whole = fitIn(size, frame.w, frame.h);
   const levels = zoomLevels(whole, frame);
   const place = placeZoom(whole, frame, levels[level], at);
   const maxY = Math.max(0, Math.round(whole.h * levels.at(-1)) - frame.h);
   const start = () => {
-    setLevel(1);
+    setLevel(first);
     setAt(MIDDLE);
   };
   const go = (d) => {
@@ -386,23 +392,14 @@ function ZoomPhoto({ photo, index, count, onIndex }) {
       {/* Above the photo, so the buttons never move while it changes size. */}
       <Inline space="space.100" alignBlock="center" spread="space-between">
         <Inline space="space.100" alignBlock="center">
-          <Button onClick={() => setLevel(Math.max(0, level - 1))} isDisabled={!src || level === 0}>
+          <ToolButton wide off={!src || level === 0} onClick={() => setLevel(Math.max(0, level - 1))}>
             Zoom out
-          </Button>
-          <Button onClick={() => setLevel(Math.min(levels.length - 1, level + 1))} isDisabled={!src || level === levels.length - 1}>
+          </ToolButton>
+          <ToolButton wide off={!src || level === levels.length - 1} onClick={() => setLevel(Math.min(levels.length - 1, level + 1))}>
             Zoom in
-          </Button>
+          </ToolButton>
         </Inline>
-        {count > 1 ? (
-          <Inline space="space.100">
-            <ToolButton onClick={() => go(-1)}>
-              <Icon glyph="chevron-left" label="Previous photo" />
-            </ToolButton>
-            <ToolButton onClick={() => go(1)}>
-              <Icon glyph="chevron-right" label="Next photo" />
-            </ToolButton>
-          </Inline>
-        ) : null}
+        {count > 1 ? <PhotoArrows onStep={go} /> : null}
       </Inline>
       {src ? (
         <Inline alignInline="center">
@@ -466,7 +463,7 @@ const leadBox = xcss({
 
 /** The newest photo, at full width: on the floor a picture says more than the text (#199). */
 function PhotoLead({ photo, onOpen, fixed = false, count = null }) {
-  const { src, failed } = usePhoto(photo.id, true);
+  const { src, failed } = usePhoto(photo.id, fixed || !photo.big);
   return (
     <Stack space="space.050">
       <Pressable xcss={fixed ? leadFixedBox : leadBox} onClick={() => onOpen(photo)}>
@@ -714,9 +711,12 @@ function PhotoTag({ text, small = false, on = false }) {
   );
 }
 
-function SectionSlide({ entry, w, h, onOpen, active = true }) {
+function SectionSlide({ entry, w, h, onOpen, active = true, near = true }) {
   const { photo, issue, n, total } = entry;
-  const { src, failed } = usePhoto(photo.id, true);
+  // A big photo is downloaded once its slide is next; until then Jira's thumbnail stands in (#233).
+  const reached = useRef(false);
+  reached.current ||= near || !photo.big;
+  const { src, failed } = usePhoto(photo.id, reached.current);
   // A disabled button can't be focused or clicked; staying a button keeps the picture from reloading.
   return (
     <Pressable xcss={sectionSlideBox(h)} isDisabled={!active} onClick={() => onOpen(entry)}>
@@ -775,7 +775,7 @@ function PhotoSection({ issues }) {
   const [top, setTop] = useState(0);
   const [open, setOpen] = useState(null);
   const colPos = useEased(top);
-  const { photo: boxW, previews } = useLayout();
+  const { photo: boxW, previews, mobile } = useLayout();
   if (!entries.length) return null;
   const cur = Math.min(at, entries.length - 1);
   const shownCount = Math.min(entries.length, SECTION_THUMBS);
@@ -796,6 +796,11 @@ function PhotoSection({ issues }) {
   // changing, so it may not be the one meant (#203).
   const colMoving = Math.abs(colPos - top) > 0.001;
   const onlyDemo = entries.every((e) => e.photo.demo);
+  const caption = (
+    <Text size="small" color="color.text.subtlest">
+      {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to look closer' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+    </Text>
+  );
   return (
     // No heading: the photos speak for themselves.
     <Box xcss={card}>
@@ -806,6 +811,7 @@ function PhotoSection({ issues }) {
             items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} w={layout.mainW} h={layout.mainH} onOpen={openEntry} />)}
             index={cur}
             onIndex={show}
+            caption={mobile ? caption : null}
           />
         </Box>
         {size ? (
@@ -839,9 +845,7 @@ function PhotoSection({ issues }) {
           </Box>
         ) : null}
       </Inline>
-      <Text size="small" color="color.text.subtlest">
-        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to look closer' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
-      </Text>
+      {mobile ? null : caption}
       {open ? (
         <PhotoModal
           photos={entries.map((e) => e.photo)}
@@ -931,10 +935,12 @@ const hInner = (share) => cached(`hi${round(share)}`, () => ({ width: `${round(1
 
 /**
  * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
- * `items` are elements that fill their width.
+ * `items` are elements that fill their width. On mobile the arrows are thumb-sized and under the
+ * photo, beside the `caption`: a tap that just missed one over the photo opened the photo (#235).
  */
-function Slideshow({ items, index, onIndex }) {
+function Slideshow({ items, index, onIndex, caption = null }) {
   const n = items.length;
+  const { mobile } = useLayout();
   const [own, setOwn] = useState(0);
   const at = Math.min(index ?? own, n - 1);
   // The row's position, in slides; n is a copy of the first slide after the last, so going on from
@@ -989,11 +995,12 @@ function Slideshow({ items, index, onIndex }) {
   const many = n > 1;
   // Only the slide on show can be focused or read out (#205); the others, and the wrap-around copy,
   // are plain pictures to the keyboard and screen readers.
-  const live = (item, on) => (item?.type?.takesActive ? React.cloneElement(item, { active: on }) : item);
-  const slides = many ? [...items.map((item, i) => live(item, i === at)), live(React.cloneElement(items[0], { key: 'vicis-first-again' }), false)] : items;
-  return (
+  const live = (item, on, near) => (item?.type?.takesActive ? React.cloneElement(item, { active: on, near }) : item);
+  const slides = many ? [...items.map((item, i) => live(item, i === at, Math.min(Math.abs(i - at), n - Math.abs(i - at)) <= 1)), live(React.cloneElement(items[0], { key: 'vicis-first-again' }), false, at === n - 1)] : items;
+  const over = many && !mobile;
+  const row = (
     <Inline space="space.0" alignBlock="center">
-      {many ? (
+      {over ? (
         <Pressable xcss={slideArrowLeft} onClick={() => step(-1)}>
           <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
         </Pressable>
@@ -1010,14 +1017,38 @@ function Slideshow({ items, index, onIndex }) {
           ))}
         </Inline>
       </Box>
-      {many ? (
+      {over ? (
         <Pressable xcss={slideArrowRight} onClick={() => step(1)}>
           <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
         </Pressable>
       ) : null}
     </Inline>
   );
+  return (
+    <Stack space="space.100">
+      {row}
+      {many && mobile ? (
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Box xcss={{ flexGrow: 1, minWidth: '0' }}>{caption}</Box>
+          <PhotoArrows onStep={step} />
+        </Inline>
+      ) : (
+        caption
+      )}
+    </Stack>
+  );
 }
+
+const PhotoArrows = ({ onStep }) => (
+  <Inline space="space.100">
+    <ToolButton onClick={() => onStep(-1)}>
+      <Icon glyph="chevron-left" label="Previous photo" />
+    </ToolButton>
+    <ToolButton onClick={() => onStep(1)}>
+      <Icon glyph="chevron-right" label="Next photo" />
+    </ToolButton>
+  </Inline>
+);
 
 const slideBox = xcss({
   width: '100%',
@@ -2059,6 +2090,7 @@ const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
 /** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
 function HelpContent({ width }) {
+  const { twoPanels } = useLayout();
   return (
     <Box xcss={helpPanel(width)}>
       <Stack space="space.200">
@@ -2080,6 +2112,15 @@ function HelpContent({ width }) {
               <Text>1. Open End of shift and click Draft handover, or write your own comment.</Text>
               <Text>2. Check it, then post it.</Text>
             </Stack>
+            {/* With a mouse, the tags say this when the pointer is on them. */}
+            {twoPanels ? null : (
+              <Stack space="space.050">
+                <Strong>The tag on each line</Strong>
+                {['safety', 'red', 'amber', 'green'].map((k) => (
+                  <Text key={k}>{LINE_MEANING[k]}</Text>
+                ))}
+              </Stack>
+            )}
             <Text size="small" color="color.text.subtle">
               The board checks Jira every 15 minutes.
             </Text>
@@ -2304,10 +2345,19 @@ const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
 const toolOff = xcss({ ...toolBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
 const toolOn = xcss({ ...toolBase, borderColor: 'color.border.selected', backgroundColor: 'color.background.selected' });
-const ToolButton = ({ on, onClick, children }) => (
-  <Pressable xcss={on ? toolOn : toolOff} onClick={onClick}>
+const toolWide = xcss({ ...toolBase, width: '92px', borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
+const toolWideOff = xcss({ ...toolBase, width: '92px', borderColor: 'color.border.disabled', backgroundColor: 'color.background.disabled' });
+/** An icon, or with `wide` a word or two. */
+const ToolButton = ({ on, off = false, wide = false, onClick, children }) => (
+  <Pressable xcss={wide ? (off ? toolWideOff : toolWide) : on ? toolOn : toolOff} onClick={onClick} isDisabled={off}>
     <Inline alignInline="center" alignBlock="center">
-      {children}
+      {wide ? (
+        <Text weight="medium" color={off ? 'color.text.disabled' : 'color.text'}>
+          {children}
+        </Text>
+      ) : (
+        children
+      )}
     </Inline>
   </Pressable>
 );
@@ -2361,6 +2411,9 @@ const boardCard = xcss({
 
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
 function BoardCard({ issue, live = false, showLine = false }) {
+  const { twoPanels } = useLayout();
+  const before = issue.seenBefore?.last;
+  const lastTime = before && (before.fix ? `Last fix: ${before.fix}` : `Last time: ${before.key}`);
   const urgent = URGENT.has(issue.category);
   return (
     <Box xcss={boardCard}>
@@ -2378,12 +2431,14 @@ function BoardCard({ issue, live = false, showLine = false }) {
             .join(' · ')}
         </Text>
         {issue.seenBefore ? (
-          <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
+          <Tooltip content={lastTime}>
             <Text size="small" color="color.text.accent.blue">
               {`Happened before: ${issue.seenBefore.count === 1 ? 'once' : `${issue.seenBefore.count} times`} in ${issue.seenBefore.days} days`}
             </Text>
           </Tooltip>
         ) : null}
+        {/* Phones and tablets have no pointer to hover with, so the fix is written out (#236). */}
+        {lastTime && !twoPanels ? <Text size="small">{lastTime.length > 160 ? `${lastTime.slice(0, 159)}…` : lastTime}</Text> : null}
         {(issue.also ?? []).map((a) => (
           <Text key={a.key} size="small">
             May be the same problem: <IssueLink issueKey={a.key} url={a.url} inText /> {a.summary}
@@ -2588,7 +2643,11 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   const showing = (t) => !mobile || tool === t;
-  const toggleTool = (t) => setTool((now) => (now === t ? null : t));
+  const toggleTool = (t) => {
+    // Opening the search puts the cursor in it, so one tap is enough to start typing.
+    setFocusKey((k) => (t === 'search' && tool !== t ? k + 1 : 0));
+    setTool(tool === t ? null : t);
+  };
   const fieldsRow = (
     <Inline key={formKey} space="space.100" shouldWrap={fields !== 'row'}>
       {showing('search') ? (

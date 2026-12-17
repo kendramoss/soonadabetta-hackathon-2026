@@ -129,6 +129,8 @@ export const DEMO_PHOTO_NAMES = [
   'moulder-07-alarm-demo.jpg',
   'moulder-07-filter-demo.jpg',
 ];
+/** Over this, cards show Jira's thumbnail (always 200 px wide) instead of downloading the photo (#233). */
+export const BIG_PHOTO = 400 * 1024;
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
 /**
@@ -140,7 +142,7 @@ export function photosOf(attachments) {
     // Added by an app, so by Set up demo data (src/lib/demoPhoto.js): say "Demo photo", not the app's name
     // and the setup time, which would read as if it was taken after the shift it belongs to.
     const demo = a.author?.accountType === 'app' || DEMO_PHOTO_NAMES.includes(a.filename);
-    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo };
+    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo, ...(a.size > BIG_PHOTO ? { big: true } : {}) };
   });
 }
 

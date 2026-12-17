@@ -253,6 +253,8 @@ test('photos: image attachments only, newest first, at most four, ids and names 
   assert.deepEqual(photosOf(undefined), []);
   const issue = normaliseIssue({ key: 'PLANT-1', fields: { summary: 's', attachment: [{ id: 9, filename: 'leak.jpg', mimeType: 'image/jpeg' }] } });
   assert.equal(issue.photos[0].name, 'leak.jpg');
+  // A big one is marked, so cards can show Jira's thumbnail instead (#233).
+  assert.deepEqual(photosOf([{ id: 1, filename: 'a.jpg', mimeType: 'image/jpeg', size: 54000 }, { id: 2, filename: 'b.jpg', mimeType: 'image/jpeg', size: 6000000 }]).map((p) => p.big), [undefined, true]);
 });
 
 test('photos added by the app (the demo setup) say Demo photo, with no app name or setup time (#199)', () => {

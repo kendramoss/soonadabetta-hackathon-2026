@@ -43,6 +43,9 @@ export function layoutFor(frame, screen) {
   const photo = Math.min(sideways ? SIDEWAYS_PHOTO : Infinity, Math.floor((read - PHOTO_SIDES) / STEP) * STEP);
   return {
     twoPanels,
+    sideways, // a phone held sideways
+    // The screen's real height. iPhones keep the upright numbers when they are turned (#237).
+    tall: sideways ? Math.min(screen.width, screen.height) : screen?.height || 700,
     mobile, // a phone, or a window about as narrow
     content, // the width inside the page's padding
     read, // the left panel's width, when the right one is open

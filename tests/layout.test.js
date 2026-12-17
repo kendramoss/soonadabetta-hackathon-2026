@@ -97,3 +97,11 @@ test('layout: on a phone one line fits whole and the next one shows at the edge'
     assert.ok(lane >= 230 && lane + 8 + 24 <= w - 32, `width ${w}: ${lane}`);
   }
 });
+
+test('layout: held sideways, a phone\'s height is its short side, also where the browser never swaps the two (#237)', () => {
+  const upright = { width: 390, height: 844 };
+  assert.deepEqual([layoutFor(844, upright).sideways, layoutFor(844, upright).tall], [true, 390]);
+  assert.deepEqual([layoutFor(844, { width: 844, height: 390 }).sideways, layoutFor(844, { width: 844, height: 390 }).tall], [true, 390]);
+  assert.deepEqual([layoutFor(390, upright).sideways, layoutFor(390, upright).tall], [false, 844]);
+  assert.deepEqual([layoutFor(1433, PC).sideways, layoutFor(1433, PC).tall], [false, 1080]);
+});
