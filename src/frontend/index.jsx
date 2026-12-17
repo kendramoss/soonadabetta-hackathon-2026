@@ -41,6 +41,7 @@ import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
+import { keepPlace, newlyRead, nextUnread, openingKey, upNext } from '../lib/mustKnowCards.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 import { MicButton, VoicePopup } from './voice.jsx';
 import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased, HIDDEN_CELL, cellShare, round } from './photos.jsx';
@@ -1181,7 +1182,7 @@ function KnowList({ items }) {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads, upNextKey }) {
   const ack = brief.acknowledgement;
   const total = items.length;
   const known = items.filter((i) => reads.has(i.key));
@@ -1220,7 +1221,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
           {twoPanels ? <KnowList items={known} /> : null}
           {twoPanels && next ? (
             <Text size="small" color="color.text.subtle">
-              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {whole(next.summary)}
+              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {whole((items.find((i) => i.key === upNextKey) ?? next).summary)}
             </Text>
           ) : null}
         </Stack>
@@ -1319,6 +1320,88 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
   );
 }
 
+const dotRead = xcss({ width: '8px', height: '8px', borderRadius: '4px', backgroundColor: 'color.background.success.bold' });
+
+/**
+ * Must know on a computer (#249): one card at a time, so several don't make the page scroll a long way.
+ * Its place and the arrows sit above the card, so they don't jump as cards of other heights come in; a
+ * dot per card is green once read, blue for the one on show. A tick (here, by voice or on another
+ * screen) shows the card green for a moment, then the next unread one. Next works without a tick, to
+ * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so "Next:" in Your
+ * part can name the same card.
+ */
+function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
+  const keys = items.map((i) => i.key);
+  const keysId = keys.join(',');
+  const readsId = [...reads].sort().join(',');
+  const was = useRef({ keys, reads: null });
+  const latest = useRef(null);
+  latest.current = { keys, reads };
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Open on the first unread card; when problems are closed or added, stay on the same card by its key.
+  useEffect(() => {
+    const k = cardKey ? keepPlace(cardKey, keys, was.current.keys) : openingKey(keys, reads);
+    was.current.keys = keys;
+    if (k !== cardKey) onCard(k);
+  }, [keysId]);
+  useEffect(() => {
+    const fresh = newlyRead(was.current.reads, reads).filter((k) => keys.includes(k));
+    was.current.reads = new Set(reads);
+    if (!fresh.length) return;
+    const ticked = fresh[fresh.length - 1];
+    onCard(ticked);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const now = latest.current;
+      // Taken back in the meantime: it stays on that card.
+      if (!now.reads.has(ticked)) return;
+      onCard((on) => (on === ticked ? nextUnread(now.keys, now.reads, ticked) : on));
+    }, 700);
+  }, [readsId]);
+  if (!items.length) return null;
+  const shownKey = keys.includes(cardKey) ? cardKey : openingKey(keys, reads);
+  const at = Math.max(0, keys.indexOf(shownKey));
+  const shown = items[at];
+  const go = (k) => {
+    clearTimeout(timer.current);
+    onCard(k);
+  };
+  const step = (d) => go(keys[Math.max(0, Math.min(keys.length - 1, at + d))]);
+  return (
+    <Stack space="space.100">
+      {items.length > 1 ? (
+        <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+          <Text color="color.text.subtle">{`${at + 1} of ${items.length}`}</Text>
+          <Inline space="space.050" alignBlock="center" shouldWrap>
+            <Pressable xcss={dotButton} onClick={() => step(-1)}>
+              <Inline alignInline="center" alignBlock="center">
+                <Icon glyph="chevron-left" label="Previous card" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
+              </Inline>
+            </Pressable>
+            {items.map((i, k) => (
+              <Pressable key={i.key} xcss={dotButton} onClick={() => go(i.key)}>
+                <Inline alignInline="center" alignBlock="center">
+                  <Box xcss={k === at ? dotOn : reads.has(i.key) ? dotRead : dotOff} />
+                </Inline>
+                <Box xcss={unseen}>
+                  <Text>{[i.key, reads.has(i.key) ? 'read' : 'not read yet', k === at ? 'showing now' : null].filter(Boolean).join(', ')}</Text>
+                </Box>
+              </Pressable>
+            ))}
+            <Pressable xcss={dotButton} onClick={() => step(1)}>
+              <Inline alignInline="center" alignBlock="center">
+                <Icon glyph="chevron-right" label="Next card" color={at < items.length - 1 ? 'color.icon' : 'color.icon.disabled'} />
+              </Inline>
+            </Pressable>
+          </Inline>
+        </Inline>
+      ) : null}
+      <MustKnowItem key={shown.key} issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
+    </Stack>
+  );
+}
+
 // Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
 const columnBase = {
   padding: 'space.100',
@@ -1338,9 +1421,8 @@ const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, w
 // On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
 const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
-// UI Kit can't style a scroll bar, and half of one looked broken (#247). So it sits wholly behind the
-// column's edge: the wheel and the keyboard still scroll, and See all shows every card. Its width differs
-// by computer (none on a Mac), so it is measured once, in the app's own page.
+// A scroll bar's width differs by computer (none on a Mac, where bars float), so it is measured once, in
+// the app's own page.
 const barWidth = () => {
   try {
     const box = document.createElement('div');
@@ -1353,8 +1435,64 @@ const barWidth = () => {
     return 15;
   }
 };
-const laneClip = xcss({ overflow: 'hidden' });
-const laneCards = () => cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflowX: 'hidden', overflowY: 'scroll', marginInlineEnd: 'space.negative.250', paddingInlineEnd: `${20 - barWidth()}px` }));
+// Thin scroll bars in the line columns (#250). UI Kit can't style a scroll bar, a hidden one gives no sign
+// that a column scrolls, and half of one looked cut off (#247). So the real bar is trimmed evenly: its
+// right side sits behind the column's edge and a strip in the column's colour covers its left side,
+// leaving a 4 px line from the middle of its grey part, which can still be dragged. Its arrows sit behind
+// the top and bottom edges. Where bars are already thin (a Mac), the column just scrolls.
+const THIN = 4; // space.050: the line left showing
+const BAR_STEPS = [[16, 'space.negative.200'], [20, 'space.negative.250'], [24, 'space.negative.300']];
+let barPlan = null;
+/** How to trim this computer's bar: null where there is nothing to trim. */
+const lanePlan = () => {
+  if (barPlan) return barPlan.bar ? barPlan : null;
+  const bar = barWidth();
+  if (bar <= THIN + 2) {
+    barPlan = { bar: 0 };
+    return null;
+  }
+  // The strip and the bar's left side start together: the strip's own margin can only be a step.
+  const [over, token] = BAR_STEPS.find(([px]) => px >= bar) ?? BAR_STEPS[BAR_STEPS.length - 1];
+  const hide = Math.round((bar - THIN) / 2); // behind the column's edge
+  barPlan = {
+    bar,
+    clip: xcss({ overflow: 'hidden' }),
+    // The arrows go behind the top and bottom edges; the padding keeps the first and last card in view.
+    cards: xcss({
+      flexGrow: 1,
+      minWidth: '0',
+      maxHeight: `${LANE_H + 32}px`,
+      overflowX: 'hidden',
+      overflowY: 'scroll',
+      marginBlock: 'space.negative.200',
+      paddingBlock: 'space.200',
+      marginInlineEnd: token,
+      // Past the bar's own room: the strip reaches `over - bar` into the cards.
+      paddingInlineEnd: `${over - bar + 2}px`,
+    }),
+    // Painted over the bar's left side, then THIN px of the bar, then the column's edge with the rest behind it.
+    cover: xcss({ position: 'relative', width: `${Math.max(0, over - hide - THIN)}px`, minWidth: `${Math.max(0, over - hide - THIN)}px`, marginInlineEnd: 'space.050', backgroundColor: 'elevation.surface.sunken' }),
+    hide,
+  };
+  return barPlan;
+};
+// Where bars take no room, or the plan can't be made: the column scrolls as it is.
+const laneScroll = xcss({ maxHeight: `${LANE_H}px`, overflowY: 'auto', overflowX: 'hidden' });
+
+/** A line's cards. Only a column taller than its box scrolls, with a thin bar; a short one keeps full-width cards. */
+function LaneCards({ tall, children }) {
+  if (!tall) return children;
+  const plan = lanePlan();
+  if (!plan) return <Box xcss={laneScroll}>{children}</Box>;
+  return (
+    <Box xcss={plan.clip}>
+      <Inline space="space.0" alignBlock="stretch">
+        <Box xcss={plan.cards}>{children}</Box>
+        <Box xcss={plan.cover} />
+      </Inline>
+    </Box>
+  );
+}
 // The row the dots move. It keeps its height, so the dots stay put when a shorter line slides in.
 const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
 const laneCell = (share, across) => {
@@ -1876,6 +2014,11 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     reset(asked.find, start);
   }, [asked]);
   const isDisabled = busy || adding;
+  // About how tall a column's cards are, to scroll only the columns that need it (#250).
+  const boardWidth = twoPanels && adding ? read : content;
+  const columnWidth = (across ? boardWidth / across : lane ?? boardWidth / Math.max(1, names.length)) - 16;
+  const columnHeight = (list) =>
+    list.reduce((sum, i) => sum + 8 + cardHeight({ title: i.summary, detail: cardDetail(i, live, false), photo: !!i.photos?.length, before: !!i.seenBefore, also: (i.also ?? []).map((a) => a.summary) }, columnWidth), -8);
   const lineNamed = (name) => (lines ?? []).find((l) => l.line === name);
   if (opened && names.includes(opened.line)) {
     return (
@@ -1932,15 +2075,13 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
           {c.line ? <LineTag line={c.line} /> : null}
         </Inline>
         {c.items.length ? (
-          <Box xcss={mobile ? undefined : laneClip}>
-            <Box xcss={mobile ? undefined : laneCards()}>
-              <Stack space="space.100">
-                {columnItems(c.cards).map((i) => (
-                  <BoardCard key={i.key} issue={i} live={live} />
-                ))}
-              </Stack>
-            </Box>
-          </Box>
+          <LaneCards tall={!mobile && columnHeight(columnItems(c.cards)) > LANE_H}>
+            <Stack space="space.100">
+              {columnItems(c.cards).map((i) => (
+                <BoardCard key={i.key} issue={i} live={live} />
+              ))}
+            </Stack>
+          </LaneCards>
         ) : (
           <Text size="small" color="color.text.subtle">
             Nothing open.
@@ -1968,7 +2109,8 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
 }
 
 function App({ onAskVicis, onSpeak }) {
-  const { shortTabs } = useLayout();
+  const { shortTabs, twoPanels } = useLayout();
+  const [cardKey, setCardKey] = useState(null); // the Must know card on show, on a computer (#249)
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
@@ -2393,7 +2535,10 @@ function App({ onAskVicis, onSpeak }) {
           read={
               <Stack space="space.150">
                 <Heading size="medium">Must know</Heading>
-                {mustKnow.length ? (
+                {mustKnow.length && twoPanels ? (
+                  // On a computer, one card at a time (#249); on a phone, the list that scrolls.
+                  <MustKnowCards items={mustKnow} reads={myReads} cardKey={cardKey} onCard={setCardKey} onToggle={taken ? null : toggleRead} />
+                ) : mustKnow.length ? (
                   mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
@@ -2448,6 +2593,7 @@ function App({ onAskVicis, onSpeak }) {
                 timeZone={tz}
                 items={mustKnow}
                 reads={myReads}
+                upNextKey={twoPanels ? upNext(mustKnow.map((i) => i.key), myReads, cardKey) : null}
               />
               {aiOn ? (
                 <ReadInLanguage
