@@ -11,6 +11,7 @@ const note = document.getElementById('note');
 const arrows = [document.getElementById('prev'), document.getElementById('next')];
 const send = (name, payload) => events.emit(`vicis-viewer-${name}`, payload).catch(() => {});
 
+let answered = false;
 let zoom = 1;
 let shown = null;
 let count = 1;
@@ -178,7 +179,10 @@ function remember() {
   middle = { ...v, x: (stage.scrollLeft + v.w / 2 - p.left) / p.w, y: (stage.scrollTop + v.h / 2 - p.top) / p.h };
 }
 stage.addEventListener('scroll', () => sameView() && remember());
+let told = 0;
 new ResizeObserver(() => {
+  // The board sets this page's height from its width and the photo's shape.
+  if (answered && told !== stage.offsetWidth) send('width', (told = stage.offsetWidth));
   if (!shown || sameView()) return;
   const v = view();
   const p = placeAt(photo(), v, zoom);
@@ -210,12 +214,11 @@ function show(p) {
   };
   img.src = p.src;
 }
-let answered = false;
 events.on('vicis-viewer-show', show).then(() => {
   // The board may start listening after this page has loaded, so keep asking until it answers.
   const ask = () => {
     if (answered) return;
-    send('ready');
+    send('ready', stage.offsetWidth);
     setTimeout(ask, 300);
   };
   ask();

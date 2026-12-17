@@ -23,6 +23,15 @@ export function scrollFor(photo, view, from, to, scroll, point) {
   };
 }
 
+/**
+ * The viewer's height: as tall as the photo is at the viewer's width, so no empty bands sit above and
+ * below it (#240), between 180 px and `most`. 4:3 stands in until the photo's size is known.
+ */
+export function viewerHeight(photo, width, most) {
+  const ratio = photo?.w > 0 && photo?.h > 0 ? photo.h / photo.w : 3 / 4;
+  return Math.round(Math.max(180, Math.min(most, width * ratio)));
+}
+
 /** A finger's sideways move on a whole photo: 1 for the next one, -1 for the one before, or 0. */
 export function swipeOf(dx, dy) {
   return Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0;

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, Frame, Icon, Image, Inline, Modal, ModalBody, ModalFooter, ModalHeader, ModalTitle, ModalTransition, Pressable, Stack, Text, xcss } from '@forge/react';
 import { events, requestJira } from '@forge/bridge';
 import { fitIn, imageSize } from '../lib/imageSize.js';
+import { viewerHeight } from '../lib/zoom.js';
 import { IssueLink, PHONE, TO_ENLARGE, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 
 // ── Photos (#169) ──
@@ -103,7 +104,7 @@ const stripCredit = (photos) => {
 
 /** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
 const photoCredit = (photo, tz) =>
-  photo.demo ? 'Demo photo, made up for the demo story' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
+  photo.demo ? 'Demo photo, made up' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
 
 /**
  * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
@@ -128,11 +129,16 @@ ModalPhoto.takesActive = true;
  * (src/viewer), which draws the picture the board sends it. Where it doesn't answer, the plain
  * slideshow is shown.
  */
-function PhotoViewer({ photos, index, onIndex, onClose }) {
-  const { mobile, sideways, tall } = useLayout();
+function PhotoViewer({ photos, index, onIndex, onClose, caption }) {
+  const { mobile, sideways, tall, content } = useLayout();
   const photo = photos[index];
   const { src, failed } = usePhoto(photo.id, true);
   const [state, setState] = useState('waiting');
+  // The viewer says how wide it is; until then, about the popup's width less its sides.
+  const [width, setWidth] = useState(null);
+  // The last photo's shape stays until the next one is here, so the box doesn't jump twice.
+  const size = useRef(null);
+  size.current = useMemo(() => (src ? imageSize(src) : null), [src]) ?? size.current;
   const now = useRef(null);
   now.current = {
     show: { id: photo.id, src, failed, alt: `Photo: ${photo.name}`, count: photos.length },
@@ -143,11 +149,13 @@ function PhotoViewer({ photos, index, onIndex, onClose }) {
   useEffect(() => {
     let live = true;
     const subs = [
-      events.on('vicis-viewer-ready', () => {
+      events.on('vicis-viewer-ready', (w) => {
         if (!live) return;
+        if (w > 0) setWidth(w);
         setState('ready');
         send();
       }),
+      events.on('vicis-viewer-width', (w) => live && w > 0 && setWidth(w)),
       events.on('vicis-viewer-step', (d) => live && now.current.step(d)),
       events.on('vicis-viewer-close', () => live && now.current.close()),
     ];
@@ -161,13 +169,22 @@ function PhotoViewer({ photos, index, onIndex, onClose }) {
   useEffect(() => {
     if (state === 'ready') send();
   }, [state, photo.id, src, failed]);
-  if (state === 'missing') return <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />;
-  const height = Math.round(Math.max(180, tall * (sideways ? 0.5 : mobile ? 0.6 : 0.55)));
+  if (state === 'missing') {
+    const said = (
+      <Text size="small" color="color.text.subtle">
+        {caption}
+      </Text>
+    );
+    return <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} caption={said} />;
+  }
+  const height = viewerHeight(size.current, width ?? Math.min(content - 16, 860), tall * (sideways ? 0.5 : mobile ? 0.6 : 0.55));
+  // One line on a phone, so the popup stays short.
+  const hint = PHONE ? 'pinch to zoom, drag to move' : 'scroll to zoom, drag to move';
   return (
     <Stack space="space.100">
       <Frame resource="viewer" width="100%" height={`${height}px`} />
       <Text size="small" color="color.text.subtle">
-        {PHONE ? `Pinch to zoom, drag to move${photos.length > 1 ? ', swipe for the next photo' : ''}.` : 'Scroll to zoom, drag to move.'}
+        {[caption, hint].filter(Boolean).join(' · ')}
       </Text>
     </Stack>
   );
@@ -185,12 +202,13 @@ function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIssue = false,
           <ModalTitle>{[issue?.key, photo.name].filter(Boolean).join(' · ')}</ModalTitle>
         </ModalHeader>
         <ModalBody>
-          <Stack space="space.100">
-            <PhotoViewer photos={photos} index={index} onIndex={onIndex} onClose={onClose} />
-            <Text size="small" color="color.text.subtle">
-              {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
-            </Text>
-          </Stack>
+          <PhotoViewer
+            photos={photos}
+            index={index}
+            onIndex={onIndex}
+            onClose={onClose}
+            caption={[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
+          />
         </ModalBody>
         <ModalFooter>
           {issue && !onIssue ? <IssueLink issueKey={issue.key} url={issue.url} /> : null}

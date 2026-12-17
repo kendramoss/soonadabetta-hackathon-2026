@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clampZoom, placeAt, scrollFor, swipeOf } from '../src/lib/zoom.js';
+import { clampZoom, placeAt, scrollFor, swipeOf, viewerHeight } from '../src/lib/zoom.js';
 
 const photo = { w: 1000, h: 750 };
 const view = { w: 358, h: 480 };
@@ -38,4 +38,12 @@ test('viewer: the view never scrolls past the photo', () => {
 
 test('viewer: only a clear sideways swipe changes the photo', () => {
   assert.deepEqual([swipeOf(-80, 10), swipeOf(80, -10), swipeOf(-30, 0), swipeOf(-80, 70)], [1, -1, 0, 0]);
+});
+
+test('viewer: the box is as tall as the photo, within limits (#240)', () => {
+  assert.equal(viewerHeight({ w: 1000, h: 750 }, 342, 506), 257); // landscape on a phone: no empty bands
+  assert.equal(viewerHeight({ w: 750, h: 1000 }, 342, 506), 456); // portrait keeps a tall box
+  assert.equal(viewerHeight({ w: 500, h: 2000 }, 342, 506), 506);
+  assert.equal(viewerHeight({ w: 3000, h: 500 }, 342, 506), 180);
+  assert.equal(viewerHeight(null, 400, 506), 300);
 });
