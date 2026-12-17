@@ -9,6 +9,7 @@
 
 | What | Where |
 |---|---|
+| **Devpost write-up, the whole doc** (private) | [Open the doc](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9) |
 | Devpost page, the text to paste | [Short version](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#d79caada-a91d) |
 | Video script and how to say it | [Video script](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#01c6e146-880a) |
 | Your story | [Guide](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#70b8b7a0-2662) |
