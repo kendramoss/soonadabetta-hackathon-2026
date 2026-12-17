@@ -353,7 +353,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Layout that follows the window, from a phone's width to a wide screen | Works on the demo site, checked in Jira at 1,113, 800 and 390 pixels wide; not yet tried on a real phone |
-| Voice input | Not yet; a phone keyboard's own microphone can fill any box |
+| Voice input on a phone | Uses the phone keyboard's own microphone, and the board says so beside the comment and report boxes; not yet tried on a real phone |
 
 ## Limits and what's next
 
@@ -363,7 +363,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis Works yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
 - Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
-- The board has not been tested on a real phone yet, and Jira's phone app doesn't show it: use the phone's browser. There is no voice input of its own.
+- The board has not been tested on a real phone yet, and Jira's phone app doesn't show it: use the phone's browser. Voice input is the phone keyboard's microphone; the board has no Speak button of its own.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
 - Next: a handover per line; an import from common CMMS exports.
 
