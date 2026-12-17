@@ -15,6 +15,7 @@
 | Your story | [Guide](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#70b8b7a0-2662) |
 | Devpost updates | [Seven drafts](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#83fbbe1d-a40f) |
 | Architecture page | [Vicis Works architecture](https://claude.ai/artifact/AtBFPYs9HqR1881zQVCEA7) |
+| **Demo board, to try on a phone** (open in Chrome or Safari, not the Jira app) | [Open the Shift Board](https://one-atlas-tpii.atlassian.net/jira/apps/1863eba7-363a-4109-9d82-3756a9248dae/d6ade9a6-54e6-4d54-a4ab-031984f5f4e0) |
 | Website | [kendramoss.github.io/vicis-works](https://kendramoss.github.io/vicis-works/) |
 | Contest page and rules | [Codegeist 2026](https://codegeist2026.devpost.com), [rules](https://codegeist2026.devpost.com/rules) |
 | Thumbnail and screenshots | On the PC: `~/vicis-works-site/brand/thumbnail.png` and `~/vicis-works-site/screenshots` |
