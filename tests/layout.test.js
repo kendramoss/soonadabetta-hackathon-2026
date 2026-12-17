@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { across, boardFor, isPhone, layoutFor, rowsOf } from '../src/lib/layout.js';
+import { across, boardFor, isPhone, issueLayoutFor, layoutFor, rowsOf } from '../src/lib/layout.js';
 import { createKept } from '../src/lib/kept.js';
 
 const PC = { width: 1920, height: 1080 };
@@ -104,4 +104,12 @@ test('layout: held sideways, a phone\'s height is its short side, also where the
   assert.deepEqual([layoutFor(844, { width: 844, height: 390 }).sideways, layoutFor(844, { width: 844, height: 390 }).tall], [true, 390]);
   assert.deepEqual([layoutFor(390, upright).sideways, layoutFor(390, upright).tall], [false, 844]);
   assert.deepEqual([layoutFor(1433, PC).sideways, layoutFor(1433, PC).tall], [false, 1080]);
+});
+
+test('layout: the photo panel on an issue uses its full width and never two panels (#239)', () => {
+  for (const w of [320, 390, 560, 800, 1200]) {
+    const l = issueLayoutFor(w, PC);
+    assert.ok(l.photo + 34 <= w && l.photo + 34 > w - 4 && !l.twoPanels, `width ${w}: ${l.photo}`);
+  }
+  assert.deepEqual([issueLayoutFor(800, PC).previews, issueLayoutFor(390, PHONE).previews], [true, false]);
 });

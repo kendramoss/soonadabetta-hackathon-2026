@@ -114,11 +114,11 @@ export function normaliseIssue(raw, siteUrl = '') {
 }
 
 /** The picture attachments shown for an issue, newest first. */
-export const photoFiles = (attachments) =>
+export const photoFiles = (attachments, max = MAX_PHOTOS) =>
   (attachments ?? [])
     .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
     .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
-    .slice(0, MAX_PHOTOS);
+    .slice(0, max);
 
 /** The demo story's photo file names (src/lib/demoPhoto.js); kept here so the brief doesn't load the pictures. */
 export const DEMO_PHOTO_NAMES = [
@@ -137,8 +137,8 @@ export const MAX_PHOTOS = 4;
  * Image attachments, newest first: only ids and names are kept. The board loads each picture
  * through the person's own Jira session, so Jira's permissions apply to it (#169).
  */
-export function photosOf(attachments) {
-  return photoFiles(attachments).map((a) => {
+export function photosOf(attachments, max = MAX_PHOTOS) {
+  return photoFiles(attachments, max).map((a) => {
     // Added by an app, so by Set up demo data (src/lib/demoPhoto.js): say "Demo photo", not the app's name
     // and the setup time, which would read as if it was taken after the shift it belongs to.
     const demo = a.author?.accountType === 'app' || DEMO_PHOTO_NAMES.includes(a.filename);

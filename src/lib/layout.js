@@ -58,6 +58,14 @@ export function layoutFor(frame, screen) {
   };
 }
 
+/** The layout for the photo panel on an issue: one column the panel's full width, with no page padding. */
+export function issueLayoutFor(frame, screen) {
+  const layout = layoutFor(frame, screen);
+  const width = frame > 0 ? frame : layout.content;
+  const photo = Math.min(layout.sideways ? SIDEWAYS_PHOTO : Infinity, Math.max(160, Math.floor((width - PHOTO_SIDES) / STEP) * STEP));
+  return { ...layout, twoPanels: false, part: null, content: width, read: width, photo, previews: photo >= PREVIEWS };
+}
+
 const LANE_GAP = 8;
 const NEW_REPORT = 130; // the New report button and the space before it
 

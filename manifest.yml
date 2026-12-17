@@ -20,6 +20,16 @@ modules:
       title: Vicis Works · Plant memory
       label: Happened before?
 
+  # ── The board's photo section on the Jira issue, above its activity (#239) ──
+  jira:issuePanel:
+    - key: vicis-issue-photos
+      resource: issue-photos
+      render: native
+      resolver:
+        function: resolver
+      title: Photos
+      icon: resource:icons;vicis-agent.png
+
   # ── Builds the handover automatically when a shift ends ──
   scheduledTrigger:
     - key: vicis-handover-scheduler
@@ -375,6 +385,8 @@ resources:
     path: src/frontend/index.jsx
   - key: glance
     path: src/frontend/glance.jsx
+  - key: issue-photos
+    path: src/frontend/issuePhotos.jsx
   - key: icons
     path: static/icons
   # The photo viewer's own page (#231). viewer.js is built from src/viewer by `npm run build:viewer`.
