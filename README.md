@@ -40,6 +40,33 @@
 
 When a shift ends, Vicis Works turns that shift's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. Nothing important gets lost between shifts.
 
+<img src="docs/brand/vicis-works-logo.png" alt="Vicis Works" width="100%">
+
+## How to install and use it
+
+You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (step 4).
+
+1. [Install Vicis Works](https://developer.atlassian.com/console/install/1863eba7-363a-4109-9d82-3756a9248dae?signature=AYABeGFWLdnYDxb5mRidnXS4%2BmAAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBMB49XyG8DkR7IrsUMsFtjgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIEVs5m0kvclpPivSAIBEIA7EB8fy25pA7%2BQW7DAx43D3U17LoxK8%2Bi094ojPPetoPlR2b6iUkLRmWdU%2B0zWzt7DCTR34L9Lrskb4zsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHbpMFiuogs60dtdTIWQpEQAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMe%2Fd77CCjglDdw3gMAgEQgDtpHbUEuBrz%2FI%2F7r7muhVlnq5q1TFRDZlH2SjH5vt7G2NJ8YlVeWneKxJv89no8r0xICCewAXJsmudOvQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaspbcicDBjeUpp7djlkLTAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxnHlgpl9IcAsJSCq8CARCAO5x%2FmKVtwbqn4v4wJtQLabHiWkNfDFN77voGZZkoOUfLMFsRY8wjDgLV8WRyUiYdccVf1qDoo7Ns2hYDAgAAAAAMAAAQAAAAAAAAAAAAAAAAABddluURkz6XCLORD2U6qi3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLfP5%2FzlVjYLrMkMBH5icnarD0IMi5Y1P4uM85YhadaRIGu8GtEPOAxlmS5W64%2FMEfk4OsBE8okQGb%2FQoch7rnx5kU%3D&product=confluence&product=jira): click **Get app**, choose your site and keep both Jira and Confluence ticked. You need to be a site admin.
+2. In Jira, open **Apps → Vicis Works · Shift Board**.
+3. Click **Set up demo data** (Jira admins only). The app does the work itself, so there is no access screen to approve. In about a minute it creates:
+   - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: the story of the shift that just ended in your time zone, plus the plant's history
+   - a Confluence space `PLANT` with two labelled known-fix pages
+4. The board shows the handover for the shift that just ended. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
+   - *Brief me on the last shift*
+   - *Has Moulder-07 overheated before?*
+   - *What's been open longest?*
+   - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
+   - *Tell the next shift the ABS top-up is due at 16:00*
+   - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open problems** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
+6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
+
+If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
+
+![Install once: install the app, open the Shift Board, set up the demo. Then every shift: read and sign, take the turn, run the shift, hand over, and the next shift starts](docs/diagrams/install.svg)
+
+## At a glance
+
 - **Read and sign.** Nobody can take over until they have confirmed each Must know item, and every open safety issue is always on that list.
 - **Help with writing.** Ask Vicis, in Rovo chat, turns rough notes into a clear report and answers questions about past problems. Fixed rules, not AI, decide what is Must know, so the board still works with AI turned off.
 - **Remembers past fixes.** When a machine breaks the same way again, the board shows how it was fixed last time.
@@ -51,7 +78,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 
 ![The Shift Board on the demo plant: two of three Must know items are ticked as read, so Take the turn is still locked](docs/screenshots/shift-board.png)
 
-**Try it:** [five-minute guide](#try-it-in-five-minutes). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
+**Try it:** [how to install and use it](#how-to-install-and-use-it). Rovo is needed only for Ask Vicis. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, an open `SKILL.md`, and eligible for Runs on Atlassian.
 
 | Looking for | Section |
 |---|---|
@@ -61,7 +88,7 @@ It runs entirely on Atlassian, with no outside servers. Outside AI agents can co
 | Design decisions | [Designed for the floor](#designed-for-the-floor) |
 | MCP | [The handover for any agent (MCP)](#the-handover-for-any-agent-mcp) |
 | Architecture, security, tests | [How it uses the Atlassian platform](#how-it-uses-the-atlassian-platform), [Engineering](#engineering) |
-| Trying it | [Try it in five minutes](#try-it-in-five-minutes), [Status](#status) |
+| Installing it, and what works today | [How to install and use it](#how-to-install-and-use-it), [Status](#status) |
 
 ## One night on Line 3
 
@@ -73,7 +100,7 @@ At 07:00 the day supervisor opens the Shift Board. The leak, the quarantine and 
 
 ## Use cases
 
-Five situations from the demo plant, with what Vicis Works shows and the exact steps. Set up the demo first ([Try it in five minutes](#try-it-in-five-minutes)).
+Five situations from the demo plant, with what Vicis Works shows and the exact steps. Set up the demo first ([How to install and use it](#how-to-install-and-use-it)).
 
 ### 1. Moulder-07 overheats again
 
@@ -258,28 +285,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - Known-fix pages are found as the app and returned as a title and link; opening one still applies Confluence permissions, so keep the plant's known-fix space open to everyone who can see the plant project.
 - No external network access; every scope is explained [below](#why-the-app-asks-for-these-scopes).
 
-## Try it in five minutes
-
-You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (step 4).
-
-1. [Install Vicis Works](https://developer.atlassian.com/console/install/1863eba7-363a-4109-9d82-3756a9248dae?signature=AYABeGFWLdnYDxb5mRidnXS4%2BmAAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBMB49XyG8DkR7IrsUMsFtjgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIEVs5m0kvclpPivSAIBEIA7EB8fy25pA7%2BQW7DAx43D3U17LoxK8%2Bi094ojPPetoPlR2b6iUkLRmWdU%2B0zWzt7DCTR34L9Lrskb4zsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHbpMFiuogs60dtdTIWQpEQAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMe%2Fd77CCjglDdw3gMAgEQgDtpHbUEuBrz%2FI%2F7r7muhVlnq5q1TFRDZlH2SjH5vt7G2NJ8YlVeWneKxJv89no8r0xICCewAXJsmudOvQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaspbcicDBjeUpp7djlkLTAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxnHlgpl9IcAsJSCq8CARCAO5x%2FmKVtwbqn4v4wJtQLabHiWkNfDFN77voGZZkoOUfLMFsRY8wjDgLV8WRyUiYdccVf1qDoo7Ns2hYDAgAAAAAMAAAQAAAAAAAAAAAAAAAAABddluURkz6XCLORD2U6qi3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLfP5%2FzlVjYLrMkMBH5icnarD0IMi5Y1P4uM85YhadaRIGu8GtEPOAxlmS5W64%2FMEfk4OsBE8okQGb%2FQoch7rnx5kU%3D&product=confluence&product=jira): click **Get app**, choose your site and keep both Jira and Confluence ticked. You need to be a site admin.
-2. In Jira, open **Apps → Vicis Works · Shift Board**.
-3. Click **Set up demo data** (Jira admins only). The app does the work itself, so there is no access screen to approve. In about a minute it creates:
-   - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: the story of the shift that just ended in your time zone, plus the plant's history
-   - a Confluence space `PLANT` with two labelled known-fix pages
-4. The board shows the handover for the shift that just ended. Click **Ask Vicis** (or open Rovo chat and pick **Vicis**) and try:
-   - *Brief me on the last shift*
-   - *Has Moulder-07 overheated before?*
-   - *What's been open longest?*
-   - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
-   - *Tell the next shift the ABS top-up is due at 16:00*
-   - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
-5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open problems** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
-6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
-
-If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
-
-### Why the app asks for these scopes
+## Why the app asks for these scopes
 
 | Scope | Why |
 |---|---|

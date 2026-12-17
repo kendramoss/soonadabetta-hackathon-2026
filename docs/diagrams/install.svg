@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5b7fb5"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1b8a5a"/></marker>
+  </defs>
+  <rect width="1200" height="640" fill="#ffffff"/>
+  <text x="48" y="62" font-size="30" font-weight="700" fill="#1b2430">Install Vicis Works once, then use it every shift</text>
+
+  <text x="48" y="114" font-size="20" font-weight="700" fill="#0c66e4">Install, once</text>
+  <g font-size="17" fill="#4a5563">
+    <rect x="48" y="132" width="336" height="126" rx="10" fill="#eaf2ff" stroke="#0c66e4" stroke-width="2"/>
+    <text x="70" y="168" font-size="19" font-weight="700" fill="#1b2430">1 · Install the app</text>
+    <text x="70" y="200">Click Get app, choose your site,</text>
+    <text x="70" y="226">keep Jira and Confluence ticked</text>
+
+    <rect x="432" y="132" width="336" height="126" rx="10" fill="#eaf2ff" stroke="#0c66e4" stroke-width="2"/>
+    <text x="454" y="168" font-size="19" font-weight="700" fill="#1b2430">2 · Open the Shift Board</text>
+    <text x="454" y="200">In Jira, open Apps, then</text>
+    <text x="454" y="226">Vicis Works · Shift Board</text>
+
+    <rect x="816" y="132" width="336" height="126" rx="10" fill="#eaf2ff" stroke="#0c66e4" stroke-width="2"/>
+    <text x="838" y="168" font-size="19" font-weight="700" fill="#1b2430">3 · Set up the demo</text>
+    <text x="838" y="200">Click Set up demo data.</text>
+    <text x="838" y="226">Ready in about a minute</text>
+  </g>
+  <g stroke="#5b7fb5" stroke-width="2.5" fill="none" marker-end="url(#a)">
+    <path d="M386 195H428"/><path d="M770 195H812"/>
+    <path d="M984 260V284H167V342"/>
+  </g>
+
+  <text x="196" y="328" font-size="20" font-weight="700" fill="#1b8a5a">Use it, every shift</text>
+  <g font-size="17" fill="#4a5563">
+    <rect x="48" y="346" width="240" height="126" rx="10" fill="#e3f8ee" stroke="#1b8a5a" stroke-width="2"/>
+    <text x="68" y="382" font-size="19" font-weight="700" fill="#1b2430">Read and sign</text>
+    <text x="68" y="414">On Start of shift, tick</text>
+    <text x="68" y="440">each Must know item</text>
+
+    <rect x="336" y="346" width="240" height="126" rx="10" fill="#e3f8ee" stroke="#1b8a5a" stroke-width="2"/>
+    <text x="356" y="382" font-size="19" font-weight="700" fill="#1b2430">Take the turn</text>
+    <text x="356" y="414">One click, and everyone</text>
+    <text x="356" y="440">sees you're in charge</text>
+
+    <rect x="624" y="346" width="240" height="126" rx="10" fill="#e3f8ee" stroke="#1b8a5a" stroke-width="2"/>
+    <text x="644" y="382" font-size="19" font-weight="700" fill="#1b2430">Run the shift</text>
+    <text x="644" y="414">See and report issues</text>
+    <text x="644" y="440">on Open problems</text>
+
+    <rect x="912" y="346" width="240" height="126" rx="10" fill="#e3f8ee" stroke="#1b8a5a" stroke-width="2"/>
+    <text x="932" y="382" font-size="19" font-weight="700" fill="#1b2430">Hand over</text>
+    <text x="932" y="414">On End of shift, draft,</text>
+    <text x="932" y="440">check and post</text>
+  </g>
+  <g stroke="#1b8a5a" stroke-width="2.5" fill="none" marker-end="url(#g)">
+    <path d="M290 409H332"/><path d="M578 409H620"/><path d="M866 409H908"/>
+    <path d="M1032 474V516H168V478"/>
+  </g>
+  <rect x="500" y="500" width="200" height="32" fill="#ffffff"/>
+  <text x="600" y="522" font-size="17" font-weight="700" fill="#1b8a5a" text-anchor="middle">The next shift starts</text>
+
+  <text x="48" y="590" font-size="17" fill="#4a5563"><tspan font-weight="700" fill="#1b2430">Need help at any step?</tspan> Click Ask Vicis to ask about the shift in Rovo chat. Rovo is optional.</text>
+</svg>
