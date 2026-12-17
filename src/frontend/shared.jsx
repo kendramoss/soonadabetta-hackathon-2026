@@ -50,14 +50,14 @@ export const cached = (key, make) => {
 
 export const card = xcss({
   padding: 'space.200',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',
   backgroundColor: 'elevation.surface.raised',
 });
 
-const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
+const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: '4px', borderWidth: 'border.width', borderStyle: 'solid' };
 const toolOff = xcss({ ...toolBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
 const toolOn = xcss({ ...toolBase, borderColor: 'color.border.selected', backgroundColor: 'color.background.selected' });
 export const ToolButton = ({ on, onClick, children }) => (

@@ -90,7 +90,7 @@ const VICIS = { type: 'forge', agentKey: 'vicis-agent', agentName: 'Vicis' };
 // The right panel can't stay in view while this side scrolls (#208, tried live 16 Dec): Jira ignores
 // position: sticky, and a fixed-height scroll box here cut the cards off at its bottom edge.
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
-const partBase = { padding: 'space.200', borderRadius: 'border.radius.200', backgroundColor: 'color.background.accent.blue.subtlest' };
+const partBase = { padding: 'space.200', borderRadius: '8px', backgroundColor: 'color.background.accent.blue.subtlest' };
 // Same width on every tab: without this, a wide left panel squeezes it (#112).
 const partPane = (w) => cached(`part${w}`, () => (w ? { ...partBase, width: `${w}px`, minWidth: `${w}px` } : { ...partBase, width: '100%' }));
 
@@ -318,7 +318,7 @@ function IssueRow({ issue, rank, showNext = false, showAge = true, quietText = '
 
 const memoryBox = xcss({
   padding: 'space.100',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 
@@ -458,7 +458,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
 
 const draftBox = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width.outline',
   borderStyle: 'solid',
   borderColor: 'color.border.brand',
@@ -466,12 +466,12 @@ const draftBox = xcss({
 });
 const translatedBox = xcss({
   padding: 'space.100',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const noteCard = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   backgroundColor: 'elevation.surface.sunken',
 });
 
@@ -1275,7 +1275,7 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
 
 const todo = xcss({
   padding: 'space.200',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',
@@ -1283,7 +1283,7 @@ const todo = xcss({
 });
 const todoDone = xcss({
   padding: 'space.200',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border.success',
@@ -1322,7 +1322,7 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
 // Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
 const columnBase = {
   padding: 'space.100',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   backgroundColor: 'elevation.surface.sunken',
   flexGrow: 1,
   flexShrink: 1,
@@ -1344,7 +1344,7 @@ const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 const kindButton = xcss({
   width: '100%',
   padding: 'space.100',
-  borderRadius: 'border.radius',
+  borderRadius: '4px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border.bold',
@@ -1376,13 +1376,13 @@ const searchButton = xcss({
   padding: 'space.0',
   marginInlineStart: 'space.negative.400',
   marginInlineEnd: 'space.050',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.input',
   ':hover': { backgroundColor: 'color.background.input.hovered' },
 });
 const boardCard = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',

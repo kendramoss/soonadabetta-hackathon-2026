@@ -67,7 +67,7 @@ function usePhoto(id, full = false) {
 const thumbBox = xcss({
   width: '120px',
   minHeight: '80px',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   overflow: 'hidden',
   backgroundColor: 'color.background.neutral',
   padding: 'space.0',
@@ -225,7 +225,7 @@ const leadBox = xcss({
   width: '100%',
   maxWidth: '620px',
   minHeight: '120px',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   overflow: 'hidden',
   backgroundColor: 'color.background.neutral',
   padding: 'space.0',
@@ -268,7 +268,7 @@ const leadFixedBox = xcss({
   width: '100%',
   height: `${GALLERY_H}px`,
   overflow: 'hidden',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.neutral',
   padding: 'space.0',
 });
@@ -286,7 +286,7 @@ const pickBase = {
   height: `${CELL_H - CELL_GAP}px`,
   overflow: 'hidden',
   padding: 'space.0',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   borderWidth: 'border.width.outline',
   borderStyle: 'solid',
   backgroundColor: 'color.background.neutral',
@@ -305,8 +305,8 @@ const vArrowBase = {
   ':hover': { opacity: 0.85 },
   ':focus-visible': { opacity: 0.85 },
 };
-const vArrowUp = xcss({ ...vArrowBase, marginBlockEnd: 'space.negative.400', borderStartStartRadius: 'border.radius.100', borderStartEndRadius: 'border.radius.100' });
-const vArrowDown = xcss({ ...vArrowBase, marginBlockStart: 'space.negative.400', borderEndStartRadius: 'border.radius.100', borderEndEndRadius: 'border.radius.100' });
+const vArrowUp = xcss({ ...vArrowBase, marginBlockEnd: 'space.negative.400', borderStartStartRadius: '4px', borderStartEndRadius: '4px' });
+const vArrowDown = xcss({ ...vArrowBase, marginBlockStart: 'space.negative.400', borderEndStartRadius: '4px', borderEndEndRadius: '4px' });
 const vArrowOff = { opacity: 0.1, ':hover': { opacity: 0.1 } };
 const vArrowUpOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockEnd: 'space.negative.400' });
 const vArrowDownOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockStart: 'space.negative.400' });
@@ -445,7 +445,7 @@ const columnFrame = (h) => cached(`cf${h}`, () => ({ height: `${h}px`, overflow:
 const thumbShade = xcss({ backgroundColor: 'color.background.neutral.bold' });
 const thumbDim = xcss({ opacity: 0.35 });
 const thumbClear = xcss({ opacity: 1 });
-const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: 'border.radius.100' }));
+const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: '4px' }));
 const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
 
 
@@ -644,7 +644,7 @@ const slideArrowBase = {
   width: '32px',
   paddingBlock: 'space.300',
   paddingInline: 'space.050',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   backgroundColor: 'color.background.neutral.bold',
   opacity: 0.3,
   ':hover': { opacity: 0.85 },
@@ -820,7 +820,7 @@ const PhotoArrows = ({ onStep }) => (
 const slideBox = xcss({
   width: '100%',
   minHeight: '160px',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   overflow: 'hidden',
   backgroundColor: 'color.background.neutral',
   padding: 'space.0',
