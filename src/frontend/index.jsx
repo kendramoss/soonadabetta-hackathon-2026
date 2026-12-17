@@ -44,7 +44,12 @@ import { invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
 import { groupReports } from '../lib/similar.js';
+import { isPhone, phonePhotoWidth, rowsOf } from '../lib/phone.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
+
+// One column instead of two panels (#231). A phone doesn't turn into a computer, so this is read once.
+const SCREEN = globalThis.screen;
+const PHONE = isPhone(SCREEN);
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -92,9 +97,8 @@ const card = xcss({
 // position: sticky, and a fixed-height scroll box here cut the cards off at its bottom edge.
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const actPane = xcss({
-  width: '360px',
   // Same width on every tab: without this, a wide left panel squeezes it (#112).
-  minWidth: '360px',
+  ...(PHONE ? { width: '100%' } : { width: '360px', minWidth: '360px' }),
   padding: 'space.200',
   borderRadius: 'border.radius.200',
   backgroundColor: 'color.background.accent.blue.subtlest',
@@ -106,25 +110,52 @@ const PanelLabel = ({ children }) => (
   </Text>
 );
 
-/** One tab's body: reading on the left, the person's own part on the right. */
-function TwoPanel({ readLabel, actLabel, read, act }) {
+/**
+ * One tab's body: reading on the left (photos, then `read`, then `more`), the person's own part on
+ * the right. On a phone it is one column, photos still first; `actAfterRead` puts their part under
+ * what must be read before it, as on Start of shift.
+ */
+function TwoPanel({ photos = null, read, more = null, actLabel, act, actAfterRead = false }) {
+  const part = (
+    <Box xcss={actPane}>
+      <Stack space="space.200">
+        <PanelLabel>{actLabel}</PanelLabel>
+        {act}
+      </Stack>
+    </Box>
+  );
+  if (PHONE) {
+    return (
+      <Stack space="space.300">
+        {photos}
+        {actAfterRead ? null : part}
+        {read}
+        {actAfterRead ? part : null}
+        {more}
+      </Stack>
+    );
+  }
   return (
     <Inline space="space.300" alignBlock="start">
       <Box xcss={readPane}>
-        <Stack space="space.200">
-          {readLabel ? <PanelLabel>{readLabel}</PanelLabel> : null}
+        <Stack space="space.300">
+          {photos}
           {read}
+          {more}
         </Stack>
       </Box>
-      <Box xcss={actPane}>
-        <Stack space="space.200">
-          <PanelLabel>{actLabel}</PanelLabel>
-          {act}
-        </Stack>
-      </Box>
+      {part}
     </Inline>
   );
 }
+
+/** On a phone, the keyboard's own microphone already turns speech into text in any box (#232). */
+const SpeakHint = () =>
+  PHONE ? (
+    <Text size="small" color="color.text.subtle">
+      To speak instead of type, tap the microphone on your phone's keyboard.
+    </Text>
+  ) : null;
 
 // ── Photos (#169) ──
 // Pictures go between the browser and Jira through the person's own session (requestJira from
@@ -414,7 +445,8 @@ function PhotoGallery({ photos, onOpen }) {
 // all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
 // in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
 // says "+N more" so nobody misses that there are others.
-const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
+// The left panel's box on a laptop screen (1280px and up), inside its padding; on a phone, its screen.
+const SECTION_W = PHONE ? phonePhotoWidth(SCREEN) : 736;
 const SECTION_THUMBS = 4;
 const SECTION_THUMB_GAP = 8; // space.100
 const SECTION_MAX_H = 460;
@@ -594,7 +626,8 @@ function PhotoSection({ issues }) {
   const cur = Math.min(at, entries.length - 1);
   const shownCount = Math.min(entries.length, SECTION_THUMBS);
   const last = Math.max(0, entries.length - SECTION_THUMBS);
-  const layout = sectionLayout(entries.length > 1 ? shownCount : 0);
+  // No room for previews beside the photo on a phone: the arrows reach every photo.
+  const layout = sectionLayout(entries.length > 1 && !PHONE ? shownCount : 0);
   const size = layout.thumb;
   const cellH = size ? size.h + SECTION_THUMB_GAP : 0;
   // Whichever photo is on show, its preview is scrolled into view in the column, one preview in from
@@ -653,7 +686,7 @@ function PhotoSection({ issues }) {
         ) : null}
       </Inline>
       <Text size="small" color="color.text.subtlest">
-        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to enlarge' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
       </Text>
       {open ? (
         <PhotoModal
@@ -1437,6 +1470,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
+        <SpeakHint />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
         <Select
           key={`issue-${formKey}`}
@@ -1569,13 +1603,17 @@ function zoneOptions(current) {
 }
 
 // Short fields side by side in the wide Settings form (#210).
-const third = xcss({ width: '33%', minWidth: '0' });
+const third = xcss({ width: PHONE ? '100%' : '33%', minWidth: '0' });
 const half = xcss({ width: '50%', minWidth: '0' });
-const FieldRow = ({ children }) => (
-  <Inline space="space.200" alignBlock="end">
-    {children}
-  </Inline>
-);
+const fieldHalf = xcss({ width: PHONE ? '100%' : '50%', minWidth: '0' });
+const FieldRow = ({ children }) =>
+  PHONE ? (
+    <Stack space="space.100">{children}</Stack>
+  ) : (
+    <Inline space="space.200" alignBlock="end">
+      {children}
+    </Inline>
+  );
 
 function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1643,11 +1681,11 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
         </FieldRow>
         <Heading size="small">Jira and Confluence</Heading>
         <FieldRow>
-          <Box xcss={half}>
+          <Box xcss={fieldHalf}>
             <Label labelFor="vicis-project">Jira project key</Label>
             <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
           </Box>
-          <Box xcss={half}>
+          <Box xcss={fieldHalf}>
             <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
             <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
           </Box>
@@ -1851,7 +1889,7 @@ const GROWS = '2000px';
 
 /** The public site: landing page, support, privacy and terms. */
 const SITE = 'https://kendramoss.github.io/vicis-works';
-const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
+const helpPanel = xcss({ padding: 'space.200', maxWidth: PHONE ? '300px' : '380px' });
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
 const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
@@ -1894,9 +1932,8 @@ function HelpContent() {
 /** Page title and help, at the top of the centred column on every screen of the board. */
 function PageHeader({ onAskVicis }) {
   const [open, setOpen] = useState(false);
-  return (
-    <Inline spread="space-between" alignBlock="center">
-      <Heading size="large">Vicis Works · Shift Board</Heading>
+  const title = <Heading size={PHONE ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>;
+  const buttons = (
       <Inline space="space.100" alignBlock="center">
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
@@ -1912,6 +1949,19 @@ function PageHeader({ onAskVicis }) {
         )}
       />
       </Inline>
+  );
+  if (PHONE) {
+    return (
+      <Stack space="space.150">
+        {title}
+        {buttons}
+      </Stack>
+    );
+  }
+  return (
+    <Inline spread="space-between" alignBlock="center">
+      {title}
+      {buttons}
     </Inline>
   );
 }
@@ -2096,11 +2146,13 @@ const kindButton = xcss({
   backgroundColor: 'elevation.surface',
   ':hover': { backgroundColor: 'elevation.surface.hovered' },
 });
-const resultCell = xcss({ width: '33%', maxWidth: '33%', minWidth: '0' });
+const ACROSS = PHONE ? 1 : 3; // cards side by side when one line or a search is shown
+const resultCell = xcss(PHONE ? { width: '100%', minWidth: '0' } : { width: '33%', maxWidth: '33%', minWidth: '0' });
 const NO_FILTER = { text: '', line: '', kind: '' };
 const RESULTS = 24; // cards shown before "Show more"
-const searchBox = xcss({ width: '31%', minWidth: '0' });
-const filterBox = xcss({ width: '23%', minWidth: '0' });
+const searchBox = xcss({ width: PHONE ? '100%' : '31%', minWidth: '0' });
+const filterBox = xcss({ width: PHONE ? '100%' : '23%', minWidth: '0' });
+const Controls = ({ children }) => (PHONE ? <Stack space="space.100">{children}</Stack> : <Inline space="space.100">{children}</Inline>);
 const boardCard = xcss({
   padding: 'space.150',
   borderRadius: 'border.radius.100',
@@ -2247,6 +2299,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
       ) : (
         <Stack key={`details-${template.id}`} space="space.100">
           <Heading size="small">Details</Heading>
+          <SpeakHint />
           {template.fields.map((f) => (
             <Stack key={f.id} space="space.050">
               <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
@@ -2333,11 +2386,10 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
   const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   // Up to four lines fit side by side; a bigger plant gets rows of three.
-  const perRow = columns.length > 4 ? 3 : columns.length;
-  const columnRows = [];
-  for (let n = 0; n < columns.length; n += perRow) columnRows.push(columns.slice(n, n + perRow));
+  const perRow = PHONE ? 1 : columns.length > 4 ? 3 : Math.max(columns.length, 1);
+  const columnRows = rowsOf(columns, perRow);
   const controls = (
-    <Inline key={formKey} space="space.100">
+    <Controls key={formKey}>
       <Box xcss={searchBox}>
         <Label labelFor="vicis-find">Search</Label>
         <Textfield id="vicis-find" defaultValue={find.text} placeholder="Machine, key or word" onChange={(e) => set({ text: e.target.value })} />
@@ -2354,16 +2406,15 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
         <Label labelFor="vicis-find-sort">Sort by</Label>
         <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
       </Box>
-    </Inline>
+    </Controls>
   );
   if (finding) {
     // Three across, in rows, so the order reads left to right.
-    const rows = [];
-    for (let n = 0; n < Math.min(found.length, max); n += 3) rows.push(found.slice(n, Math.min(n + 3, max)));
+    const rows = rowsOf(found.slice(0, max), ACROSS);
     return (
       <Stack space="space.200">
         {controls}
-        <Inline space="space.100" alignBlock="center" spread="space-between">
+        <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap={PHONE}>
           <Inline space="space.100" alignBlock="center">
             <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
             {lineNow ? <LineTag line={lineNow} /> : null}
@@ -2830,12 +2881,14 @@ function App({ onAskVicis }) {
     {
       id: 'start',
       label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
+      // Four full names don't fit across a phone.
+      short: taken || !mustKnow.length ? 'Start' : `Start (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
           actLabel="Your part"
+          actAfterRead
+          photos={<PhotoSection issues={[...openItems, ...closed]} />}
           read={
-            <Stack space="space.300">
-              <PhotoSection issues={[...openItems, ...closed]} />
               <Stack space="space.150">
                 <Heading size="medium">Must know</Heading>
                 {mustKnow.length ? (
@@ -2844,18 +2897,21 @@ function App({ onAskVicis }) {
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
                 {/* The right panel is out of sight down here, so the same button follows the last tick (#208). */}
-                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
+                {!PHONE && !taken && mustKnow.length && readCount >= mustKnow.length ? (
                   <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
                     Take the turn
                   </LoadingButton>
                 ) : null}
-                {taken && mustKnow.length ? (
+                {!PHONE && taken && mustKnow.length ? (
                   <Text>
                     <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
                   </Text>
                 ) : null}
                 {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
               </Stack>
+          }
+          more={
+            <>
               <HandoverNotes
                 notes={brief.notes}
                 timeZone={tz}
@@ -2877,7 +2933,7 @@ function App({ onAskVicis }) {
                   ))}
                 </Section>
               ) : null}
-            </Stack>
+            </>
           }
           act={
             <Stack space="space.200">
@@ -2909,6 +2965,7 @@ function App({ onAskVicis }) {
     {
       id: 'lines',
       label: `Open problems (${lineItems.length})`,
+      short: `Problems (${lineItems.length})`,
       panel: (
         <TwoPanel
           actLabel="Your part"
@@ -2925,7 +2982,7 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={(line) => openAdd(line)} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={PHONE ? null : (line) => openAdd(line)} />
             </Stack>
           }
           act={
@@ -2968,15 +3025,17 @@ function App({ onAskVicis }) {
     {
       id: 'end',
       label: 'End of shift',
+      short: 'End',
       panel: (
         <TwoPanel
           actLabel="Your part"
-          read={
-            <Stack space="space.300">
+          photos={
               <PhotoSection
                 issues={data.current ? [...(data.current.mustKnow ?? []), ...(data.current.open ?? []), ...(data.current.resolvedThisShift ?? [])] : [...openItems, ...closed]}
               />
-              <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
+          }
+          read={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />}
+          more={
               <LeftForNext
                 notes={data.myNotes}
                 timeZone={tz}
@@ -2986,7 +3045,6 @@ function App({ onAskVicis }) {
                 onRemove={removeNote}
                 busy={busy}
               />
-            </Stack>
           }
           act={
             <Stack space="space.200">
@@ -3119,7 +3177,7 @@ function App({ onAskVicis }) {
       >
         <TabList>
           {tabs.map((t) => (
-            <Tab key={t.id}>{t.label}</Tab>
+            <Tab key={t.id}>{(PHONE && t.short) || t.label}</Tab>
           ))}
         </TabList>
         {tabs.map((t) => (
