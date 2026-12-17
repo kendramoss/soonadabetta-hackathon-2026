@@ -69,7 +69,7 @@ let signals = PHONE;
  * Listen until stopped. Calls words(final, partly) as they arrive, level(0..1) with how loud it is,
  * and problem(message) when it can't go on. Returns a function that stops and gives all the words.
  */
-function hear({ words = () => {}, level = () => {}, problem = () => {} }) {
+function hear({ words = () => {}, level = () => {}, problem = () => {}, started = () => {} }) {
   stopNow();
   let on = true;
   let said = '';
@@ -117,6 +117,10 @@ function hear({ words = () => {}, level = () => {}, problem = () => {} }) {
       rec.onspeechstart = () => level(0.7);
       rec.onspeechend = () => level(0);
     }
+    // The microphone is really on: say so now, not only once speech is heard (#241). On a phone the
+    // service starts again after each phrase, so this comes more than once.
+    rec.onstart = () => on && started();
+    rec.onaudiostart = () => on && started();
     rec.onerror = (e) => {
       if (!['no-speech', 'aborted'].includes(e.error)) fail(e.error);
     };
@@ -230,7 +234,8 @@ function bars(canvas, onState) {
     requestAnimationFrame(draw);
   };
   requestAnimationFrame(draw);
-  return { level: (v) => (target = v), stop: () => (run = false) };
+  // Silence is counted from when the microphone is on, not from when the screen opened.
+  return { level: (v) => (target = v), begin: () => (quiet = performance.now()), stop: () => (run = false) };
 }
 
 const WHERE = 'Your browser writes the words and may send your voice to its maker.';
@@ -254,7 +259,18 @@ function listening(before = '') {
     if (state.textContent !== WORDS[s]) state.textContent = WORDS[s];
   });
   const box = h('div', { class: 'hear' }, canvas, h('div', { class: 'state', role: 'status' }, dot, state));
+  // Some browsers ask first; if it isn't on after a while, say why it may be waiting.
+  const slow = setTimeout(() => {
+    if (!began) state.textContent = 'Still starting the microphone. If your browser asks, allow it.';
+  }, 6000);
   const stop = hear({
+    started: () => {
+      clearTimeout(slow);
+      if (began) return;
+      began = true;
+      motion.begin();
+      state.textContent = WORDS.wait;
+    },
     level: (v) => {
       began = true;
       motion.level(v);

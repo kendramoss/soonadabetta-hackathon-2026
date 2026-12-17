@@ -5,9 +5,10 @@ import { Box, Button, Frame, Icon, Inline, Modal, ModalBody, ModalTransition, Pr
 import { events } from '@forge/bridge';
 import { useLayout } from './shared.jsx';
 
-const micBase = { padding: 'space.0', borderRadius: 'border.radius.100', backgroundColor: 'color.background.brand.bold', ':hover': { backgroundColor: 'color.background.brand.bold.hovered' } };
-const mic = xcss({ ...micBase, width: '40px', height: '32px' });
-const micMobile = xcss({ ...micBase, width: '48px', height: '40px' });
+// Round, like a phone's own microphone button (#241).
+const micBase = { padding: 'space.0', borderRadius: 'border.radius.circle', backgroundColor: 'color.background.brand.bold', ':hover': { backgroundColor: 'color.background.brand.bold.hovered' } };
+const mic = xcss({ ...micBase, width: '32px', height: '32px' });
+const micMobile = xcss({ ...micBase, width: '44px', height: '44px' });
 
 export function MicButton({ onClick }) {
   const { mobile } = useLayout();
