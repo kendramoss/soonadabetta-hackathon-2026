@@ -233,33 +233,7 @@ function bars(canvas, onState) {
   return { level: (v) => (target = v), stop: () => (run = false) };
 }
 
-const WHERE = 'Your browser writes the words. To do that it may send your voice to its maker, for example Google for Chrome. Vicis Works keeps no recording.';
-const SEEN = 'vicis-voice-seen';
-const seen = () => {
-  try {
-    return !!localStorage.getItem(SEEN);
-  } catch {
-    return false;
-  }
-};
-
-/** First time on this browser: say where the voice goes before the microphone opens. */
-function welcome() {
-  const start = () => {
-    try {
-      localStorage.setItem(SEEN, '1');
-    } catch {
-      // Private windows keep nothing: they see this page each time.
-    }
-    listening();
-  };
-  page(
-    h('h2', { tabindex: -1 }, 'Speak to the board'),
-    h('p', {}, 'Say what you want done. You check it before anything is saved.'),
-    h('p', { class: 'quiet' }, WHERE),
-    h('div', { class: 'foot' }, button('Cancel', () => emit('close')), button('Type instead', () => check('')), button('Start', start, { main: true })),
-  );
-}
+const WHERE = 'Your browser writes the words and may send your voice to its maker.';
 
 function examples() {
   const machine = ctx.items.find((i) => i.machine)?.machine?.replace('-', ' ') ?? 'Conveyor 2';
@@ -295,6 +269,8 @@ function listening(before = '') {
       box.replaceChildren(h('p', {}, message), PHONE ? h('p', { class: 'quiet' }, "The microphone on your phone's keyboard works in any box.") : '');
       for (const el of [live, tips, where]) if (el) el.hidden = true;
       done.textContent = 'Type instead';
+      // Some browsers open the microphone only after a tap inside this page.
+      if (Speech) done.before(button('Try again', () => listening(before)));
       tall();
     },
   });
@@ -496,8 +472,7 @@ Promise.all([
     const first = !ctx;
     ctx = board;
     if (!first) return;
-    if (!Speech || seen()) listening();
-    else welcome();
+    listening();
   }),
   events.on('vicis-voice-did', (r) => onDid(r)),
 ]).then(() => {
