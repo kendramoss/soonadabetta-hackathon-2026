@@ -282,13 +282,13 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
-- **Tested.** 197 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 200 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **The work behind it** (as of 17 December 2026)
 
 The numbers are from this repository.
 
-- **197 automated tests**, run with one command, `npm test`.
+- **200 automated tests**, run with one command, `npm test`.
 - **197 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
 - **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
 - **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview, looking for anything that spills out of its box. From 300 pixels up, nothing does.
