@@ -81,3 +81,18 @@ test('kept: closing a form forgets it, and leaves the others', () => {
   assert.equal(kept.get('add:title', ''), '');
   assert.equal(kept.get('note:text', ''), 'Hello');
 });
+
+test('layout: the mobile view is for phones held either way and windows as narrow, not tablets or computers', () => {
+  assert.equal(layoutFor(375, PHONE).mobile, true);
+  assert.equal(layoutFor(812, PHONE).mobile, true);
+  assert.equal(layoutFor(480, PC).mobile, true);
+  assert.equal(layoutFor(768, { width: 768, height: 1024 }).mobile, false);
+  assert.equal(layoutFor(1433, PC).mobile, false);
+});
+
+test('layout: on a phone one line fits whole and the next one shows at the edge', () => {
+  for (let w = 320; w <= 560; w += 1) {
+    const { lane } = layoutFor(w, PHONE);
+    assert.ok(lane >= 230 && lane + 8 + 24 <= w - 32, `width ${w}: ${lane}`);
+  }
+});

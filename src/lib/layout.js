@@ -36,12 +36,15 @@ export function layoutFor(frame, screen) {
   const content = Math.max(200, Math.min(PAGE_MAX, given) - PAGE_SIDES);
   const twoPanels = content >= TWO_PANELS && !isPhone(screen);
   const part = twoPanels ? (content >= WIDE_PART ? 360 : 300) : content;
+  const mobile = isPhone(screen) || content < FIELDS_IN_A_ROW;
   const read = twoPanels ? content - part - PANEL_GAP : content;
   // Held sideways, a phone is wide but short: a full-width photo would be taller than the screen.
   const sideways = isPhone(screen) && given > Math.min(screen.width, screen.height) && given <= Math.max(screen.width, screen.height);
   const photo = Math.min(sideways ? SIDEWAYS_PHOTO : Infinity, Math.floor((read - PHOTO_SIDES) / STEP) * STEP);
   return {
     twoPanels,
+    mobile, // a phone, or a window about as narrow
+    lane: Math.min(300, Math.round((content * 0.82) / STEP) * STEP), // one line's column in the sideways row: the next one peeks in
     part: twoPanels ? part : null, // the right panel's width, or null for the full width
     photo, // the photo box's inside width
     previews: photo >= PREVIEWS, // room for the column of previews beside the main photo

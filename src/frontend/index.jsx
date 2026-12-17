@@ -150,15 +150,18 @@ const PanelLabel = ({ children }) => (
 
 /**
  * One tab's body: reading on the left (photos, then `read`, then `more`), the person's own part on
- * the right. Where two panels don't fit it is one column, photos still first; `actAfterRead` puts
- * their part under what must be read before it, as on Start of shift.
+ * the right. Where two panels don't fit it is one column, and their part has one place on every tab:
+ * right under the photos, or at the top where there are none. `bare` leaves out its box and label on
+ * mobile, for a single button.
  *
  * The left side keeps its place in both, so an open photo, a search or half-filled settings stay as
  * they are while the window is resized. Only the part moves; its forms use useKept.
  */
-function TwoPanel({ photos = null, read, more = null, actLabel, act, actAfterRead = false }) {
-  const { twoPanels, part: width } = useLayout();
-  const part = (
+function TwoPanel({ photos = null, read, more = null, actLabel, act, bare = false }) {
+  const { twoPanels, mobile, part: width } = useLayout();
+  const part = bare && mobile ? (
+    act
+  ) : (
     <Box xcss={partPane(width)}>
       <Stack space="space.200">
         <PanelLabel>{actLabel}</PanelLabel>
@@ -171,9 +174,8 @@ function TwoPanel({ photos = null, read, more = null, actLabel, act, actAfterRea
       <Box xcss={readPane}>
         <Stack space="space.300">
           {photos}
-          {!twoPanels && !actAfterRead ? part : null}
+          {twoPanels ? null : part}
           {read}
-          {!twoPanels && actAfterRead ? part : null}
           {more}
         </Stack>
       </Box>
@@ -2027,6 +2029,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
   const next = items.find((i) => !reads.has(i.key));
   // The bar slides both ways as items are ticked and unticked.
   const shown = useEased(total ? done / total : 0);
+  const { twoPanels } = useLayout();
   if (ack) {
     const mine = me && ack.accountId === me;
     return (
@@ -2053,8 +2056,9 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
         <Stack space="space.075">
           <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items read`} />
           <Strong>{next ? `${done} of ${total} read` : `All ${total} read`}</Strong>
-          <KnowList items={known} />
-          {next ? (
+          {/* In one column the cards are below this: a box that grew with each tick would push them down mid-read. */}
+          {twoPanels ? <KnowList items={known} /> : null}
+          {twoPanels && next ? (
             <Text size="small" color="color.text.subtle">
               <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {whole(next.summary)}
             </Text>
@@ -2168,6 +2172,20 @@ const columnBase = {
 // One width per column count, so every line gets the same share however big its photos are.
 const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
 const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
+// Mobile: the lines side by side in a row that scrolls sideways, each the same width.
+const laneRow = xcss({ width: '100%', overflow: 'auto' });
+const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, width: `${w}px`, minWidth: `${w}px` }));
+// Big enough for a thumb in a work glove.
+const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
+const toolOff = xcss({ ...toolBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
+const toolOn = xcss({ ...toolBase, borderColor: 'color.border.selected', backgroundColor: 'color.background.selected' });
+const ToolButton = ({ on, onClick, children }) => (
+  <Pressable xcss={on ? toolOn : toolOff} onClick={onClick}>
+    <Inline alignInline="center" alignBlock="center">
+      {children}
+    </Inline>
+  </Pressable>
+);
 const kindButton = xcss({
   width: '100%',
   padding: 'space.100',
@@ -2394,9 +2412,10 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, status = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
-  const { columns: fit, cards, fields } = useLayout();
+  const { columns: fit, cards, fields, mobile, lane } = useLayout();
+  const [tool, setTool] = useState(null); // mobile: 'search', 'filter' or 'sort' while its fields are open
   const [find, setFind] = useState(NO_FILTER);
   const [by, setBy] = useState('urgent');
   const [formKey, setFormKey] = useState(0);
@@ -2422,25 +2441,62 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
   const perRow = columnsPerRow(columns.length, fit);
   const columnRows = rowsOf(columns, perRow);
-  const controls = (
+  const showing = (t) => !mobile || tool === t;
+  const toggleTool = (t) => setTool((now) => (now === t ? null : t));
+  const fieldsRow = (
     <Inline key={formKey} space="space.100" shouldWrap={fields !== 'row'}>
-      <Box xcss={controlBox(fields, true)}>
-        <Label labelFor="vicis-find">Search</Label>
-        <Textfield id="vicis-find" defaultValue={find.text} placeholder="Machine, key or word" onChange={(e) => set({ text: e.target.value })} />
-      </Box>
-      <Box xcss={controlBox(fields, false)}>
-        <Label labelFor="vicis-find-line">Line</Label>
-        <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => set({ line: o?.value ?? '' })} />
-      </Box>
-      <Box xcss={controlBox(fields, false)}>
-        <Label labelFor="vicis-find-kind">Kind</Label>
-        <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
-      </Box>
-      <Box xcss={controlBox(fields, false)}>
-        <Label labelFor="vicis-find-sort">Sort by</Label>
-        <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
-      </Box>
+      {showing('search') ? (
+        <Box xcss={controlBox(fields, true)}>
+          <Label labelFor="vicis-find">Search</Label>
+          <Textfield id="vicis-find" defaultValue={find.text} placeholder="Machine, key or word" onChange={(e) => set({ text: e.target.value })} />
+        </Box>
+      ) : null}
+      {showing('filter') ? (
+        <Box xcss={controlBox(fields, false)}>
+          <Label labelFor="vicis-find-line">Line</Label>
+          <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => set({ line: o?.value ?? '' })} />
+        </Box>
+      ) : null}
+      {showing('filter') ? (
+        <Box xcss={controlBox(fields, false)}>
+          <Label labelFor="vicis-find-kind">Kind</Label>
+          <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
+        </Box>
+      ) : null}
+      {showing('sort') ? (
+        <Box xcss={controlBox(fields, false)}>
+          <Label labelFor="vicis-find-sort">Sort by</Label>
+          <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
+        </Box>
+      ) : null}
     </Inline>
+  );
+  // On mobile the fields wait behind three buttons; one stays lit while it is changing what's shown.
+  const controls = (
+    <Stack key="controls" space="space.100">
+      {mobile ? (
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Text size="small" color="color.text.subtle">
+            {status}
+          </Text>
+          <Inline space="space.100">
+            <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
+              <Icon glyph="search" label="Search" />
+            </ToolButton>
+            <ToolButton on={tool === 'filter' || !!(find.line || find.kind)} onClick={() => toggleTool('filter')}>
+              <Icon glyph="filter" label="Filter by line or kind" />
+            </ToolButton>
+            <ToolButton on={tool === 'sort' || by !== 'urgent'} onClick={() => toggleTool('sort')}>
+              <Inline space="space.0">
+                <Icon glyph="arrow-up" label="Sort" size="small" />
+                <Icon glyph="arrow-down" label="" size="small" />
+              </Inline>
+            </ToolButton>
+          </Inline>
+        </Inline>
+      ) : null}
+      {!mobile || tool ? fieldsRow : null}
+    </Stack>
   );
   if (finding) {
     // Up to three across, in rows, so the order reads left to right.
@@ -2475,52 +2531,62 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false })
       </Stack>
     );
   }
+  const column = (c, style) => (
+    <Box key={c.name} xcss={style}>
+      <Stack space="space.100">
+        {/* People know the machines, not the line numbers, so the machines are the heading (#224). */}
+        <Inline space="space.100" alignBlock="start" spread="space-between">
+          <Stack>
+            <Strong>{machineNames(machines[c.name]?.map(cap)) || c.name}</Strong>
+            <Text size="small" color="color.text.subtle">
+              {[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}
+            </Text>
+          </Stack>
+          {c.line ? <LineTag line={c.line} /> : null}
+        </Inline>
+        {c.items.length ? (
+          columnItems(c.cards).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            Nothing open.
+          </Text>
+        )}
+        {c.cards.length > columnItems(c.cards).length ? (
+          <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
+            {`See all ${c.items.length}`}
+          </Button>
+        ) : null}
+        {onAdd && (canAdd ?? names).includes(c.name) ? (
+          <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
+            + Report a problem
+          </Button>
+        ) : null}
+      </Stack>
+    </Box>
+  );
   return (
     <Stack space="space.200">
       {controls}
-      {columnRows.map((row) => (
-        <Inline key={row[0].name} space="space.100" alignBlock="start">
-          {row.map((c) => (
-            <Box key={c.name} xcss={columnFor(perRow)}>
-              <Stack space="space.100">
-                {/* People know the machines, not the line numbers, so the machines are the heading (#224). */}
-                <Inline space="space.100" alignBlock="start" spread="space-between">
-                  <Stack>
-                    <Strong>{machineNames(machines[c.name]?.map(cap)) || c.name}</Strong>
-                    <Text size="small" color="color.text.subtle">
-                      {[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}
-                    </Text>
-                  </Stack>
-                  {c.line ? <LineTag line={c.line} /> : null}
-                </Inline>
-                {c.items.length ? (
-                  columnItems(c.cards).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
-                ) : (
-                  <Text size="small" color="color.text.subtle">
-                    Nothing open.
-                  </Text>
-                )}
-                {c.cards.length > columnItems(c.cards).length ? (
-                  <Button shouldFitContainer onClick={() => reset({ line: c.name })}>
-                    {`See all ${c.items.length}`}
-                  </Button>
-                ) : null}
-                {onAdd && (canAdd ?? names).includes(c.name) ? (
-                  <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-                    + Report a problem
-                  </Button>
-                ) : null}
-              </Stack>
-            </Box>
-          ))}
-        </Inline>
-      ))}
+      {mobile ? (
+        // One row of lines that scrolls sideways; a single line has the full width.
+        <Box xcss={laneRow}>
+          <Inline space="space.100" alignBlock="start">
+            {columns.map((c) => column(c, columns.length > 1 ? laneFor(lane) : columnFor(1)))}
+          </Inline>
+        </Box>
+      ) : (
+        columnRows.map((row) => (
+          <Inline key={row[0].name} space="space.100" alignBlock="start">
+            {row.map((c) => column(c, columnFor(perRow)))}
+          </Inline>
+        ))
+      )}
     </Stack>
   );
 }
 
 function App({ onAskVicis }) {
-  const { twoPanels, shortTabs } = useLayout();
+  const { twoPanels, mobile, shortTabs } = useLayout();
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
@@ -2917,6 +2983,7 @@ function App({ onAskVicis }) {
     setAdding({ line, n: Date.now() });
   };
 
+  const liveText = live ? `Live from Jira, ${formatTime(live.generatedAt, tz)}` : 'Loading…';
   const tabs = [
     {
       id: 'start',
@@ -2926,7 +2993,6 @@ function App({ onAskVicis }) {
       panel: (
         <TwoPanel
           actLabel="Your part"
-          actAfterRead
           photos={<PhotoSection issues={[...openItems, ...closed]} />}
           read={
               <Stack space="space.150">
@@ -2936,13 +3002,13 @@ function App({ onAskVicis }) {
                 ) : (
                   <Text>Nothing open. A quiet shift.</Text>
                 )}
-                {/* The right panel is out of sight down here, so the same button follows the last tick (#208). */}
-                {twoPanels && !taken && mustKnow.length && readCount >= mustKnow.length ? (
+                {/* The person's part is out of sight down here, so the same button follows the last tick (#208). */}
+                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
                   <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
                     Take the turn
                   </LoadingButton>
                 ) : null}
-                {twoPanels && taken && mustKnow.length ? (
+                {taken && mustKnow.length ? (
                   <Text>
                     <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
                   </Text>
@@ -3009,11 +3075,14 @@ function App({ onAskVicis }) {
       panel: (
         <TwoPanel
           actLabel="Your part"
+          bare={!adding}
           read={
             <Stack space="space.150">
-              <Text size="small" color="color.text.subtle">
-                {live ? `Live from Jira, ${formatTime(live.generatedAt, tz)}` : 'Loading…'}
-              </Text>
+              {mobile ? null : (
+                <Text size="small" color="color.text.subtle">
+                  {liveText}
+                </Text>
+              )}
               {!live && brief.storedTrim?.dropped ? (
                 <Text size="small" color="color.text.subtle">
                   {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
@@ -3022,7 +3091,7 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={twoPanels ? (line) => openAdd(line) : null} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={twoPanels ? (line) => openAdd(line) : null} />
             </Stack>
           }
           act={
@@ -3049,7 +3118,7 @@ function App({ onAskVicis }) {
                   <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
                     Report a problem
                   </Button>
-                  {lineItems.length ? (
+                  {lineItems.length && !mobile ? (
                     <Stack space="space.050">
                       <Strong>Fixed one of these?</Strong>
                       <Text>{`Click its number, such as ${lineItems[0].key}, and close it in Jira. It then leaves this list.`}</Text>
