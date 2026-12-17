@@ -2295,7 +2295,7 @@ const laneRow = xcss({ width: '100%', overflow: 'auto' });
 const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, width: `${w}px`, minWidth: `${w}px` }));
 // On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
-const laneCards = cached('laneCards', () => ({ maxHeight: `${Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.45) / 10) * 10)}px`, overflow: 'auto' }));
+const laneCards = cached('laneCards', () => ({ maxHeight: `${Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10)}px`, overflow: 'auto' }));
 // The fields keep to the left, and New report to the right.
 const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 // Big enough for a thumb in a work glove.
