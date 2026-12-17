@@ -44,13 +44,11 @@ export function layoutFor(frame, screen) {
   return {
     twoPanels,
     mobile, // a phone, or a window about as narrow
-    lane: Math.min(300, Math.round((content * 0.82) / STEP) * STEP), // one line's column in the sideways row: the next one peeks in
+    content, // the width inside the page's padding
+    read, // the left panel's width, when the right one is open
     part: twoPanels ? part : null, // the right panel's width, or null for the full width
     photo, // the photo box's inside width
     previews: photo >= PREVIEWS, // room for the column of previews beside the main photo
-    columns: across(read, 196, 4), // production lines side by side
-    cards: across(read, 196, 3), // cards side by side in a search
-    fields: read >= FIELDS_IN_A_ROW ? 'row' : read >= 420 ? 'pairs' : 'stack',
     header: content >= FIELDS_IN_A_ROW ? 'row' : 'stack',
     shortTabs: content < 520,
     help: Math.min(380, content - 40),
@@ -58,9 +56,23 @@ export function layoutFor(frame, screen) {
   };
 }
 
-/** Lines per row: up to four side by side where they fit; a plant with more gets rows of three at most. */
-export function columnsPerRow(lines, fit) {
-  return Math.max(1, Math.min(fit, lines > 4 ? 3 : lines));
+const LANE_GAP = 8;
+const NEW_REPORT = 130; // the New report button and the space before it
+
+/**
+ * The Problems board in `width`, one column per line in a single row that scrolls sideways. `lane` is
+ * a column's width, or null where every line fits and they share the row. Where they don't fit, part
+ * of the next line always shows at the edge, so it's clear there is more.
+ */
+export function boardFor(width, lines, mobile = false) {
+  const whole = mobile ? 1 : Math.max(1, Math.floor((width + LANE_GAP) / (250 + LANE_GAP)));
+  const peek = Math.floor((width - whole * LANE_GAP) / (whole + 0.4) / STEP) * STEP;
+  const room = mobile ? width : width - NEW_REPORT;
+  return {
+    lane: lines <= whole ? null : mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : Math.min(300, peek),
+    cards: across(width, 196, width >= 1000 ? 4 : 3), // cards side by side in a search
+    fields: room >= 520 ? 'row' : room >= (mobile ? 420 : 340) ? 'pairs' : 'stack',
+  };
 }
 
 /** Split a list into rows of `n`. */

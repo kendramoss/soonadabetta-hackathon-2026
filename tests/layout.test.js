@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { across, columnsPerRow, isPhone, layoutFor, rowsOf } from '../src/lib/layout.js';
+import { across, boardFor, isPhone, layoutFor, rowsOf } from '../src/lib/layout.js';
 import { createKept } from '../src/lib/kept.js';
 
 const PC = { width: 1920, height: 1080 };
@@ -25,7 +25,6 @@ test('layout: at every width, the photo and both panels fit inside the page', ()
     const l = layoutFor(w, PC);
     const page = Math.min(1240, w) - 32;
     assert.ok(l.photo > 0 && l.photo + 34 + (l.twoPanels ? l.part + 24 : 0) <= page, `width ${w}`);
-    assert.ok(l.columns >= 1 && l.columns <= 4 && l.cards >= 1 && l.cards <= 3, `width ${w}`);
     assert.ok(l.help <= page, `width ${w}`);
   }
 });
@@ -46,13 +45,15 @@ test('layout: before the frame has a width, the screen stands in', () => {
   assert.equal(layoutFor(0, undefined).twoPanels, true);
 });
 
-test('columns: as many as fit, never more than there are lines; big plants get rows of three', () => {
-  assert.equal(across(824, 196, 4), 4);
+test('board: lines that fit share the row; with more, the last one in view is always cut off', () => {
   assert.equal(across(343, 196, 4), 1);
-  assert.equal(columnsPerRow(3, 4), 3);
-  assert.equal(columnsPerRow(7, 4), 3);
-  assert.equal(columnsPerRow(7, 2), 2);
-  assert.equal(columnsPerRow(0, 4), 1);
+  assert.equal(boardFor(1208, 4).lane, null);
+  assert.equal(boardFor(1208, 1).lane, null);
+  for (let w = 476; w <= 1208; w += 1) {
+    const { lane } = boardFor(w, 9);
+    const part = (w % (lane + 8)) / lane; // how much of the last line shows
+    assert.ok(lane >= 200 && lane <= 300 && part >= 0.25 && part <= 0.8, `width ${w}: lane ${lane}, part ${part}`);
+  }
 });
 
 test('a list splits into rows', () => {
@@ -92,7 +93,7 @@ test('layout: the mobile view is for phones held either way and windows as narro
 
 test('layout: on a phone one line fits whole and the next one shows at the edge', () => {
   for (let w = 320; w <= 560; w += 1) {
-    const { lane } = layoutFor(w, PHONE);
+    const { lane } = boardFor(layoutFor(w, PHONE).content, 7, true);
     assert.ok(lane >= 230 && lane + 8 + 24 <= w - 32, `width ${w}: ${lane}`);
   }
 });

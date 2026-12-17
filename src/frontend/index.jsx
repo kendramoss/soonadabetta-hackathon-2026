@@ -45,7 +45,7 @@ import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
-import { columnsPerRow, isPhone, layoutFor, rowsOf } from '../lib/layout.js';
+import { boardFor, isPhone, layoutFor, rowsOf } from '../lib/layout.js';
 import { placeZoom, spotAt, zoomLevels } from '../lib/zoom.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
@@ -153,24 +153,22 @@ const PanelLabel = ({ children }) => (
 /**
  * One tab's body: reading on the left (photos, then `read`, then `more`), the person's own part on
  * the right. Where two panels don't fit it is one column, and their part has one place on every tab:
- * right under the photos, or at the top where there are none. `bare` leaves out its box and label on
- * mobile, for a single button.
+ * right under the photos, or at the top where there are none. Without `act` the left side has the full
+ * width.
  *
  * The left side keeps its place in both, so an open photo, a search or half-filled settings stay as
  * they are while the window is resized. Only the part moves; its forms use useKept.
  */
-function TwoPanel({ photos = null, read, more = null, actLabel, act, bare = false }) {
-  const { twoPanels, mobile, part: width } = useLayout();
-  const part = bare && mobile ? (
-    act
-  ) : (
+function TwoPanel({ photos = null, read, more = null, actLabel, act }) {
+  const { twoPanels, part: width } = useLayout();
+  const part = act ? (
     <Box xcss={partPane(width)}>
       <Stack space="space.200">
         <PanelLabel>{actLabel}</PanelLabel>
         {act}
       </Stack>
     </Box>
-  );
+  ) : null;
   return (
     <Inline space="space.300" alignBlock="start">
       <Box xcss={readPane}>
@@ -1643,7 +1641,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           <PhotoPicker key={`photos-${formKey}`} initial={photos} onChange={setPhotos} description={`Pictures up to 10 MB each. Added to ${issueKey}.`} />
         ) : (
           <Text size="small" color="color.text.subtle">
-            Photos go on an open item: pick one above. New problem? Use Report a problem.
+            Photos go on an open item: pick one above. New problem? Use New report.
           </Text>
         )}
         <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -1864,7 +1862,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           onChange={(e) => setOwnLabels(e.target.value)}
         />
         <Text size="small" color="color.text.subtle">
-          Jira labels or issue types your plant already uses for each kind. Machine labels start with machine-.
+          Jira labels or issue types your plant already uses for each type. Machine labels start with machine-.
         </Text>
         <Heading size="small">Must know</Heading>
         <Text size="small" color="color.text.subtle">
@@ -2072,7 +2070,7 @@ function HelpContent({ width }) {
             </Stack>
             <Stack space="space.050">
               <Strong>During your shift</Strong>
-              <Text>New problem? Open problems, then Report a problem.</Text>
+              <Text>New problem? Open problems, then New report.</Text>
               <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
             </Stack>
             <Stack space="space.050">
@@ -2292,9 +2290,14 @@ const columnBase = {
 // One width per column count, so every line gets the same share however big its photos are.
 const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
 const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
-// Mobile: the lines side by side in a row that scrolls sideways, each the same width.
+// The lines side by side in one row that scrolls sideways, each the same width.
 const laneRow = xcss({ width: '100%', overflow: 'auto' });
 const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, width: `${w}px`, minWidth: `${w}px` }));
+// On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
+// stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
+const laneCards = cached('laneCards', () => ({ maxHeight: `${Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.45) / 10) * 10)}px`, overflow: 'auto' }));
+// The fields keep to the left, and New report to the right.
+const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 // Big enough for a thumb in a work glove.
 const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
 const toolOff = xcss({ ...toolBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
@@ -2416,7 +2419,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
     return (
       <Stack space="space.150">
         {head}
-        <Heading size="small">What kind of problem?</Heading>
+        <Heading size="small">What type of problem?</Heading>
         <Stack space="space.100">
           {TEMPLATES.map((t) => (
             <Pressable key={t.id} xcss={kindButton} onClick={() => pick(t.id)}>
@@ -2532,9 +2535,10 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, status = null }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, status = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
-  const { columns: fit, cards, fields, mobile, lane } = useLayout();
+  const { twoPanels, mobile, content, read } = useLayout();
+  const { lane, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
   const [tool, setTool] = useState(null); // mobile: 'search', 'filter' or 'sort' while its fields are open
   const [find, setFind] = useState(NO_FILTER);
   const [by, setBy] = useState('urgent');
@@ -2556,11 +2560,9 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
   const found = groupReports(matching);
   const lineNow = find.line ? (lines ?? []).find((l) => l.line === find.line) : null;
   const lineOptions = [{ label: 'All lines', value: '' }, ...names.map((n) => ({ label: n, value: n }))];
-  const kindOptions = [{ label: 'All kinds', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
+  const kindOptions = [{ label: 'All types', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
   const sortOptions = SORTS.map((o) => ({ label: o.label, value: o.id }));
   const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
-  const perRow = columnsPerRow(columns.length, fit);
-  const columnRows = rowsOf(columns, perRow);
   const showing = (t) => !mobile || tool === t;
   const toggleTool = (t) => setTool((now) => (now === t ? null : t));
   const fieldsRow = (
@@ -2579,7 +2581,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
       ) : null}
       {showing('filter') ? (
         <Box xcss={controlBox(fields, false)}>
-          <Label labelFor="vicis-find-kind">Kind</Label>
+          <Label labelFor="vicis-find-kind">Type</Label>
           <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
         </Box>
       ) : null}
@@ -2592,8 +2594,15 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
     </Inline>
   );
   // On mobile the fields wait behind three buttons; one stays lit while it is changing what's shown.
+  // Disabled while the form is open, so a second click can't clear what was typed.
+  const newReport = (
+    <Button appearance="primary" shouldFitContainer={mobile} onClick={() => onAdd(null)} isDisabled={busy || adding}>
+      New report
+    </Button>
+  );
   const controls = (
     <Stack key="controls" space="space.100">
+      {mobile && !adding ? <Box paddingBlockEnd="space.100">{newReport}</Box> : null}
       {mobile ? (
         <Inline space="space.100" alignBlock="center" spread="space-between">
           <Text size="small" color="color.text.subtle">
@@ -2604,7 +2613,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
               <Icon glyph="search" label="Search" />
             </ToolButton>
             <ToolButton on={tool === 'filter' || !!(find.line || find.kind)} onClick={() => toggleTool('filter')}>
-              <Icon glyph="filter" label="Filter by line or kind" />
+              <Icon glyph="filter" label="Filter by line or type" />
             </ToolButton>
             <ToolButton on={tool === 'sort' || by !== 'urgent'} onClick={() => toggleTool('sort')}>
               <Inline space="space.0">
@@ -2615,7 +2624,14 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
           </Inline>
         </Inline>
       ) : null}
-      {!mobile || tool ? fieldsRow : null}
+      {mobile ? (
+        tool ? fieldsRow : null
+      ) : (
+        <Inline space="space.200" alignBlock="end" spread="space-between">
+          <Box xcss={toolFields}>{fieldsRow}</Box>
+          {newReport}
+        </Inline>
+      )}
     </Stack>
   );
   if (finding) {
@@ -2665,7 +2681,13 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
           {c.line ? <LineTag line={c.line} /> : null}
         </Inline>
         {c.items.length ? (
-          columnItems(c.cards).map((i) => <BoardCard key={i.key} issue={i} live={live} />)
+          <Box xcss={mobile ? undefined : laneCards}>
+            <Stack space="space.100">
+              {columnItems(c.cards).map((i) => (
+                <BoardCard key={i.key} issue={i} live={live} />
+              ))}
+            </Stack>
+          </Box>
         ) : (
           <Text size="small" color="color.text.subtle">
             Nothing open.
@@ -2676,9 +2698,9 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
             {`See all ${c.items.length}`}
           </Button>
         ) : null}
-        {onAdd && (canAdd ?? names).includes(c.name) ? (
-          <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-            + Report a problem
+        {twoPanels && (canAdd ?? names).includes(c.name) ? (
+          <Button appearance="subtle" spacing="compact" isDisabled={busy || adding} onClick={() => onAdd(c.name)}>
+            + New report
           </Button>
         ) : null}
       </Stack>
@@ -2687,20 +2709,11 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, live = false, s
   return (
     <Stack space="space.200">
       {controls}
-      {mobile ? (
-        // One row of lines that scrolls sideways; a single line has the full width.
-        <Box xcss={laneRow}>
-          <Inline space="space.100" alignBlock="start">
-            {columns.map((c) => column(c, columns.length > 1 ? laneFor(lane) : columnFor(1)))}
-          </Inline>
-        </Box>
-      ) : (
-        columnRows.map((row) => (
-          <Inline key={row[0].name} space="space.100" alignBlock="start">
-            {row.map((c) => column(c, columnFor(perRow)))}
-          </Inline>
-        ))
-      )}
+      <Box xcss={laneRow}>
+        <Inline space="space.100" alignBlock="start">
+          {columns.map((c) => column(c, lane ? laneFor(lane) : columnFor(columns.length)))}
+        </Inline>
+      </Box>
     </Stack>
   );
 }
@@ -3097,7 +3110,7 @@ function App({ onAskVicis }) {
   };
   addMachines(sortItems(lineItems));
   addMachines([...closed, ...(live?.resolvedThisShift ?? [])], { ...machines });
-  // Report a problem opens the form on the right; "+ Report a problem" on a column starts it on that line.
+  // New report opens the form on the right; "+ New report" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
     setAdding({ line, n: Date.now() });
@@ -3194,10 +3207,17 @@ function App({ onAskVicis }) {
       short: `Problems (${lineItems.length})`,
       panel: (
         <TwoPanel
-          actLabel="Your part"
-          bare={!adding}
+          actLabel="New report"
           read={
             <Stack space="space.150">
+              {added ? (
+                <SectionMessage appearance="success" title="Added">
+                  <Text>
+                    <IssueLink inText issueKey={added.key} url={added.url} />{' '}
+                    {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
+                  </Text>
+                </SectionMessage>
+              ) : null}
               {mobile ? null : (
                 <Text size="small" color="color.text.subtle">
                   {liveText}
@@ -3211,42 +3231,20 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={twoPanels ? (line) => openAdd(line) : null} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} />
             </Stack>
           }
           act={
-            <Stack space="space.200">
-              {added ? (
-                <SectionMessage appearance="success" title="Added">
-                  <Text>
-                    <IssueLink inText issueKey={added.key} url={added.url} />{' '}
-                    {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
-                  </Text>
-                </SectionMessage>
-              ) : null}
-              {adding ? (
-                <AddItem
-                  key={`add-${adding?.n ?? 0}`}
-                  lines={plantLines}
-                  defaultLine={adding?.line ?? null}
-                  onClose={() => setAdding(null)}
-                  onCreate={createItem}
-                  busy={busy}
-                />
-              ) : (
-                <Stack space="space.200">
-                  <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
-                    Report a problem
-                  </Button>
-                  {lineItems.length && !mobile ? (
-                    <Stack space="space.050">
-                      <Strong>Fixed one of these?</Strong>
-                      <Text>{`Click its number, such as ${lineItems[0].key}, and close it in Jira. It then leaves this list.`}</Text>
-                    </Stack>
-                  ) : null}
-                </Stack>
-              )}
-            </Stack>
+            adding ? (
+              <AddItem
+                key={`add-${adding.n}`}
+                lines={plantLines}
+                defaultLine={adding.line ?? null}
+                onClose={() => setAdding(null)}
+                onCreate={createItem}
+                busy={busy}
+              />
+            ) : null
           }
         />
       ),
