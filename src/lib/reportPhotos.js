@@ -6,7 +6,9 @@
 const UNSAFE = /[|!^[\]{}\\\r\n]/;
 
 /**
- * The description with `names` shown at the top, newest first: the first one large, the rest small.
+ * The description with `names` shown, newest first: the first above the text, the rest below it, so
+ * the text isn't pushed out of sight. Photos added later go below. Jira keeps a photo's own shape
+ * inside the size given, but it needs both numbers.
  * Null when there is nothing to add: each is there already, or has a name that can't be written.
  */
 export function withPhotos(text, names) {
@@ -14,8 +16,9 @@ export function withPhotos(text, names) {
   const shown = (n) => now.includes(`!${n}|`) || now.includes(`!${n}!`);
   const add = [...new Set(names)].filter((n) => n && !UNSAFE.test(n) && !shown(n));
   if (!add.length) return null;
-  const photos = add.map((n, i) => `!${n}|width=${i ? 240 : 560}!`);
-  return [...photos, now].filter(Boolean).join('\n\n');
+  const top = /!\S[^!\n]*\|width=/.test(now) ? null : `!${add[0]}|width=400,height=300!`;
+  const below = add.slice(top ? 1 : 0).map((n) => `!${n}|width=320,height=240!`);
+  return [top, now, ...below].filter(Boolean).join('\n\n');
 }
 
 /**

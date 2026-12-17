@@ -1,37 +1,29 @@
-// The mobile photo viewer (#231): where a zoomed photo sits in its frame. UI Kit reports no drags and
-// can't set a scroll position, so people tap the spot they want to see and the photo moves there.
+// Where a photo sits in the viewer (#231), worked out apart from the page so it can be tested.
+// `zoom` 1 is the whole photo; the view scrolls by x and y inside the zoomed photo.
 
-/** Sizes, as multiples of the whole photo: all of it, filling the frame, then closer. */
-export function zoomLevels(whole, frame) {
-  const fill = Math.max(frame.w / whole.w, frame.h / whole.h, 1.5);
-  return [1, fill, fill * 1.6, fill * 2.5];
+export const MAX_ZOOM = 8;
+export const clampZoom = (z) => Math.min(MAX_ZOOM, Math.max(1, z));
+
+/** The zoomed photo's size and, where it is smaller than the view, the space that centres it. */
+export function placeAt(photo, view, zoom) {
+  const fit = Math.min(view.w / photo.w, view.h / photo.h);
+  const w = photo.w * fit * zoom;
+  const h = photo.h * fit * zoom;
+  return { w, h, left: Math.max(0, (view.w - w) / 2), top: Math.max(0, (view.h - h) / 2) };
 }
 
-const clamp = (v, max) => Math.min(Math.max(v, 0), Math.max(max, 0));
-const even = (n) => Math.round(n / 2) * 2;
-
-/**
- * The photo's size and place at `scale`, looking at `at` (0 to 1 across and down the photo). `x` and `y`
- * are how far it is moved left and up; `padX` and `padY` centre it where it is smaller than the frame.
- */
-export function placeZoom(whole, frame, scale, at) {
-  const w = even(whole.w * scale);
-  const h = even(whole.h * scale);
+/** The scroll position after zooming from one level to another: what is under `point` stays under it. */
+export function scrollFor(photo, view, from, to, scroll, point) {
+  const a = placeAt(photo, view, from);
+  const b = placeAt(photo, view, to);
+  const keep = (at, pad, size, pad2, size2, p, room) => Math.min(Math.max(0, size2 - room), Math.max(0, ((at + p - pad) / size) * size2 + pad2 - p));
   return {
-    w,
-    h,
-    x: even(clamp(at.x * w - frame.w / 2, w - frame.w)),
-    y: even(clamp(at.y * h - frame.h / 2, h - frame.h)),
-    padX: Math.max(0, Math.floor((frame.w - w) / 2)),
-    padY: Math.max(0, Math.floor((frame.h - h) / 2)),
+    x: keep(scroll.x, a.left, a.w, b.left, b.w, point.x, view.w),
+    y: keep(scroll.y, a.top, a.h, b.top, b.h, point.y, view.h),
   };
 }
 
-/** The spot on the photo under a point of the frame (0 to 1 across and down the frame). */
-export function spotAt(place, frame, point) {
-  const to01 = (v) => Math.min(1, Math.max(0, v));
-  return {
-    x: to01((place.x - place.padX + point.x * frame.w) / place.w),
-    y: to01((place.y - place.padY + point.y * frame.h) / place.h),
-  };
+/** A finger's sideways move on a whole photo: 1 for the next one, -1 for the one before, or 0. */
+export function swipeOf(dx, dy) {
+  return Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 1.5 ? (dx < 0 ? 1 : -1) : 0;
 }

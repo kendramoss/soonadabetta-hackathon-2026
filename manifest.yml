@@ -377,6 +377,9 @@ resources:
     path: src/frontend/glance.jsx
   - key: icons
     path: static/icons
+  # The photo viewer's own page (#231). viewer.js is built from src/viewer by `npm run build:viewer`.
+  - key: viewer
+    path: static/viewer
 
 permissions:
   scopes:

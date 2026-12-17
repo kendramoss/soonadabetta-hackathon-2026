@@ -4,6 +4,7 @@ import ForgeReconciler, {
   Button,
   Checkbox,
   FilePicker,
+  Frame,
   Heading,
   Icon,
   Image,
@@ -40,14 +41,13 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, requestJira, rovo, router } from '@forge/bridge';
+import { events, invoke, requestJira, rovo, router } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, isPhone, layoutFor, rowsOf } from '../lib/layout.js';
-import { placeZoom, spotAt, zoomLevels } from '../lib/zoom.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
 // ── The layout follows the width the board really has (#231) ──
@@ -309,107 +309,52 @@ function ModalPhoto({ photo, active = true }) {
 }
 ModalPhoto.takesActive = true;
 
-// Mobile: the board already shows a photo as wide as the phone, so opening it starts closer (#231).
-// Tap any spot to look at it; the zoom buttons stay on that spot.
-const MIDDLE = { x: 0.5, y: 0.5 };
-const TAP_CELLS = [0.1, 0.3, 0.5, 0.7, 0.9];
-// A see-through picture, so each tap area has a name for screen readers.
-const CLEAR = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const zoomFrame = (w, h) => cached(`zf${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', backgroundColor: 'color.background.neutral' }));
-const zoomWidth = (w) => cached(`zw${w}`, () => ({ width: `${w}px`, minWidth: `${w}px`, overflow: 'hidden' }));
-const tapLayer = (w, h) => cached(`tl${w}x${h}`, () => ({ position: 'relative', width: `${w}px`, height: `${h}px`, overflow: 'hidden' }));
-const tapCell = (w, h) =>
-  cached(`tc${w}x${h}`, () => ({ display: 'block', width: `${w}px`, minWidth: `${w}px`, height: `${h}px`, padding: 'space.0', backgroundColor: 'color.background.neutral.subtle' }));
-
-function ZoomedPhoto({ src, alt, frame, place, maxY, onSpot }) {
-  const cellW = frame.w / TAP_CELLS.length;
-  const cellH = frame.h / TAP_CELLS.length;
-  return (
-    <Box xcss={zoomFrame(frame.w, frame.h)}>
-      <Stack space="space.0">
-        <Box xcss={zoomFrame(frame.w, frame.h)}>
-          <Shift px={place.y} levels={shiftLevels(maxY)}>
-            <Box xcss={spacer(place.padY)} />
-            <Inline space="space.0">
-              <Box xcss={zoomWidth(place.padX)} />
-              {/* Only the part from x on is kept, held to its right edge: UI Kit has no offsets. */}
-              <Box xcss={zoomWidth(place.w - place.x)}>
-                <Inline alignInline="end">
-                  <Box xcss={zoomWidth(place.w)}>
-                    <Image src={src} alt={alt} width={`${place.w}px`} height={`${place.h}px`} />
-                  </Box>
-                </Inline>
-              </Box>
-            </Inline>
-          </Shift>
-        </Box>
-        <Shift px={frame.h} levels={shiftLevels(frame.h)}>
-          <Box xcss={tapLayer(frame.w, frame.h)}>
-            {TAP_CELLS.map((y, row) => (
-              <Inline key={y} space="space.0">
-                {TAP_CELLS.map((x, col) => (
-                  <Pressable key={x} xcss={tapCell(cellW, cellH)} onClick={() => onSpot({ x, y })}>
-                    <Image src={CLEAR} alt={`Look here: row ${row + 1}, column ${col + 1}`} width="1px" height="1px" />
-                  </Pressable>
-                ))}
-              </Inline>
-            ))}
-          </Box>
-        </Shift>
-      </Stack>
-    </Box>
-  );
-}
-
-function ZoomPhoto({ photo, index, count, onIndex }) {
-  const { viewer, sideways, tall } = useLayout();
-  // Held sideways there is room for the whole photo but not much more, so it starts whole.
-  const first = sideways ? 0 : 1;
-  const [level, setLevel] = useState(first);
-  const [at, setAt] = useState(MIDDLE);
+/**
+ * One photo to look at closely, as in a photos app: pinch or scroll to zoom, drag to move, swipe for
+ * the next (#231). UI Kit passes none of that to an app, so this part is a small page of its own
+ * (src/viewer), which draws the picture the board sends it. Where it doesn't answer, the plain
+ * slideshow is shown.
+ */
+function PhotoViewer({ photos, index, onIndex, onClose }) {
+  const { mobile, sideways, tall } = useLayout();
+  const photo = photos[index];
   const { src, failed } = usePhoto(photo.id, true);
-  const size = useMemo(() => (src ? imageSize(src) : null), [src]);
-  // Even heights: the photo is moved up in steps of 2 px. Half the screen leaves room for the popup's title and buttons; sideways they take more of it.
-  const frame = { w: viewer, h: Math.round(Math.min(viewer * 1.25, Math.max(140, tall * (sideways ? 0.4 : 0.5))) / 10) * 10 };
-  const whole = fitIn(size, frame.w, frame.h);
-  const levels = zoomLevels(whole, frame);
-  const place = placeZoom(whole, frame, levels[level], at);
-  const maxY = Math.max(0, Math.round(whole.h * levels.at(-1)) - frame.h);
-  const start = () => {
-    setLevel(first);
-    setAt(MIDDLE);
+  const [state, setState] = useState('waiting');
+  const now = useRef(null);
+  now.current = {
+    show: { id: photo.id, src, failed, alt: `Photo: ${photo.name}`, count: photos.length },
+    step: (d) => onIndex((index + (d < 0 ? -1 : 1) + photos.length) % photos.length),
+    close: onClose,
   };
-  const go = (d) => {
-    start();
-    onIndex((index + d + count) % count);
-  };
-  const look = (point) => {
-    setAt(spotAt(place, frame, point));
-    if (level < 2) setLevel(2);
-  };
+  const send = () => events.emit('vicis-viewer-show', now.current.show).catch(() => {});
+  useEffect(() => {
+    let live = true;
+    const subs = [
+      events.on('vicis-viewer-ready', () => {
+        if (!live) return;
+        setState('ready');
+        send();
+      }),
+      events.on('vicis-viewer-step', (d) => live && now.current.step(d)),
+      events.on('vicis-viewer-close', () => live && now.current.close()),
+    ];
+    const late = setTimeout(() => setState((v) => (v === 'waiting' ? 'missing' : v)), 8000);
+    return () => {
+      live = false;
+      clearTimeout(late);
+      subs.forEach((sub) => sub.then((x) => x.unsubscribe()).catch(() => {}));
+    };
+  }, []);
+  useEffect(() => {
+    if (state === 'ready') send();
+  }, [state, photo.id, src, failed]);
+  if (state === 'missing') return <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />;
+  const height = Math.round(Math.max(180, tall * (sideways ? 0.5 : mobile ? 0.6 : 0.55)));
   return (
     <Stack space="space.100">
-      {/* Above the photo, so the buttons never move while it changes size. */}
-      <Inline space="space.100" alignBlock="center" spread="space-between">
-        <Inline space="space.100" alignBlock="center">
-          <ToolButton wide off={!src || level === 0} onClick={() => setLevel(Math.max(0, level - 1))}>
-            Zoom out
-          </ToolButton>
-          <ToolButton wide off={!src || level === levels.length - 1} onClick={() => setLevel(Math.min(levels.length - 1, level + 1))}>
-            Zoom in
-          </ToolButton>
-        </Inline>
-        {count > 1 ? <PhotoArrows onStep={go} /> : null}
-      </Inline>
-      {src ? (
-        <Inline alignInline="center">
-          <ZoomedPhoto src={src} alt={`Photo: ${photo.name}`} frame={frame} place={place} maxY={maxY} onSpot={look} />
-        </Inline>
-      ) : (
-        <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-      )}
+      <Frame resource="viewer" width="100%" height={`${height}px`} />
       <Text size="small" color="color.text.subtle">
-        Tap the spot you want to see closer.
+        {PHONE ? `Pinch to zoom, drag to move${photos.length > 1 ? ', swipe for the next photo' : ''}.` : 'Scroll to zoom, drag to move.'}
       </Text>
     </Stack>
   );
@@ -420,21 +365,15 @@ function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose
   // The photo box passes every item's photos, so each photo names its own item (#204).
   const issue = issueFor ? issueFor(index) : oneIssue;
   const many = photos.length > 1;
-  const { mobile } = useLayout();
   return (
     <ModalTransition>
-      <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
+      <Modal onClose={onClose} width="x-large" label={`Photo: ${photo.name}`}>
         <ModalHeader>
           <ModalTitle>{[issue?.key, photo.name].filter(Boolean).join(' · ')}</ModalTitle>
         </ModalHeader>
         <ModalBody>
           <Stack space="space.100">
-            {/* The same sliding photo and faint arrows as on the board; no previews, just the count. */}
-            {mobile ? (
-              <ZoomPhoto photo={photo} index={index} count={photos.length} onIndex={onIndex} />
-            ) : (
-              <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
-            )}
+            <PhotoViewer photos={photos} index={index} onIndex={onIndex} onClose={onClose} />
             <Text size="small" color="color.text.subtle">
               {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
             </Text>
@@ -2345,19 +2284,10 @@ const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 const toolBase = { width: '44px', height: '44px', padding: 'space.0', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
 const toolOff = xcss({ ...toolBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
 const toolOn = xcss({ ...toolBase, borderColor: 'color.border.selected', backgroundColor: 'color.background.selected' });
-const toolWide = xcss({ ...toolBase, width: '92px', borderColor: 'color.border', backgroundColor: 'elevation.surface', ':hover': { backgroundColor: 'elevation.surface.hovered' } });
-const toolWideOff = xcss({ ...toolBase, width: '92px', borderColor: 'color.border.disabled', backgroundColor: 'color.background.disabled' });
-/** An icon, or with `wide` a word or two. */
-const ToolButton = ({ on, off = false, wide = false, onClick, children }) => (
-  <Pressable xcss={wide ? (off ? toolWideOff : toolWide) : on ? toolOn : toolOff} onClick={onClick} isDisabled={off}>
+const ToolButton = ({ on, onClick, children }) => (
+  <Pressable xcss={on ? toolOn : toolOff} onClick={onClick}>
     <Inline alignInline="center" alignBlock="center">
-      {wide ? (
-        <Text weight="medium" color={off ? 'color.text.disabled' : 'color.text'}>
-          {children}
-        </Text>
-      ) : (
-        children
-      )}
+      {children}
     </Inline>
   </Pressable>
 );

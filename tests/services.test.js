@@ -522,7 +522,7 @@ test('showPhotos: puts photos in reports the app raised, and leaves other people
   calls.length = 0;
   jira = issue('app');
   assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: true });
-  assert.equal(calls.find((c) => c.method === 'PUT').body.fields.description, '!new.jpg|width=560!\n\n!old.jpg|width=240!\n\n*Safety*');
+  assert.equal(calls.find((c) => c.method === 'PUT').body.fields.description, '!new.jpg|width=400,height=300!\n\n*Safety*\n\n!old.jpg|width=320,height=240!');
   calls.length = 0;
   jira = issue('atlassian');
   assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: false });
