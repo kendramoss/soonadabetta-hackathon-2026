@@ -1338,7 +1338,10 @@ const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, w
 // On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
 const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
-const laneCards = cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflow: 'auto' }));
+// UI Kit can't style a scroll bar, so part of it is tucked behind the column's edge to make it thinner.
+// The padding keeps the cards clear of that edge where scroll bars take no room, as on a Mac.
+const laneClip = xcss({ overflow: 'hidden' });
+const laneCards = cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflow: 'auto', marginInlineEnd: 'space.negative.100', paddingInlineEnd: 'space.100' }));
 // The row the dots move. It keeps its height, so the dots stay put when a shorter line slides in.
 const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
 const laneCell = (share, across) => {
@@ -1910,12 +1913,14 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
           {c.line ? <LineTag line={c.line} /> : null}
         </Inline>
         {c.items.length ? (
-          <Box xcss={mobile ? undefined : laneCards}>
-            <Stack space="space.100">
-              {columnItems(c.cards).map((i) => (
-                <BoardCard key={i.key} issue={i} live={live} />
-              ))}
-            </Stack>
+          <Box xcss={mobile ? undefined : laneClip}>
+            <Box xcss={mobile ? undefined : laneCards}>
+              <Stack space="space.100">
+                {columnItems(c.cards).map((i) => (
+                  <BoardCard key={i.key} issue={i} live={live} />
+                ))}
+              </Stack>
+            </Box>
           </Box>
         ) : (
           <Text size="small" color="color.text.subtle">
