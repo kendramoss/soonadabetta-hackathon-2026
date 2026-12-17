@@ -1750,6 +1750,7 @@ function LineView({ name, line, items, machines, opened, cards, fields, onBack, 
   const names = machineNames(machines?.map(cap));
   return (
     <Stack space="space.200">
+      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} isDisabled={isDisabled} live={live} start={opened.start} />
       <Inline space="space.150" alignBlock="center" shouldWrap>
         <BackButton onClick={onBack} />
         <Stack>
@@ -1762,7 +1763,6 @@ function LineView({ name, line, items, machines, opened, cards, fields, onBack, 
           </Text>
         </Stack>
       </Inline>
-      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} isDisabled={isDisabled} live={live} start={opened.start} />
       <FoundCards key={`${find.text}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={false} />
     </Stack>
   );
