@@ -353,7 +353,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Layout that follows the window, from a phone's width to a wide screen | Works on the demo site, checked in Jira at 1,113, 800 and 390 pixels wide; not yet tried on a real phone |
-| Speaking to the board | Built, on `develop` only: say what you want done, check and change it, then the board does it. Fixed rules, not AI. Commands are English only, and photos and Plant settings are not covered. Tested with scripted speech; not yet tried with a real voice in Jira |
+| Speaking to the board | On the demo site, not in production: say what you want done, check and change it, then the board does it. Fixed rules, not AI. Commands are English only, and photos and Plant settings are not covered. Tested with scripted speech, and with a typed command in Jira; not yet tried with a real voice |
 
 ## Limits and what's next
 
