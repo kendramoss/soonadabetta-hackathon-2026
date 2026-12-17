@@ -58,10 +58,12 @@ You need a Jira and Confluence Cloud site. Rovo is needed only for Ask Vicis (st
    - *I'm taking over* (Vicis lists the Must know items to confirm first; Rovo asks you to confirm the write)
    - *Tell the next shift the ABS top-up is due at 16:00*
    - *Write up my rough notes: c2 leaking again oil under belt, told maint, they said tmrw, dont run fast* (Vicis shows the write-up first; say yes to save it)
-5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open problems** to see what is open on each line, and **End of shift** to leave a comment. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
+5. On **Start of shift**, tick each Must know item as read, then **Take the turn**. Go to **Open problems** to see what is open on each line, and **End of shift** to leave a comment or click **Draft handover**. On **Settings**, Jira admins can change the time zone or **Reset demo story**. Open Moulder-07's issue and click **Happened before?** under Details.
 6. *Optional:* connect an MCP client (see [MCP](#the-handover-for-any-agent-mcp)).
 
 If your site already has a `PLANT` project, change the project key under Plant settings first, so the demo doesn't mix with your own issues.
+
+**Ready for your own plant?** In **Settings**, a Jira admin sets the project, lines, shifts and time zone under **Plant settings**. See [Using it with your own Jira labels](#using-it-with-your-own-jira-labels).
 
 ![Install once: install the app, open the Shift Board, set up the demo. Then every shift: read and sign, take the turn, run the shift, hand over, and the next shift starts](docs/diagrams/install.svg)
 
@@ -105,6 +107,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 1. Moulder-07 overheats again
 
 **Situation:** Moulder-07's barrel zone 3 trips at 265°C on the night shift, and it has happened before.
+
 **What Vicis Works shows:** next to Moulder-07, a *Happened before* box: it overheated twice in the last 120 days, and last time the cause was a failing TC-3 thermocouple and a blocked filter. Ask Vicis also suggests past fixes that sound like the problem in other words, and says why each one matched.
 
 1. Open **Apps → Vicis Works · Shift Board**. On **Start of shift**, read the *Happened before* box under Moulder-07.
@@ -114,6 +117,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 2. A safety leak carried across shifts
 
 **Situation:** the hydraulic oil leak beside Conveyor-2 is taped off but not fixed, and it is still open when the next shift arrives, and the one after.
+
 **What Vicis Works shows:** an open safety item is always on **Must know**, however many other items there are, with how many shifts it has been open. Every incoming supervisor has to tick it as read before **Take the turn** unlocks, so nobody takes over without having seen it.
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
@@ -125,6 +129,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 3. A night shift with no updates
 
 **Situation:** the Line 2 palletiser's gripper drift was raised on the previous shift, and nobody touched it all night.
+
 **What Vicis Works shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
 1. On **Start of shift** or **Open problems**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
@@ -134,6 +139,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 4. Rough notes into a clear report
 
 **Situation:** a supervisor on the floor types what they'd say out loud: *c2 leaking again oil under belt told maint they said tmrw dont run fast*.
+
 **What Vicis Works shows:** a Breakdown write-up on Conveyor-2 (what's wrong, what's been done, what the next shift must do), with the original note underneath, word for word. It never adds a time, number or name the note didn't have.
 
 1. Open Rovo chat and pick **Vicis** (or click **Ask Vicis** on the board).
@@ -143,6 +149,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 ### 5. Taking the turn away from the line-side PC
 
 **Situation:** the incoming supervisor is already walking the floor and wants to take the turn from Rovo chat, or from an AI assistant connected over MCP.
+
 **What Vicis Works shows:** the same read-and-sign rule as the board. The agent lists the Must know items, the supervisor confirms each one, and only then is the turn recorded in their name.
 
 1. In Rovo chat with **Vicis**, or in an MCP client connected to Vicis Works ([how to connect](#the-handover-for-any-agent-mcp)), type *Brief me on the last shift*.
@@ -328,8 +335,8 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Automatic handover and Confluence pages | Works, deployed |
 | Plant memory (board, issue glance, Ask Vicis) | Works, deployed |
 | Ask Vicis and the eight MCP tools | Works, deployed |
-| Rough notes into a clear report | New: deployed and tested offline, not yet tried by a plant |
-| Sign-off history, Must know settings, workflow checks | New: deployed and tested on the demo site |
+| Rough notes into a clear report | Works, deployed; preview tested live, saving covered by automated tests |
+| Sign-off history, Must know settings, workflow checks | Works, deployed; tested on the demo site |
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Mobile and voice input | Not yet |
@@ -344,7 +351,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 - Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
 - No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
-- Next: Ask Vicis finds past failures described in different words; a handover per line; an import from common CMMS exports.
+- Next: a handover per line; an import from common CMMS exports.
 
 ## Privacy and data
 
@@ -363,7 +370,7 @@ Shift handover is where plants lose what they learned. A fix found at 3 AM is fo
 ### Project layout
 
 ```
-manifest.yml               Forge modules: global page, issue glance, scheduled trigger, Rovo agent, actions, rovo:mcp
+manifest.yml               Forge modules: global page, issue glance, scheduled triggers, workflow checks, Rovo agent, actions, rovo:mcp
 src/index.js               Forge entry points (scheduler, Rovo actions / MCP tools)
 src/lib/                   Pure logic (shifts, brief ranking, the demo story), unit tested, no Forge imports
 src/services/              Jira search, storage, Confluence, handover, notes and turn, permissions, settings, demo setup
@@ -371,6 +378,7 @@ src/resolvers/             Shift Board backend
 src/actions/               Read actions: shift brief, carry-overs, line history
 src/frontend/              Shift Board and issue glance (UI Kit)
 scripts/seed.mjs           Demo data from the command line (same story as Set up demo data)
+scripts/factory.mjs        54 more made-up issues, to see a busy plant
 skills/vicis-works/        SKILL.md for MCP agents
 tests/                     node:test: pure logic, plus services and actions with Forge mocked
 ```
