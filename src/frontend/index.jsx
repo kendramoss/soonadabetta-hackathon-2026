@@ -2328,6 +2328,26 @@ const RESULTS = 24; // cards shown before "Show more"
 const CONTROL_W = { row: ['31%', '23%'], pairs: ['48%', '48%'], stack: ['100%', '100%'] };
 const controlBox = (fields, search) =>
   cached(`ctl${fields}${search ? 's' : ''}`, () => ({ width: CONTROL_W[fields][search ? 0 : 1], minWidth: fields === 'row' ? '0' : CONTROL_W[fields][1], flexGrow: 1 }));
+// The fields have no title on screen; a screen reader still reads one.
+const unseen = xcss({ height: '0px', overflow: 'hidden' });
+const HiddenLabel = ({ htmlFor, children }) => (
+  <Box xcss={unseen}>
+    <Label labelFor={htmlFor}>{children}</Label>
+  </Box>
+);
+const searchField = xcss({ flexGrow: 1, minWidth: '0' });
+// A real button laid over the right end of the search box. UI Kit's own slot there is only documented for icons.
+const searchButton = xcss({
+  width: '28px',
+  minWidth: '28px',
+  height: '32px',
+  padding: 'space.0',
+  marginInlineStart: 'space.negative.400',
+  marginInlineEnd: 'space.050',
+  borderRadius: 'border.radius.100',
+  backgroundColor: 'color.background.input',
+  ':hover': { backgroundColor: 'color.background.input.hovered' },
+});
 const boardCard = xcss({
   padding: 'space.150',
   borderRadius: 'border.radius.100',
@@ -2543,6 +2563,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   const [find, setFind] = useState(NO_FILTER);
   const [by, setBy] = useState('urgent');
   const [formKey, setFormKey] = useState(0);
+  const [focusKey, setFocusKey] = useState(0);
   const [max, setMax] = useState(RESULTS);
   const set = (change) => {
     setFind((f) => ({ ...f, ...change }));
@@ -2551,6 +2572,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   // UI Kit's fields keep their own value, so a filter set from elsewhere remounts them.
   const reset = (change = {}) => {
     set({ ...NO_FILTER, ...change });
+    setFocusKey(0);
     setFormKey((k) => k + 1);
   };
   const sorted = sortItems(items, by);
@@ -2569,25 +2591,42 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     <Inline key={formKey} space="space.100" shouldWrap={fields !== 'row'}>
       {showing('search') ? (
         <Box xcss={controlBox(fields, true)}>
-          <Label labelFor="vicis-find">Search</Label>
-          <Textfield id="vicis-find" defaultValue={find.text} placeholder="Machine, key or word" onChange={(e) => set({ text: e.target.value })} />
+          <HiddenLabel htmlFor="vicis-find">Search</HiddenLabel>
+          <Inline space="space.0" alignBlock="center">
+            <Box xcss={searchField}>
+              {/* The list follows every letter. The button puts the cursor back in the box: a new box that starts focused. */}
+              <Textfield
+                key={`find-${focusKey}`}
+                id="vicis-find"
+                autoFocus={focusKey > 0}
+                defaultValue={find.text}
+                placeholder="Machine, key or word"
+                onChange={(e) => set({ text: e.target.value })}
+              />
+            </Box>
+            <Pressable xcss={searchButton} onClick={() => setFocusKey((k) => k + 1)}>
+              <Inline alignInline="center" alignBlock="center">
+                <Icon glyph="search" label="Search" />
+              </Inline>
+            </Pressable>
+          </Inline>
         </Box>
       ) : null}
       {showing('filter') ? (
         <Box xcss={controlBox(fields, false)}>
-          <Label labelFor="vicis-find-line">Line</Label>
+          <HiddenLabel htmlFor="vicis-find-line">Line</HiddenLabel>
           <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => set({ line: o?.value ?? '' })} />
         </Box>
       ) : null}
       {showing('filter') ? (
         <Box xcss={controlBox(fields, false)}>
-          <Label labelFor="vicis-find-kind">Type</Label>
+          <HiddenLabel htmlFor="vicis-find-kind">Type</HiddenLabel>
           <Select inputId="vicis-find-kind" options={kindOptions} defaultValue={kindOptions.find((o) => o.value === find.kind)} onChange={(o) => set({ kind: o?.value ?? '' })} />
         </Box>
       ) : null}
       {showing('sort') ? (
         <Box xcss={controlBox(fields, false)}>
-          <Label labelFor="vicis-find-sort">Sort by</Label>
+          <HiddenLabel htmlFor="vicis-find-sort">Sort by</HiddenLabel>
           <Select inputId="vicis-find-sort" options={sortOptions} defaultValue={sortOptions.find((o) => o.value === by)} onChange={(o) => setBy(o?.value ?? 'urgent')} />
         </Box>
       ) : null}
@@ -2627,7 +2666,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
       {mobile ? (
         tool ? fieldsRow : null
       ) : (
-        <Inline space="space.200" alignBlock="end" spread="space-between">
+        <Inline space="space.200" alignBlock={fields === 'row' ? 'center' : 'start'} spread="space-between">
           <Box xcss={toolFields}>{fieldsRow}</Box>
           {newReport}
         </Inline>
