@@ -39,7 +39,7 @@ import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
-import { boardFor, rowsOf } from '../lib/layout.js';
+import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 import { MicButton, VoicePopup } from './voice.jsx';
@@ -1338,10 +1338,23 @@ const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, w
 // On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
 const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
-// UI Kit can't style a scroll bar, so part of it is tucked behind the column's edge to make it thinner.
-// The padding keeps the cards clear of that edge where scroll bars take no room, as on a Mac.
+// UI Kit can't style a scroll bar, and half of one looked broken (#247). So it sits wholly behind the
+// column's edge: the wheel and the keyboard still scroll, and See all shows every card. Its width differs
+// by computer (none on a Mac), so it is measured once, in the app's own page.
+const barWidth = () => {
+  try {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;top:-200px;width:100px;height:100px;overflow:scroll';
+    document.body.appendChild(box);
+    const w = box.offsetWidth - box.clientWidth;
+    box.remove();
+    return Math.max(0, Math.min(20, w));
+  } catch {
+    return 15;
+  }
+};
 const laneClip = xcss({ overflow: 'hidden' });
-const laneCards = cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflow: 'auto', marginInlineEnd: 'space.negative.100', paddingInlineEnd: 'space.100' }));
+const laneCards = () => cached('laneCards', () => ({ maxHeight: `${LANE_H}px`, overflowX: 'hidden', overflowY: 'scroll', marginInlineEnd: 'space.negative.250', paddingInlineEnd: `${20 - barWidth()}px` }));
 // The row the dots move. It keeps its height, so the dots stay put when a shorter line slides in.
 const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
 const laneCell = (share, across) => {
@@ -1406,6 +1419,11 @@ const boardCard = xcss({
   backgroundColor: 'elevation.surface.raised',
 });
 
+const cardDetail = (issue, live, showLine) =>
+  [showLine && issue.line, !URGENT.has(issue.category) && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
+    .filter(Boolean)
+    .join(' · ');
+
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
 function BoardCard({ issue, live = false, showLine = false }) {
   const { twoPanels } = useLayout();
@@ -1423,9 +1441,7 @@ function BoardCard({ issue, live = false, showLine = false }) {
         {/* The picture itself, not a button: on the floor it says more than the text (#229). */}
         <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
-          {[showLine && issue.line, !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
-            .filter(Boolean)
-            .join(' · ')}
+          {cardDetail(issue, live, showLine)}
         </Text>
         {issue.seenBefore ? (
           <Tooltip content={lastTime}>
@@ -1708,23 +1724,26 @@ function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, isD
   );
 }
 
-/** The cards that match, up to three or four across, in rows, so the order reads left to right. */
+/** The cards that match, in up to four columns. A tall card, such as one with a photo, leaves no gap beside it (#248). */
 function FoundCards({ found, cards, live, showLine }) {
+  const { content } = useLayout();
+  const heightOf = (i) =>
+    cardHeight({ title: i.summary, detail: cardDetail(i, live, showLine), photo: !!i.photos?.length, before: !!i.seenBefore, also: (i.also ?? []).map((a) => a.summary) }, content / cards - 8);
   const [max, setMax] = useState(RESULTS);
   return (
     <Stack space="space.200">
       {found.length ? null : <Text>Nothing open matches. Try fewer words or another type.</Text>}
-      <Stack space="space.100">
-        {rowsOf(found.slice(0, max), cards).map((row) => (
-          <Inline key={row[0].key} space="space.100" alignBlock="stretch">
-            {row.map((i) => (
-              <Box key={i.key} xcss={cardCell(cards)}>
-                <BoardCard issue={i} live={live} showLine={showLine} />
-              </Box>
-            ))}
-          </Inline>
+      <Inline space="space.100" alignBlock="start">
+        {columnsOf(found.slice(0, max), cards, heightOf).map((column, k) => (
+          <Box key={k} xcss={cardCell(cards)}>
+            <Stack space="space.100">
+              {column.map((i) => (
+                <BoardCard key={i.key} issue={i} live={live} showLine={showLine} />
+              ))}
+            </Stack>
+          </Box>
         ))}
-      </Stack>
+      </Inline>
       {found.length > max ? (
         <Inline>
           <Button onClick={() => setMax(max + RESULTS)}>{`Show ${Math.min(RESULTS, found.length - max)} more`}</Button>
@@ -1914,7 +1933,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
         </Inline>
         {c.items.length ? (
           <Box xcss={mobile ? undefined : laneClip}>
-            <Box xcss={mobile ? undefined : laneCards}>
+            <Box xcss={mobile ? undefined : laneCards()}>
               <Stack space="space.100">
                 {columnItems(c.cards).map((i) => (
                   <BoardCard key={i.key} issue={i} live={live} />

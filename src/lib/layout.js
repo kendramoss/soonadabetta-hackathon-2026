@@ -86,9 +86,27 @@ export function boardFor(width, lines, mobile = false) {
   };
 }
 
-/** Split a list into rows of `n`. */
-export function rowsOf(list, n) {
-  const rows = [];
-  for (let i = 0; i < list.length; i += n) rows.push(list.slice(i, i + n));
-  return rows;
+/**
+ * Put a list into `n` columns, each item in the column that is shortest so far (#248). The first `n`
+ * stay in order across the top, and adding to the end of the list never moves what is already placed.
+ */
+export function columnsOf(list, n, heightOf, gap = LANE_GAP) {
+  const columns = Array.from({ length: n }, () => []);
+  const tall = new Array(n).fill(0);
+  for (const item of list) {
+    const at = tall.indexOf(Math.min(...tall));
+    columns[at].push(item);
+    tall[at] += heightOf(item) + gap;
+  }
+  return columns;
+}
+
+/**
+ * About how tall a problem's card is, in px. UI Kit can't measure one, so this counts its lines: the
+ * sizes are from the cards in Jira. `width` is the card's, with its padding.
+ */
+export function cardHeight({ title = '', detail = '', photo = false, before = false, also = [] }, width) {
+  const inside = Math.max(120, width - 26);
+  const lines = (text, px) => Math.max(1, Math.ceil((text.length * px) / inside));
+  return 82 + lines(title, 6.4) * 20 + lines(detail, 5.8) * 16 + (photo ? inside * 0.75 + 45 : 0) + (before ? 22 : 0) + also.reduce((sum, t) => sum + 8 + lines(`May be the same problem: PLANT-000 ${t}`, 5.8) * 16, 0);
 }
