@@ -263,20 +263,21 @@ function listening(before = '') {
   const slow = setTimeout(() => {
     if (!began) state.textContent = 'Still starting the microphone. If your browser asks, allow it.';
   }, 6000);
+  const started = () => {
+    clearTimeout(slow);
+    if (began) return;
+    began = true;
+    motion.begin();
+    state.textContent = WORDS.wait;
+  };
   const stop = hear({
-    started: () => {
-      clearTimeout(slow);
-      if (began) return;
-      began = true;
-      motion.begin();
-      state.textContent = WORDS.wait;
-    },
+    started,
     level: (v) => {
-      began = true;
+      started();
       motion.level(v);
     },
     words: (said, partly) => {
-      began = true;
+      started();
       if (tips) tips.hidden = true;
       live.replaceChildren([before, said].filter(Boolean).join(' '), partly ? h('i', {}, ` ${partly}`) : '');
     },
