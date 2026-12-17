@@ -1,5 +1,7 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { photoFiles } from '../lib/brief.js';
+import { withPhotos } from '../lib/reportPhotos.js';
 import { rememberNew } from './fresh.js';
 
 // CommonJS interop: see src/resolvers/index.js.
@@ -113,6 +115,29 @@ export async function getDisplayName(accountId) {
     console.warn('Could not read current user', err);
   }
   return null;
+}
+
+/**
+ * Show a report's photos in its description, as the app. Only for issues the app raised: nobody
+ * else's text is changed. Never fails the report: the photos are attached either way.
+ */
+export async function showPhotos(issueKey) {
+  if (!new RegExp(`^${CONFIG.projectKey}-\\d+$`).test(String(issueKey))) return false;
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/2/issue/${issueKey}?fields=description,attachment,creator`, { headers });
+    if (!res.ok) throw new Error(`reading it answered ${res.status}`);
+    const { fields } = await res.json();
+    if (fields?.creator?.accountType !== 'app') return false;
+    const description = withPhotos(fields.description, photoFiles(fields.attachment).map((a) => a.filename));
+    if (!description) return false;
+    const saved = await api.asApp().requestJira(route`/rest/api/2/issue/${issueKey}`, { method: 'PUT', headers, body: JSON.stringify({ fields: { description } }) });
+    if (!saved.ok) throw new Error(`saving it answered ${saved.status}: ${(await saved.text()).slice(0, 200)}`);
+    return true;
+  } catch (err) {
+    console.warn(`Photos not shown in the text of ${issueKey}`, err);
+    return false;
+  }
 }
 
 /** Add a plain-text comment to an issue, as the app. */

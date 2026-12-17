@@ -506,6 +506,32 @@ test('createItem: only from a template, with its labels, line and structured des
   assert.match(JSON.stringify(fields.description), /Raised by Siti Rahman with the Breakdown template/);
 });
 
+test('showPhotos: puts photos in reports the app raised, and leaves other people\'s issues alone', async () => {
+  const context = { accountId: 'acc-1' };
+  const issue = (accountType) => (call) => {
+    if (call.path.startsWith('/rest/api/2/issue/PLANT-7')) {
+      if (call.method === 'PUT') return { status: 204 };
+      return { body: { fields: { description: '*Safety*', creator: { accountType }, attachment: [
+        { id: '1', filename: 'old.jpg', mimeType: 'image/jpeg', created: '2026-12-17T01:00:00Z' },
+        { id: '2', filename: 'new.jpg', mimeType: 'image/jpeg', created: '2026-12-17T02:00:00Z' },
+        { id: '3', filename: 'plan.pdf', mimeType: 'application/pdf', created: '2026-12-17T03:00:00Z' },
+      ] } } };
+    }
+    return plantJira()(call);
+  };
+  calls.length = 0;
+  jira = issue('app');
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: true });
+  assert.equal(calls.find((c) => c.method === 'PUT').body.fields.description, '!new.jpg|width=560!\n\n!old.jpg|width=240!\n\n*Safety*');
+  calls.length = 0;
+  jira = issue('atlassian');
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: false });
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'OTHER-7' }, context }), { shown: false });
+  assert.equal(calls.filter((c) => c.method === 'PUT' || c.path.includes('OTHER-7')).length, 0);
+  jira = plantJira({ browse: false });
+  await assert.rejects(resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), /access/);
+});
+
 test('createItem refuses no template, missing answers, unknown lines, and people who cannot create', async () => {
   jira = creatingJira();
   const context = { accountId: 'acc-1' };
@@ -698,6 +724,7 @@ test('demo setup puts the made-up photos on the oil leak and Moulder-07, and onl
   const files = uploads.map((u) => u.body.get('file'));
   assert.ok(files.every((f) => f.type === 'image/jpeg' && f.size > 10000), 'the pictures themselves are sent');
   assert.equal(files.at(-1).name, 'oil-leak-conveyor-2-demo.jpg', 'the wide shot last, so it is newest and leads');
+  assert.ok(calls.findIndex((c) => c.path.startsWith('/rest/api/2/issue/')) > calls.findLastIndex((c) => c.path.endsWith('/attachments')), 'shown in the report once they are all there');
   calls.length = 0;
   await setupIssue(shift.key, story.findIndex((item) => !item.photos));
   assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');

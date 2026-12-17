@@ -45,6 +45,7 @@ import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { fitIn, imageSize } from '../lib/imageSize.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
+import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, isPhone, layoutFor, rowsOf } from '../lib/layout.js';
 import { placeZoom, spotAt, zoomLevels } from '../lib/zoom.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
@@ -1096,10 +1097,11 @@ function fileToBlob(file) {
 async function uploadPhotos(issueKey, files) {
   let saved = 0;
   const failed = [];
-  for (const f of files) {
+  const names = photoNames(files.map((f) => f.name), Date.now().toString(36).slice(-5));
+  for (const [i, f] of files.entries()) {
     try {
       const form = new FormData();
-      form.append('file', fileToBlob(f), f.name || 'photo.jpg');
+      form.append('file', fileToBlob(f), names[i]);
       const res = await requestJira(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/attachments`, {
         method: 'POST',
         headers: { 'X-Atlassian-Token': 'no-check' },
@@ -3037,6 +3039,8 @@ function App({ onAskVicis }) {
     setBusy('uploadPhotos');
     try {
       const result = await uploadPhotos(issueKey, photos);
+      // Jira hides attachments below the text, so the report shows them as well. They are saved either way.
+      if (result.saved) await invoke('showPhotos', { issueKey }).catch((err) => console.warn('Vicis Works: photos not shown in the report', err?.message ?? err));
       if (result.failed.length) {
         setError({ message: `${plural(result.failed.length, 'photo')} couldn't be added to ${issueKey}. Add ${result.failed.length === 1 ? 'it' : 'them'} on the Jira issue instead.` });
       }

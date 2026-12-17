@@ -12,7 +12,7 @@ import { demoNotes } from '../lib/demoStory.js';
 import { rememberNew } from '../services/fresh.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
 import { AccessError, UNCHECKED, checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
-import { plantLines, createPlantIssue, getDisplayName, getSiteUrl } from '../services/jira.js';
+import { plantLines, createPlantIssue, getDisplayName, getSiteUrl, showPhotos } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
 import { giveBackTurn, leaveNote, noteShift, removeMyNote, takeTurn } from '../services/turn.js';
@@ -312,6 +312,12 @@ define('createItem', async ({ payload, context }) => {
   const created = await createPlantIssue((opts) => itemFields(item, { projectKey: CONFIG.projectKey, by, ...opts }));
   const siteUrl = await getSiteUrl();
   return { key: created.key, url: `${siteUrl}/browse/${created.key}`, title: item.title, line: item.line };
+});
+
+/** After photos were added to a report made on the board: show them in the report itself too. */
+define('showPhotos', async ({ payload, context }) => {
+  await requireBrowse(context.accountId, { write: true });
+  return { shown: await showPhotos(payload?.issueKey) };
 });
 
 /** Plant settings: time zone, project, Confluence space, lines. Jira admins only. */

@@ -17,7 +17,7 @@ import {
 import { demoPhotos } from '../lib/demoPhoto.js';
 import { getPreviousShift, getShiftByKey } from '../lib/shifts.js';
 import { demoIssueKeys } from './fresh.js';
-import { countIssues } from './jira.js';
+import { countIssues, showPhotos } from './jira.js';
 
 // CommonJS interop: see src/resolvers/index.js.
 const api = apiModule.default ?? apiModule;
@@ -186,6 +186,7 @@ export async function setupIssue(shiftKey, index) {
   }
   // Last listed first, so the first listed ends up newest: it leads the item on the board.
   for (const photo of demoPhotos(item.photos ?? []).reverse()) await addDemoPhoto(key, photo);
+  if (item.photos?.length) await showPhotos(key);
   if (item.done) await transitionToDone(key);
   return { key, id };
 }

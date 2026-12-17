@@ -113,7 +113,8 @@ export function normaliseIssue(raw, siteUrl = '') {
   };
 }
 
-const photoFiles = (attachments) =>
+/** The picture attachments shown for an issue, newest first. */
+export const photoFiles = (attachments) =>
   (attachments ?? [])
     .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
     .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
