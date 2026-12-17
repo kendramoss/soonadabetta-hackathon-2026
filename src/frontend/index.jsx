@@ -46,6 +46,7 @@ import { fitIn, imageSize } from '../lib/imageSize.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { columnsPerRow, isPhone, layoutFor, rowsOf } from '../lib/layout.js';
+import { placeZoom, spotAt, zoomLevels } from '../lib/zoom.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 
 // ── The layout follows the width the board really has (#231) ──
@@ -306,28 +307,90 @@ function ModalPhoto({ photo, active = true }) {
 ModalPhoto.takesActive = true;
 
 // Mobile: the board already shows a photo as wide as the phone, so opening it starts closer (#231).
-// The photo sits in a box that scrolls both ways: drag to look around, and zoom in or out.
-const ZOOMS = [1, 2, 3, 4.5];
-const zoomFrame = (h) => cached(`zf${h}`, () => ({ width: '100%', maxHeight: `${h}px`, overflow: 'auto', backgroundColor: 'color.background.neutral' }));
-const zoomPhoto = (z) => cached(`zp${z}`, () => ({ display: 'block', width: `${z * 100}%`, minWidth: `${z * 100}%`, padding: 'space.0' }));
+// Tap any spot to look at it; the zoom buttons stay on that spot.
+const MIDDLE = { x: 0.5, y: 0.5 };
+const TAP_CELLS = [0.1, 0.3, 0.5, 0.7, 0.9];
+// A see-through picture, so each tap area has a name for screen readers.
+const CLEAR = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const zoomFrame = (w, h) => cached(`zf${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', backgroundColor: 'color.background.neutral' }));
+const zoomWidth = (w) => cached(`zw${w}`, () => ({ width: `${w}px`, minWidth: `${w}px`, overflow: 'hidden' }));
+const tapLayer = (w, h) => cached(`tl${w}x${h}`, () => ({ position: 'relative', width: `${w}px`, height: `${h}px`, overflow: 'hidden' }));
+const tapCell = (w, h) =>
+  cached(`tc${w}x${h}`, () => ({ display: 'block', width: `${w}px`, minWidth: `${w}px`, height: `${h}px`, padding: 'space.0', backgroundColor: 'color.background.neutral.subtle' }));
+
+function ZoomedPhoto({ src, alt, frame, place, maxY, onSpot }) {
+  const cellW = frame.w / TAP_CELLS.length;
+  const cellH = frame.h / TAP_CELLS.length;
+  return (
+    <Box xcss={zoomFrame(frame.w, frame.h)}>
+      <Stack space="space.0">
+        <Box xcss={zoomFrame(frame.w, frame.h)}>
+          <Shift px={place.y} levels={shiftLevels(maxY)}>
+            <Box xcss={spacer(place.padY)} />
+            <Inline space="space.0">
+              <Box xcss={zoomWidth(place.padX)} />
+              {/* Only the part from x on is kept, held to its right edge: UI Kit has no offsets. */}
+              <Box xcss={zoomWidth(place.w - place.x)}>
+                <Inline alignInline="end">
+                  <Box xcss={zoomWidth(place.w)}>
+                    <Image src={src} alt={alt} width={`${place.w}px`} height={`${place.h}px`} />
+                  </Box>
+                </Inline>
+              </Box>
+            </Inline>
+          </Shift>
+        </Box>
+        <Shift px={frame.h} levels={shiftLevels(frame.h)}>
+          <Box xcss={tapLayer(frame.w, frame.h)}>
+            {TAP_CELLS.map((y, row) => (
+              <Inline key={y} space="space.0">
+                {TAP_CELLS.map((x, col) => (
+                  <Pressable key={x} xcss={tapCell(cellW, cellH)} onClick={() => onSpot({ x, y })}>
+                    <Image src={CLEAR} alt={`Look here: row ${row + 1}, column ${col + 1}`} width="1px" height="1px" />
+                  </Pressable>
+                ))}
+              </Inline>
+            ))}
+          </Box>
+        </Shift>
+      </Stack>
+    </Box>
+  );
+}
 
 function ZoomPhoto({ photo, index, count, onIndex }) {
   const [level, setLevel] = useState(1);
+  const [at, setAt] = useState(MIDDLE);
+  const { viewer } = useLayout();
   const { src, failed } = usePhoto(photo.id, true);
-  const height = Math.max(200, Math.round((SCREEN?.height || 700) * 0.55));
-  const go = (d) => {
+  const size = useMemo(() => (src ? imageSize(src) : null), [src]);
+  // Even heights: the photo is moved up in steps of 2 px. 0.5 of the screen leaves room for the popup's title and buttons.
+  const frame = { w: viewer, h: Math.round(Math.min(viewer * 1.25, Math.max(180, (SCREEN?.height || 700) * 0.5)) / 10) * 10 };
+  const whole = fitIn(size, frame.w, frame.h);
+  const levels = zoomLevels(whole, frame);
+  const place = placeZoom(whole, frame, levels[level], at);
+  const maxY = Math.max(0, Math.round(whole.h * levels.at(-1)) - frame.h);
+  const start = () => {
     setLevel(1);
+    setAt(MIDDLE);
+  };
+  const go = (d) => {
+    start();
     onIndex((index + d + count) % count);
+  };
+  const look = (point) => {
+    setAt(spotAt(place, frame, point));
+    if (level < 2) setLevel(2);
   };
   return (
     <Stack space="space.100">
-      {/* Above the photo, so the buttons stay under the thumb while the photo changes size. */}
+      {/* Above the photo, so the buttons never move while it changes size. */}
       <Inline space="space.100" alignBlock="center" spread="space-between">
         <Inline space="space.100" alignBlock="center">
-          <Button onClick={() => setLevel(level - 1)} isDisabled={!src || level === 0}>
+          <Button onClick={() => setLevel(Math.max(0, level - 1))} isDisabled={!src || level === 0}>
             Zoom out
           </Button>
-          <Button onClick={() => setLevel(level + 1)} isDisabled={!src || level === ZOOMS.length - 1}>
+          <Button onClick={() => setLevel(Math.min(levels.length - 1, level + 1))} isDisabled={!src || level === levels.length - 1}>
             Zoom in
           </Button>
         </Inline>
@@ -343,17 +406,14 @@ function ZoomPhoto({ photo, index, count, onIndex }) {
         ) : null}
       </Inline>
       {src ? (
-        // A new photo is a new box, so it starts from its own top left corner.
-        <Box key={photo.id} xcss={zoomFrame(height)}>
-          <Pressable xcss={zoomPhoto(ZOOMS[level])} onClick={() => setLevel(level === 0 ? 1 : 0)}>
-            <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
-          </Pressable>
-        </Box>
+        <Inline alignInline="center">
+          <ZoomedPhoto src={src} alt={`Photo: ${photo.name}`} frame={frame} place={place} maxY={maxY} onSpot={look} />
+        </Inline>
       ) : (
         <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
       )}
       <Text size="small" color="color.text.subtle">
-        {level ? 'Drag to look around. Tap for the whole photo.' : 'Tap the photo to look closer.'}
+        Tap the spot you want to see closer.
       </Text>
     </Stack>
   );

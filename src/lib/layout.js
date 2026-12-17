@@ -54,6 +54,7 @@ export function layoutFor(frame, screen) {
     header: content >= FIELDS_IN_A_ROW ? 'row' : 'stack',
     shortTabs: content < 520,
     help: Math.min(380, content - 40),
+    viewer: Math.min(600, Math.floor((given - 56) / 2) * 2), // the photo viewer's width, inside the popup's own edges
   };
 }
 
