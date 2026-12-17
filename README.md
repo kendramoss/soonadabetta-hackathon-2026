@@ -204,6 +204,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **A gate, not a reminder.** Take the turn stays locked until each Must know item is ticked. The same rule applies when the turn is taken through Rovo or MCP.
 - **Colour only where it means something.** Red and amber are for safety and line status; everything else is plain text, so a stopped line stands out.
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
+- **Fits the space it has.** The board follows the width of its window: two panels on a wide screen, a slimmer right panel when Jira's sidebar is open, one column when it is narrow. Photos come first at every size, and a half-written comment stays put while the window is resized.
 - **Plain English.** Short sentences and no jargon, for supervisors who read English as a second language.
 - **Works without AI.** The ranking is plain rules, so the board works the same when Rovo is off.
 - **Comments land on the right shift.** A comment written in the first 45 minutes of a shift, while the outgoing supervisor is finishing up, goes with the handover they just gave.
@@ -279,7 +280,18 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **New issues show at once.** Jira's search can miss a new issue for minutes, longer in a new project. For a day, the app reads the issues it created by ID and adds them to the search results.
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
-- **Tested.** 185 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
+- **Tested.** 195 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+
+**The work behind it** (as of 17 December 2026)
+
+The numbers are from this repository.
+
+- **195 automated tests**, run with one command, `npm test`.
+- **197 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
+- **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
+- **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview, looking for anything that spills out of its box. From 300 pixels up, nothing does.
+- **Small things, on purpose.** "23:00–07:00" never breaks across two lines. The photo on show stays on show when the window changes size. Only the slide on show is read out by a screen reader.
 
 **Security**
 
@@ -339,7 +351,8 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Sign-off history, Must know settings, workflow checks | Works, deployed; tested on the demo site |
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
-| Mobile and voice input | Not yet |
+| Layout that follows the window, from a phone's width to a wide screen | Built; checked in a local preview, not yet in Jira on a phone |
+| Voice input | Not yet; a phone keyboard's own microphone can fill any box |
 
 ## Limits and what's next
 
@@ -349,7 +362,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis Works yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
 - Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
-- No mobile or voice input yet. Rough notes are typed, in Rovo chat or an MCP client.
+- The board has not been tested on a real phone yet, and Jira's phone app doesn't show it: use the phone's browser. There is no voice input of its own.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
 - Next: a handover per line; an import from common CMMS exports.
 

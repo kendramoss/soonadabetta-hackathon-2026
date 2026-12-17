@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { across, columnsPerRow, isPhone, layoutFor, rowsOf } from '../src/lib/layout.js';
+import { createKept } from '../src/lib/kept.js';
+
+const PC = { width: 1920, height: 1080 };
+const PHONE = { width: 375, height: 812 };
+
+test('a phone is told from a tablet or computer by the short side of its screen', () => {
+  assert.equal(isPhone(PHONE), true);
+  assert.equal(isPhone({ width: 932, height: 430 }), true); // held sideways
+  assert.equal(isPhone({ width: 768, height: 1024 }), false);
+  assert.equal(isPhone(PC), false);
+  assert.equal(isPhone(undefined), false);
+});
+
+test('layout: two panels on a wide window, a slimmer right panel when tighter, then one column', () => {
+  assert.deepEqual([layoutFor(1433, PC).twoPanels, layoutFor(1433, PC).part], [true, 360]);
+  assert.deepEqual([layoutFor(900, PC).twoPanels, layoutFor(900, PC).part], [true, 300]);
+  assert.deepEqual([layoutFor(768, PC).twoPanels, layoutFor(768, PC).part], [false, null]);
+});
+
+test('layout: at every width, the photo and both panels fit inside the page', () => {
+  for (let w = 280; w <= 2600; w += 1) {
+    const l = layoutFor(w, PC);
+    const page = Math.min(1240, w) - 32;
+    assert.ok(l.photo > 0 && l.photo + 34 + (l.twoPanels ? l.part + 24 : 0) <= page, `width ${w}`);
+    assert.ok(l.columns >= 1 && l.columns <= 4 && l.cards >= 1 && l.cards <= 3, `width ${w}`);
+    assert.ok(l.help <= page, `width ${w}`);
+  }
+});
+
+test('layout: a phone gets one column even when the browser shows Jira zoomed out', () => {
+  assert.equal(layoutFor(375, PHONE).twoPanels, false);
+  assert.equal(layoutFor(1200, PHONE).twoPanels, false);
+});
+
+test('layout: a phone held sideways gets a photo that fits its short side', () => {
+  const sideways = { width: 812, height: 375 };
+  assert.ok((layoutFor(812, sideways).photo * 3) / 4 <= 375);
+  assert.equal(layoutFor(812, PHONE).photo, layoutFor(812, sideways).photo); // some browsers never swap the two
+});
+
+test('layout: before the frame has a width, the screen stands in', () => {
+  assert.deepEqual(layoutFor(0, PHONE), layoutFor(375, PHONE));
+  assert.equal(layoutFor(0, undefined).twoPanels, true);
+});
+
+test('columns: as many as fit, never more than there are lines; big plants get rows of three', () => {
+  assert.equal(across(824, 196, 4), 4);
+  assert.equal(across(343, 196, 4), 1);
+  assert.equal(columnsPerRow(3, 4), 3);
+  assert.equal(columnsPerRow(7, 4), 3);
+  assert.equal(columnsPerRow(7, 2), 2);
+  assert.equal(columnsPerRow(0, 4), 1);
+});
+
+test('a list splits into rows', () => {
+  assert.deepEqual(rowsOf([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(rowsOf([], 3), []);
+});
+
+test('kept: what was typed is still there for a form built again, and a late save clears it', () => {
+  const kept = createKept();
+  assert.equal(kept.get('note:text', ''), '');
+  kept.set('note:text', 'Check dryer 2');
+  assert.equal(kept.get('note:text', ''), 'Check dryer 2'); // the rebuilt form
+  const seen = [];
+  const stop = kept.subscribe('note:text', (v) => seen.push(v));
+  kept.set('note:text', ''); // the first form's save finishing
+  stop();
+  kept.set('note:text', 'later');
+  assert.deepEqual(seen, ['']);
+});
+
+test('kept: closing a form forgets it, and leaves the others', () => {
+  const kept = createKept();
+  kept.set('add:title', 'Leak');
+  kept.set('note:text', 'Hello');
+  kept.forget('add:');
+  assert.equal(kept.get('add:title', ''), '');
+  assert.equal(kept.get('note:text', ''), 'Hello');
+});
