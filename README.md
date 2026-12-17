@@ -75,7 +75,7 @@ If your site already has a `PLANT` project, change the project key under Plant s
 - **Remembers past fixes.** When a machine breaks the same way again, the board shows how it was fixed last time.
 - **Where your team already works.** The same handover is on a Jira board, in Rovo chat, in Confluence, and in any AI agent that connects over MCP.
 
-It runs entirely on Atlassian, with no outside servers. Outside AI agents can connect only if a site admin turns that on. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
+It runs entirely on Atlassian, with no outside servers. If you choose to speak to the board, your browser's own speech service writes the words, and it may send your voice to the browser's maker. Outside AI agents can connect only if a site admin turns that on. *Vicis* is Latin for "a turn": *taking the turn* means accepting the handover and taking charge of the shift.
 
 **How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line. Nobody can take over until they have ticked each Must know item, and the same rule holds when an AI agent gives the briefing.
 
@@ -252,7 +252,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | Confluence REST | One page per handover, and known-fix pages found by machine and line label |
 | Forge storage (KVS) | Handovers, notes, read ticks, which Must know items an agent was sent for each person, the turn record, the sign-off history, Plant settings, the ID numbers of the demo issues, and for a day those of issues the app just created |
 
-No outside servers: the app declares no external network access, runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
+No outside servers: the app declares no external network access (speaking uses the browser's own speech service, outside the app; the popup says so), runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
 ```
 Jira (PLANT project)                      Vicis Works (Forge)
@@ -282,13 +282,13 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
-- **Tested.** 208 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 216 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **The work behind it** (as of 17 December 2026)
 
 The numbers are from this repository.
 
-- **208 automated tests**, run with one command, `npm test`.
+- **216 automated tests**, run with one command, `npm test`.
 - **197 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
 - **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
 - **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview, looking for anything that spills out of its box. From 300 pixels up, nothing does.
@@ -353,7 +353,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
 | Layout that follows the window, from a phone's width to a wide screen | Works on the demo site, checked in Jira at 1,113, 800 and 390 pixels wide; not yet tried on a real phone |
-| Voice input on a phone | Uses the phone keyboard's own microphone, and the board says so beside the comment and report boxes; not yet tried on a real phone |
+| Speaking to the board | Built, on `develop` only: say what you want done, check and change it, then the board does it. Fixed rules, not AI. Commands are English only, and photos and Plant settings are not covered. Tested with scripted speech; not yet tried with a real voice in Jira |
 
 ## Limits and what's next
 
@@ -363,7 +363,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 - Access is checked per project, not per issue. Vicis Works checks that a person can browse the plant project, then reads as the app. Plants that hide some issues with Jira issue security levels, or restrict known-fix pages in Confluence, should not rely on those limits inside Vicis Works yet ([#116](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/116)).
 - The Confluence handover page follows the space's permissions, not Jira's. Anyone who can view the plant's Confluence space can read the issue summaries and notes on it, even without access to the Jira project. Pick a space only the plant's people can see ([#194](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/194)).
 - Through an agent, the server checks that every Must know item was sent for that person and then named as read before the turn is taken, but it can't see the person say yes: it trusts the agent to ask. Rovo asks before any write; other MCP clients should be set to ask too.
-- The board has not been tested on a real phone yet, and Jira's phone app doesn't show it: use the phone's browser. Voice input is the phone keyboard's microphone; the board has no Speak button of its own.
+- The board has not been tested on a real phone yet, and Jira's phone app doesn't show it: use the phone's browser. Speaking needs a browser with a speech service, such as Chrome, Edge or Safari; elsewhere the popup lets you type the same words, and a phone keyboard's own microphone works in any box.
 - No real plant has used it yet. Every name, machine and incident in the demo is made up.
 - Next: a handover per line; an import from common CMMS exports.
 

@@ -42,6 +42,7 @@ import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, rowsOf } from '../lib/layout.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
+import { MicButton, VoicePopup } from './voice.jsx';
 import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased } from './photos.jsx';
 
 // What someone typed outlives the form it was typed in: see lib/kept.js.
@@ -1101,6 +1102,7 @@ function HelpContent({ width }) {
             <Stack space="space.050">
               <Strong>During your shift</Strong>
               <Text>New problem? Open problems, then New report.</Text>
+              <Text>Hands full? Tap the microphone and say what you want done.</Text>
               <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
             </Stack>
             <Stack space="space.050">
@@ -1131,7 +1133,7 @@ function HelpContent({ width }) {
 }
 
 /** Page title and help, at the top of the centred column on every screen of the board. */
-function PageHeader({ onAskVicis }) {
+function PageHeader({ onAskVicis, onSpeak }) {
   const [open, setOpen] = useState(false);
   const { header, help } = useLayout();
   // One row, or the buttons under the title: the same elements, so an open help panel stays open.
@@ -1139,6 +1141,7 @@ function PageHeader({ onAskVicis }) {
     <Inline spread="space-between" alignBlock="center" space="space.200" rowSpace="space.150" shouldWrap={header === 'stack'}>
       <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
       <Inline space="space.100" alignBlock="center">
+        {onSpeak ? <MicButton onClick={onSpeak} /> : null}
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
         isOpen={open}
@@ -1589,7 +1592,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, status = null }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, status = null, asked = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const { twoPanels, mobile, content, read } = useLayout();
   const { lane, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
@@ -1609,6 +1612,12 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     setFocusKey(0);
     setFormKey((k) => k + 1);
   };
+  // Asked for by voice (#232): the same filters, set from outside.
+  useEffect(() => {
+    if (!asked) return;
+    reset(asked.find);
+    setTool(asked.find.text ? 'search' : 'filter');
+  }, [asked]);
   const sorted = sortItems(items, by);
   const finding = !!(find.text.trim() || find.line || find.kind);
   const matching = finding ? filterItems(sorted, find) : [];
@@ -1795,7 +1804,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   );
 }
 
-function App({ onAskVicis }) {
+function App({ onAskVicis, onSpeak }) {
   const { twoPanels, mobile, shortTabs } = useLayout();
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
@@ -1805,6 +1814,11 @@ function App({ onAskVicis }) {
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
+  const [speaking, setSpeaking] = useState(false); // the voice popup (#232)
+  const [spoken, setSpoken] = useState([]); // what it did before it closed itself
+  const [tabAt, setTabAt] = useState(null); // the tab on show, once one was picked
+  const [asked, setAsked] = useState(null); // { find }: what voice asked the Problems tab to show
+  const problemSaid = useRef(null); // the last error in words, for the voice popup
   const saving = useRef({}); // the read tick being saved, so the next one waits for it
   const [adding, setAddingNow] = useState(null); // { line, n }: the line to start Add an item on; n remounts the form
   // Opening or closing the form starts it clean: its kept answers and photos go.
@@ -1863,6 +1877,7 @@ function App({ onAskVicis }) {
       const message = friendly(label, err);
       // Retrying can't fix a refused permission or a bad input.
       const retry = form || userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
+      problemSaid.current = message;
       setError({ message, retry });
       return null;
     } finally {
@@ -1936,6 +1951,11 @@ function App({ onAskVicis }) {
     };
     onAskVicis(() => ask);
   }, [rovoReady, shiftName]);
+
+  const canSpeak = hasBrief && !data?.needsSetup;
+  useEffect(() => {
+    onSpeak(canSpeak ? () => () => setSpeaking(true) : null);
+  }, [canSpeak]);
 
   // A reader who picked a language sees the notes in it without pressing Translate each visit.
   // Once per shift and language the server asks the AI; after that it comes from its cache.
@@ -2122,12 +2142,13 @@ function App({ onAskVicis }) {
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
   const createItem = async ({ photos = [], ...item }) => {
     const result = await run('createItem', item, 'reporting the problem', { form: true });
-    if (!result) return;
+    if (!result) return null;
     const { saved } = await addPhotos(result.key, photos);
     setAdding(null);
     setAdded({ ...result, photos: saved });
     // The Open problems tab is live, so the new card shows once this shift is read again.
     loadCurrent();
+    return result;
   };
   const saveSettings = async (settings) => {
     const result = await run('saveSettings', settings, 'saving Plant settings', { form: true });
@@ -2162,6 +2183,7 @@ function App({ onAskVicis }) {
     const result = await save;
     if (!result) setData(flip(!read));
     else if (saving.current.last === save) setData((d) => ({ ...d, myReads: result.myReads }));
+    return !!result;
   };
 
   // Every open item once, in the board's order: Must know first, then the rest.
@@ -2310,7 +2332,7 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} asked={asked} />
             </Stack>
           }
           act={
@@ -2443,6 +2465,93 @@ function App({ onAskVicis }) {
     },
   ];
 
+  const startTab = data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0;
+  const openTab = (index) => {
+    setTabAt(index);
+    // End of shift and Open problems both show this shift so far: read it again when it's over a minute old.
+    if (['end', 'lines'].includes(tabs[index]?.id) && busy !== 'currentShift' && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) loadCurrent();
+    // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
+    if (tabs[index]?.id === 'end') readNotes();
+    // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
+    if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
+      invoke('setupStatus')
+        .then((r) => setData((d) => ({ ...d, setup: r.setup })))
+        .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
+    }
+  };
+  const openTabId = (id) => openTab(tabs.findIndex((t) => t.id === id));
+
+  // ── Voice (#232): the popup's rules read this, and each thing said is done by the same functions
+  // the buttons use, so Jira's permissions and the read-and-sign check apply in the same way. ──
+  const speakItems = [...new Map([...lineItems, ...openItems].map((i) => [i.key, i])).values()];
+  const mine = taken && !!data.me && brief.acknowledgement?.accountId === data.me;
+  const voiceBoard = {
+    projectKey: data.settings?.projectKey ?? mustKnow[0]?.key?.replace(/-\d+$/, '') ?? speakItems[0]?.key?.replace(/-\d+$/, '') ?? 'PLANT',
+    items: speakItems.map((i) => ({ key: i.key, summary: i.summary, machine: i.machine ?? '', line: i.line ?? '' })),
+    machines: [...new Set(speakItems.map((i) => i.machine).filter(Boolean))],
+    lines: plantLines,
+    mustKnow: mustKnow.map((i) => i.key),
+    reads: [...myReads],
+    taken,
+    mine,
+    canAsk: !!rovoReady,
+  };
+  const VOICE = {
+    comment: async (a) => (await saveNote({ text: a.text, issueKey: a.issueKey })) && `Comment added to ${a.issueKey}.`,
+    note: async (a) => (await saveNote({ text: a.text })) && 'Comment saved for the next shift.',
+    report: async (a) => {
+      const made = await createItem(a.report);
+      return made && `${made.key} reported on ${made.line}.`;
+    },
+    read: async (a) => (await toggleRead(a.issueKey, true)) && `${a.issueKey} marked as read.`,
+    turn: async () => {
+      const result = await run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn');
+      apply('acknowledge')(result);
+      return result && 'You have the turn.';
+    },
+    back: async () => {
+      const result = await run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn');
+      apply('giveBackTurn')(result);
+      return result && 'You gave the turn back.';
+    },
+    refresh: async () => {
+      const result = await run('regenerate', undefined, 'checking Jira again');
+      apply('regenerate')(result);
+      return result && 'Jira checked again.';
+    },
+    show: (a) => {
+      openTabId('lines');
+      setAsked({ find: a.find });
+      return 'Shown on Open problems.';
+    },
+    tab: (a) => {
+      openTabId(a.tab);
+      return 'Opened.';
+    },
+    draft: () => {
+      openTabId('end');
+      draftNote();
+      return 'The draft opens on End of shift.';
+    },
+    ask: async (a) => {
+      setWatchNotesUntil(Date.now() + 15 * 60 * 1000);
+      await rovo.open({ ...VICIS, prompt: a.text });
+      return 'Vicis opens beside the board.';
+    },
+  };
+  const voiceDo = async (action) => {
+    problemSaid.current = null;
+    try {
+      const said = await VOICE[action?.kind]?.(action);
+      if (said) return { ok: true, message: said };
+    } catch (err) {
+      problemSaid.current = friendly('doing what was said', err);
+    }
+    // The popup shows the problem, so the board doesn't show it a second time.
+    setError(null);
+    return { ok: false, message: problemSaid.current ?? "That didn't work. Try again, or do it on the board." };
+  };
+
   return (
     <Stack space="space.300">
       <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -2462,24 +2571,32 @@ function App({ onAskVicis }) {
 
       {problem}
 
+      {spoken.length ? (
+        <SectionMessage appearance="success" title="Done">
+          {spoken.map((m, i) => (
+            <Text key={i}>{m}</Text>
+          ))}
+        </SectionMessage>
+      ) : null}
+
+      {speaking ? (
+        <VoicePopup
+          board={voiceBoard}
+          onDo={voiceDo}
+          onClose={(did) => {
+            setSpeaking(false);
+            setSpoken(did);
+          }}
+        />
+      ) : null}
+
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
       <Tabs
         id="vicis-views"
         shouldUnmountTabPanelOnChange={false}
-        defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
-        onChange={(index) => {
-          // End of shift and Open problems both show this shift so far: read it again when it's over a minute old.
-          if (['end', 'lines'].includes(tabs[index]?.id) && busy !== 'currentShift' && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) loadCurrent();
-          // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
-          if (tabs[index]?.id === 'end') readNotes();
-          // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
-          if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
-            invoke('setupStatus')
-              .then((r) => setData((d) => ({ ...d, setup: r.setup })))
-              .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
-          }
-        }}
+        selected={tabAt ?? startTab}
+        onChange={openTab}
       >
         <TabList>
           {tabs.map((t) => (
@@ -2499,10 +2616,11 @@ function App({ onAskVicis }) {
 /** The page frame: the header on every screen, with Ask Vicis once there is a handover to ask about. */
 function Root() {
   const [askVicis, setAskVicis] = useState(null);
+  const [speak, setSpeak] = useState(null);
   return (
     <Stack space="space.300">
-      <PageHeader onAskVicis={askVicis} />
-      <App onAskVicis={setAskVicis} />
+      <PageHeader onAskVicis={askVicis} onSpeak={speak} />
+      <App onAskVicis={setAskVicis} onSpeak={setSpeak} />
       {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
       <Inline alignInline="center">
         <Text size="small" color="color.text.subtlest">

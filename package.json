@@ -7,7 +7,7 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test --experimental-test-module-mocks tests/*.test.js",
-    "build:viewer": "esbuild src/viewer/viewer.js --bundle --minify --target=es2021 --legal-comments=none --outfile=static/viewer/viewer.js",
+    "build:pages": "esbuild src/viewer/viewer.js src/voice/voice.js --bundle --minify --target=es2021 --legal-comments=none --entry-names=[name]/[name] --outbase=src --outdir=static",
     "lint": "forge lint",
     "deploy": "forge deploy",
     "seed": "node scripts/seed.mjs"

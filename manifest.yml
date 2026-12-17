@@ -389,9 +389,12 @@ resources:
     path: src/frontend/issuePhotos.jsx
   - key: icons
     path: static/icons
-  # The photo viewer's own page (#231). viewer.js is built from src/viewer by `npm run build:viewer`.
+  # The photo viewer's own page (#231). viewer.js is built from src/viewer by `npm run build:pages`.
   - key: viewer
     path: static/viewer
+  # The voice popup's own page (#232). voice.js is built from src/voice by `npm run build:pages`.
+  - key: voice
+    path: static/voice
 
 permissions:
   scopes:
