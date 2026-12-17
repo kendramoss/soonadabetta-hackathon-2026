@@ -351,7 +351,7 @@ If Vicis Works can't reach Jira, the check lets the transition through: Vicis Wo
 | Sign-off history, Must know settings, workflow checks | Works, deployed; tested on the demo site |
 | Tidy my comment, Draft handover | Works, deployed; written by fixed rules |
 | Reading the handover in another language | Works in Rovo chat (Ask Vicis) or your own agent; not on the board |
-| Layout that follows the window, from a phone's width to a wide screen | Built; checked in a local preview, not yet in Jira on a phone |
+| Layout that follows the window, from a phone's width to a wide screen | Works on the demo site, checked in Jira at 1,113, 800 and 390 pixels wide; not yet tried on a real phone |
 | Voice input | Not yet; a phone keyboard's own microphone can fill any box |
 
 ## Limits and what's next
