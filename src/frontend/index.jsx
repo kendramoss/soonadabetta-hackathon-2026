@@ -1592,7 +1592,7 @@ function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, status = null, asked = null }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, asked = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const { twoPanels, mobile, content, read } = useLayout();
   const { lane, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
@@ -1692,7 +1692,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
       {mobile ? (
         <Inline space="space.100" alignBlock="center" spread="space-between">
           <Text size="small" color="color.text.subtle">
-            {status}
+            {live ? '' : 'Loading…'}
           </Text>
           <Inline space="space.100">
             <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
@@ -1805,7 +1805,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
 }
 
 function App({ onAskVicis, onSpeak }) {
-  const { twoPanels, mobile, shortTabs } = useLayout();
+  const { shortTabs } = useLayout();
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
@@ -2217,7 +2217,6 @@ function App({ onAskVicis, onSpeak }) {
     setAdding({ line, n: Date.now() });
   };
 
-  const liveText = live ? `Live from Jira, ${formatTime(live.generatedAt, tz)}` : 'Loading…';
   const tabs = [
     {
       id: 'start',
@@ -2319,11 +2318,6 @@ function App({ onAskVicis, onSpeak }) {
                   </Text>
                 </SectionMessage>
               ) : null}
-              {mobile ? null : (
-                <Text size="small" color="color.text.subtle">
-                  {liveText}
-                </Text>
-              )}
               {!live && brief.storedTrim?.dropped ? (
                 <Text size="small" color="color.text.subtle">
                   {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
@@ -2332,7 +2326,7 @@ function App({ onAskVicis, onSpeak }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} status={liveText} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} asked={asked} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} asked={asked} />
             </Stack>
           }
           act={
