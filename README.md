@@ -40,7 +40,7 @@ It runs entirely on Atlassian, with no outside servers. If you choose to speak t
 
 **How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line. The app records a takeover only after each Must know item is marked as read, and the same rule holds when an AI agent gives the briefing.
 
-![The Shift Board on the demo plant: two of three Must know items are ticked as read, so Take the turn is still locked](docs/screenshots/shift-board.png)
+![The Shift Board on the demo plant: two of the five Must know items are ticked as read (the oil leak is card 4), so Take the turn is still locked](docs/screenshots/shift-board.png)
 
 **Try it:** [how to install and use it](#how-to-install-and-use-it). Ask Vicis needs Rovo; the board works without it. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, a `SKILL.md` for agents, and eligible for Runs on Atlassian.
 
@@ -75,6 +75,8 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 1. Open **Apps → Vicis Works · Shift Board**. On **Start of shift**, read the *Happened before* box under Moulder-07.
 2. Open the Moulder-07 issue in Jira and click **Happened before?** under Details: the same history, where maintenance works.
 3. Click **Ask Vicis** and type *Has Moulder-07 overheated before?* Or describe it in your own words, such as *the moulder on Line 3 is running too hot again*.
+
+<img src="docs/screenshots/vicis-answer.png" alt="Vicis in Rovo chat, asked if Moulder-07 has overheated before: the open issues, the earlier incidents with how they were fixed, and two linked Confluence pages" width="420">
 
 ### 2. A safety leak carried across shifts
 
@@ -159,7 +161,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **MCP tools.** The same eight actions for any agent (see [below](#the-handover-for-any-agent-mcp)).
 - **Set up demo data.** One click on a fresh site creates a demo plant in the viewer's own time zone (Jira project, 12 issues, Confluence pages).
 
-![A saved handover in Confluence: line status, the Must know issues and their latest notes](docs/screenshots/confluence-handover.png)
+![A saved handover in Confluence: line status, the Must know issues with their latest comments, and the notes from the outgoing supervisor](docs/screenshots/confluence-handover.png)
 
 ## User experience: designed for the floor
 
@@ -200,6 +202,8 @@ Vicis Works is built to be run by agents as well as people. Its eight actions ar
 | `draft-handover` | Drafts the outgoing supervisor's handover from this shift's Jira work, citing each issue. Saves nothing: the person edits it and posts it with `leave-handover-note` |
 | `format-note` | Returns a note tidied into the Vicis Works note format by fixed rules, plus the format, so the agent can improve the wording with its own AI. Saves nothing |
 | `write-up-report` | Turns rough notes into a templated Jira item. The first call only shows a preview. It saves when the agent calls again with `confirmed: true`, which agents are told to do only after the person says yes |
+
+![A draft agent in Rovo Studio using three of these tools: asked to brief on the last shift, it lists the Must know items with links to the Jira issues](docs/screenshots/studio-agent.png)
 
 Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. A skill file, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:
 
