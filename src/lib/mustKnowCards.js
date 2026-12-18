@@ -31,15 +31,6 @@ export function nextUnread(keys, reads, key) {
   return key;
 }
 
-/** The card the board shows next, for "Next:" in Your part: the one on show if unread, else the one after a tick. */
-export function upNext(keys, reads, key) {
-  if (!keys.length) return null;
-  const here = keys.includes(key) ? key : openingKey(keys, reads);
-  if (!reads.has(here)) return here;
-  const next = nextUnread(keys, reads, here);
-  return reads.has(next) ? null : next;
-}
-
 /** Keys read now that weren't before: a tick here, by voice, or from another screen. */
 export function newlyRead(before, after) {
   if (!before) return [];

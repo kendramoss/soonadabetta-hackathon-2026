@@ -41,7 +41,7 @@ import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
-import { keepPlace, newlyRead, nextUnread, openingKey, upNext } from '../lib/mustKnowCards.js';
+import { keepPlace, newlyRead, nextUnread, openingKey } from '../lib/mustKnowCards.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 import { MicButton, VoicePopup } from './voice.jsx';
 import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased, HIDDEN_CELL, cellShare, round } from './photos.jsx';
@@ -1229,7 +1229,11 @@ function KnowList({ items }) {
   );
 }
 
-function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads, upNextKey }) {
+// The bar, with its count to the right.
+const barBox = xcss({ flexGrow: 1, minWidth: '0' });
+const barText = xcss({ flexShrink: 0 });
+
+function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
   const ack = brief.acknowledgement;
   const total = items.length;
   const known = items.filter((i) => reads.has(i.key));
@@ -1262,15 +1266,16 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
     <Stack space="space.200">
       {total ? (
         <Stack space="space.075">
-          <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items read`} />
-          <Strong>{next ? `${done} of ${total} read` : `All ${total} read`}</Strong>
+          <Inline space="space.150" alignBlock="center">
+            <Box xcss={barBox}>
+              <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items checked`} />
+            </Box>
+            <Box xcss={barText}>
+              <Strong>{next ? `${done} of ${total} checked` : `All ${total} checked`}</Strong>
+            </Box>
+          </Inline>
           {/* In one column the cards are below this: a box that grew with each tick would push them down mid-read. */}
           {twoPanels ? <KnowList items={known} /> : null}
-          {twoPanels && next ? (
-            <Text size="small" color="color.text.subtle">
-              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {whole((items.find((i) => i.key === upNextKey) ?? next).summary)}
-            </Text>
-          ) : null}
         </Stack>
       ) : null}
       <LoadingButton appearance="primary" shouldFitContainer onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || done < total}>
@@ -1372,8 +1377,8 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
  * It sits in the right panel, above Take the turn. Its place and the arrows (< 2 of 5 >) are beside
  * the heading, so they don't jump as cards of other heights come in. A tick (here, by voice or on another
  * screen) shows the card green for a moment, then the next unread one. Next works without a tick, to
- * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so "Next:" in Your
- * part can name the same card.
+ * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so it
+ * holds when the window is resized.
  */
 function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
   const keys = items.map((i) => i.key);
@@ -1562,6 +1567,8 @@ const kindButton = xcss({
   backgroundColor: 'elevation.surface',
   ':hover': { backgroundColor: 'elevation.surface.hovered' },
 });
+// A line's title on the board, which opens the line.
+const lineTitle = xcss({ padding: 'space.0', borderRadius: '4px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
 // Cards side by side when one line or a search is shown.
 const cardCell = (n) => cached(`card${n}`, () => ({ width: `${Math.floor(100 / n)}%`, maxWidth: `${Math.floor(100 / n)}%`, minWidth: '0' }));
 const NO_FILTER = { text: '', line: '', kind: '' };
@@ -1806,9 +1813,10 @@ const SORT_OPTIONS = SORTS.map((o) => ({ label: o.label, value: o.id }));
 
 /**
  * Search, filters, sort and New report, for every line or (without `lines`) for one line on its own.
+ * `onBack` puts Back to the left of the search.
  * UI Kit's fields keep their own value, so a filter set from elsewhere remounts this with a new `key`.
  */
-function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, isDisabled, live, start = null }) {
+function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, onBack = null, isDisabled, live, start = null }) {
   const { mobile } = useLayout();
   const [tool, setTool] = useState(start); // mobile: 'search', 'filter' or 'sort' while its fields are open
   const [focusKey, setFocusKey] = useState(0);
@@ -1872,7 +1880,13 @@ function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, isD
   if (!mobile) {
     return (
       <Inline space="space.200" alignBlock={fields === 'row' ? 'center' : 'start'} spread="space-between">
-        <Box xcss={toolFields}>{fieldsRow}</Box>
+        {/* The fields keep their place whether Back shows or not, so a search half typed stays typed. */}
+        <Box xcss={toolFields}>
+          <Inline space="space.100" alignBlock="center">
+            {onBack ? <BackButton onClick={onBack} /> : null}
+            <Box xcss={searchField}>{fieldsRow}</Box>
+          </Inline>
+        </Box>
         {newReport}
       </Inline>
     );
@@ -1882,9 +1896,13 @@ function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, isD
     <Stack space="space.100">
       {newReport ? <Box paddingBlockEnd="space.100">{newReport}</Box> : null}
       <Inline space="space.100" alignBlock="center" spread="space-between">
-        <Text size="small" color="color.text.subtle">
-          {live ? '' : 'Loading…'}
-        </Text>
+        {onBack ? (
+          <BackButton onClick={onBack} />
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            {live ? '' : 'Loading…'}
+          </Text>
+        )}
         <Inline space="space.100">
           <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
             <Icon glyph="search" label="Search" />
@@ -1940,28 +1958,26 @@ const BackButton = ({ onClick }) => (
   </Button>
 );
 
-/** One line's problems, opened with See all: its own search, type and sort. The board keeps its own. */
+/** One line's problems, opened with its title or See all: its own search, type and sort. The board keeps its own. */
 function LineView({ name, line, items, machines, opened, cards, fields, onBack, onReport, isDisabled, live }) {
   const [find, setFind] = useState({ ...NO_FILTER, ...opened.find, line: '' });
   const [by, setBy] = useState(opened.by);
   const all = items.filter((i) => i.line === name);
   const matching = filterItems(sortItems(all, by), find);
   const some = !!(find.text.trim() || find.kind);
-  const names = machineNames(machines?.map(cap));
+  const names = machineNames(machines?.map(cap), Infinity); // all of them: there is room here
   return (
     <Stack space="space.200">
-      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} isDisabled={isDisabled} live={live} start={opened.start} />
-      <Inline space="space.150" alignBlock="center" shouldWrap>
-        <BackButton onClick={onBack} />
-        <Stack>
-          <Inline space="space.100" alignBlock="center">
-            <Strong>{names || name}</Strong>
-            {line ? <LineTag line={line} /> : null}
-          </Inline>
-          <Text size="small" color="color.text.subtle">
+      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} onBack={onBack} isDisabled={isDisabled} live={live} start={opened.start} />
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Strong>{names || name}</Strong>
+        {line ? <LineTag line={line} /> : null}
+        {/* In its own box: next to a Strong, a Text gets a top margin and sits lower than the row. */}
+        <Box>
+          <Text color="color.text.subtle">
             {[names && name, some ? `${matching.length} of ${all.length} open` : `${all.length} open`].filter(Boolean).join(' · ')}
           </Text>
-        </Stack>
+        </Box>
       </Inline>
       <FoundCards key={`${find.text}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={false} />
     </Stack>
@@ -2025,7 +2041,6 @@ function LaneRow({ columns, names, across, lane, height, column }) {
 function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, asked = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const { twoPanels, mobile, content, read } = useLayout();
-  const { lane, across, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile);
   const [find, setFind] = useState(NO_FILTER);
   const [by, setBy] = useState('urgent');
   const [bar, setBar] = useState({ n: 0, start: null }); // a new `n` remounts the search and filters
@@ -2034,6 +2049,9 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     setFind({ ...NO_FILTER, ...change });
     setBar((b) => ({ n: b.n + 1, start }));
   };
+  const finding = !!(find.text.trim() || find.line || find.kind);
+  const inLine = !!opened && names.includes(opened.line);
+  const { lane, across, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile, finding || inLine);
   const openLine = (line, more = {}) => setOpened({ line, find: {}, by, start: null, n: Date.now(), ...more });
   // Asked for by voice (#232): the same filters, set from outside.
   useEffect(() => {
@@ -2050,7 +2068,7 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   const columnHeight = (list) =>
     list.reduce((sum, i) => sum + 8 + cardHeight({ title: i.summary, detail: cardDetail(i, live, false), photo: !!i.photos?.length, before: !!i.seenBefore, also: (i.also ?? []).map((a) => a.summary) }, columnWidth), -8);
   const lineNamed = (name) => (lines ?? []).find((l) => l.line === name);
-  if (opened && names.includes(opened.line)) {
+  if (inLine) {
     return (
       <LineView
         key={opened.n}
@@ -2069,10 +2087,9 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     );
   }
   const sorted = sortItems(items, by);
-  const finding = !!(find.text.trim() || find.line || find.kind);
   const controls = (
     // Disabled while the form is open, so a second click can't clear what was typed.
-    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} isDisabled={isDisabled} live={live} start={bar.start} />
+    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} onBack={finding ? () => reset() : null} isDisabled={isDisabled} live={live} start={bar.start} />
   );
   if (finding) {
     const matching = filterItems(sorted, find);
@@ -2080,9 +2097,8 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
     return (
       <Stack space="space.200">
         {controls}
-        <Inline space="space.150" alignBlock="center" shouldWrap>
-          <BackButton onClick={() => reset()} />
-          <Strong>{[find.line && machineNames(machines[find.line]?.map(cap)), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Strong>{[find.line && machineNames(machines[find.line]?.map(cap), Infinity), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
           {lineNow ? <LineTag line={lineNow} /> : null}
         </Inline>
         {/* A problem reported twice is one card that names both (#225); the counts stay Jira's. */}
@@ -2094,14 +2110,18 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   const column = (c, style) => (
     <Box key={c.name} xcss={style}>
       <Stack space="space.100">
-        {/* People know the machines, not the line numbers, so the machines are the heading (#224). */}
+        {/* People know the machines, not the line numbers, so the machines are the heading (#224). It opens
+            the line, where every machine is named. */}
         <Inline space="space.100" alignBlock="start" spread="space-between">
-          <Stack>
-            <Strong>{machineNames(machines[c.name]?.map(cap)) || c.name}</Strong>
-            <Text size="small" color="color.text.subtle">
-              {[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}
+          <Pressable xcss={lineTitle} onClick={() => openLine(c.name)}>
+            <Text align="start" color="color.text.subtle">
+              {/* Weight, not Strong: Strong sets its own colour. */}
+              <Text as="span" weight="bold" color="color.text.accent.blue">
+                {machineNames(machines[c.name]?.map(cap)) || c.name}
+              </Text>
+              {`\u00a0· ${[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}`}
             </Text>
-          </Stack>
+          </Pressable>
           {c.line ? <LineTag line={c.line} /> : null}
         </Inline>
         {c.items.length ? (
@@ -2650,7 +2670,6 @@ function App({ onAskVicis, onSpeak }) {
                 timeZone={tz}
                 items={mustKnow}
                 reads={myReads}
-                upNextKey={twoPanels ? upNext(mustKnow.map((i) => i.key), myReads, cardKey) : null}
               />
               {aiOn ? (
                 <ReadInLanguage

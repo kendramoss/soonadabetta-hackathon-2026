@@ -45,4 +45,6 @@ test("a line's heading names its machines, three at most", () => {
   assert.equal(machineNames(['Conveyor-2']), 'Conveyor-2');
   assert.equal(machineNames(['A', 'B', 'C', 'D', 'E']), 'A, B, C +2 more');
   assert.equal(machineNames(undefined), '');
+  // Inside a line, every machine is named.
+  assert.equal(machineNames(['A', 'B', 'C', 'D', 'E'], Infinity), 'A, B, C, D, E');
 });

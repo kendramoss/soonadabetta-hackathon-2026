@@ -68,15 +68,16 @@ export function issueLayoutFor(frame, screen) {
 
 const LANE_GAP = 8;
 const NEW_REPORT = 130; // the New report button and the space before it
+const BACK = 100; // the Back button and the space after it
 
 /**
  * The Problems board in `width`, one column per line. Where every line fits, they share the row. Where
  * they don't, a phone gets a row to swipe, with columns `lane` wide, so part of the next line shows at
  * the edge; a wider window gets `across` whole columns, moved with the arrows under them.
  */
-export function boardFor(width, lines, mobile = false) {
+export function boardFor(width, lines, mobile = false, back = false) {
   const whole = mobile ? 1 : Math.max(1, Math.floor((width + LANE_GAP) / (250 + LANE_GAP)));
-  const room = mobile ? width : width - NEW_REPORT;
+  const room = mobile ? width : width - NEW_REPORT - (back ? BACK : 0); // for the search and filters
   const fit = lines <= whole;
   return {
     lane: !fit && mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : null,
