@@ -7,7 +7,7 @@
 - **What's new:** The same confirmation rule applies when an AI agent gives the briefing. The app itself refuses to record the takeover until every Must know item is marked as confirmed.
 - **What it remembers:** When a machine fails the same way again, the board shows how often it has happened in the last 120 days and how it was fixed last time.
 - **How it decides what comes first:** Fixed rules, not AI, so the same data always gives the same list. The app uses no servers outside Atlassian, and outside AI agents can connect only if a site admin allows it.
-- **What works today:** The handover builds itself when a shift ends and is saved to Confluence. The app also has eight MCP tools, 223 automated tests, and a demo plant with 12 Jira issues, set up in one click.
+- **What works today:** The handover builds itself when a shift ends and is saved to Confluence. The app also has eight MCP tools, 301 automated tests, and a demo plant with 12 Jira issues, set up in one click.
 
 ## Inspiration
 
@@ -69,7 +69,9 @@ Vicis Works is one Forge app. The Jira board, the Rovo agent and the MCP tools s
 
 These numbers are from our repository on 18 December 2026.
 
-- **223 automated tests** cover shift times, ranking, permissions, sign-off, the layout and the voice commands.
+- **301 automated tests** cover shift times, ranking, permissions, sign-off, the layout and the voice commands. All of them pass before each release.
+- **AI is checked before anything is saved.** When AI writes up a note or a report, the app compares it with what the person wrote. If it adds a number, time or issue the person didn't give, it is refused and nothing is saved.
+- **Nothing leaves Atlassian.** The app calls no outside service. Its data stays in Forge storage, Jira and Confluence on your own site.
 - **216 issues closed** since 7 December. We write down the problems we find while testing, even small ones.
 - **45 open problems at once.** We filled the demo plant with 54 extra made-up issues. That showed faults a tidy demo hides, such as moulder-7 and moulder-07 counted as two machines.
 - **672 layouts measured.** We resized seven views of the board, from a wide screen down to a phone’s width. Photos stay first, and a half-written comment stays put.

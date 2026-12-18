@@ -4,4 +4,4 @@
 
 **Runs on Atlassian.** All data stays in Forge storage, Jira and Confluence, with no outside servers.
 
-**Tested.** 223 automated tests, run before each release.
+**Tested.** 301 automated tests, run before each release.
