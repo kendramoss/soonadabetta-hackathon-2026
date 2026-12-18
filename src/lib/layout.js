@@ -68,26 +68,46 @@ export function issueLayoutFor(frame, screen) {
 
 const LANE_GAP = 8;
 const NEW_REPORT = 130; // the New report button and the space before it
+const BACK = 100; // the Back button and the space after it
 
 /**
- * The Problems board in `width`, one column per line in a single row that scrolls sideways. `lane` is
- * a column's width, or null where every line fits and they share the row. Where they don't fit, part
- * of the next line always shows at the edge, so it's clear there is more.
+ * The Problems board in `width`, one column per line. Where every line fits, they share the row. Where
+ * they don't, a phone gets a row to swipe, with columns `lane` wide, so part of the next line shows at
+ * the edge; a wider window gets `across` whole columns, moved with the arrows under them.
  */
-export function boardFor(width, lines, mobile = false) {
+export function boardFor(width, lines, mobile = false, back = false) {
   const whole = mobile ? 1 : Math.max(1, Math.floor((width + LANE_GAP) / (250 + LANE_GAP)));
-  const peek = Math.floor((width - whole * LANE_GAP) / (whole + 0.4) / STEP) * STEP;
-  const room = mobile ? width : width - NEW_REPORT;
+  const room = mobile ? width : width - NEW_REPORT - (back ? BACK : 0); // for the search and filters
+  const fit = lines <= whole;
   return {
-    lane: lines <= whole ? null : mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : Math.min(300, peek),
+    lane: !fit && mobile ? Math.min(300, Math.round((width * 0.82) / STEP) * STEP) : null,
+    across: !fit && !mobile ? whole : null,
     cards: across(width, 196, width >= 1000 ? 4 : 3), // cards side by side in a search
     fields: room >= 520 ? 'row' : room >= (mobile ? 420 : 340) ? 'pairs' : 'stack',
   };
 }
 
-/** Split a list into rows of `n`. */
-export function rowsOf(list, n) {
-  const rows = [];
-  for (let i = 0; i < list.length; i += n) rows.push(list.slice(i, i + n));
-  return rows;
+/**
+ * Put a list into `n` columns, each item in the column that is shortest so far (#248). The first `n`
+ * stay in order across the top, and adding to the end of the list never moves what is already placed.
+ */
+export function columnsOf(list, n, heightOf, gap = LANE_GAP) {
+  const columns = Array.from({ length: n }, () => []);
+  const tall = new Array(n).fill(0);
+  for (const item of list) {
+    const at = tall.indexOf(Math.min(...tall));
+    columns[at].push(item);
+    tall[at] += heightOf(item) + gap;
+  }
+  return columns;
+}
+
+/**
+ * About how tall a problem's card is, in px. UI Kit can't measure one, so this counts its lines: the
+ * sizes are from the cards in Jira. `width` is the card's, with its padding.
+ */
+export function cardHeight({ title = '', detail = '', photo = false, before = false, also = [] }, width) {
+  const inside = Math.max(120, width - 26);
+  const lines = (text, px) => Math.max(1, Math.ceil((text.length * px) / inside));
+  return 82 + lines(title, 6.4) * 20 + lines(detail, 5.8) * 16 + (photo ? inside * 0.75 + 45 : 0) + (before ? 22 : 0) + also.reduce((sum, t) => sum + 8 + lines(`May be the same problem: PLANT-000 ${t}`, 5.8) * 16, 0);
 }

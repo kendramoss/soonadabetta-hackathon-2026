@@ -86,7 +86,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
 2. Tick **I've read** on each Must know card. The bar on the right fills, and each tick adds what to do about that item.
-3. Click **Take the turn**, on the right or under the last card. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+3. Click **Take the turn**, under the cards. The board records who took over and when; a turn taken by mistake can be given back by the same person.
 
 ![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
 
@@ -97,7 +97,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **What Vicis Works shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
 1. On **Start of shift** or **Open problems**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
-2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift.
+2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift. Click a count, such as *no update yet*, to see only those.
 3. Click **Draft handover**, change anything you want, then **Post handover**. Nothing is posted until you click.
 
 ### 4. Rough notes into a clear report
@@ -147,7 +147,7 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 - **Shift Board**, in four tabs, one per job:
   - **Start of shift:** photos from the floor first, then the **3 things you must know**, plus any other open safety or line-down item. The incoming supervisor ticks each card as read. On the right, a bar fills and each tick adds what to do about that item, copied from the Jira issue. **Take the turn** unlocks once every card is ticked. Below are the comments the last shift left and what it **fixed**. A turn taken by mistake can be given back by the person who took it.
-  - **Open problems:** one column per production line in a row that scrolls sideways, headed by its machines, with its most urgent problems. Every open safety or line-down item always shows, and **See all** lists the rest of that line. Search by machine, key or word, filter by line or type, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **New report** raises a new one, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
+  - **Open problems:** one column per production line, headed by its machines, with its most urgent problems. Every open safety or line-down item always shows, and the line's title or **See all** opens that line on its own, with every machine named and its own search, type and sort. Arrows under the columns move to the other lines; on a phone, swipe. Search by machine, key or word, filter by line or type, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **New report** raises a new one, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
   - **End of shift:** photos, this shift so far, and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
   - **Settings:** when Jira was last checked, **Check Jira again**, and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
 - **Plant memory.** When a machine has had the same problem in the last 120 days (same machine, same kind, and titles that describe the same fault), the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
@@ -249,13 +249,13 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
-- **Tested.** 216 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 217 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **The work behind it** (as of 17 December 2026)
 
 The numbers are from this repository.
 
-- **216 automated tests**, run with one command, `npm test`.
+- **223 automated tests**, run with one command, `npm test`.
 - **206 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
 - **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
 - **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview, looking for anything that spills out of its box. From 300 pixels up, nothing does.

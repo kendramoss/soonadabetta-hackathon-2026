@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { across, boardFor, isPhone, issueLayoutFor, layoutFor, rowsOf } from '../src/lib/layout.js';
+import { across, boardFor, isPhone, issueLayoutFor, layoutFor, cardHeight, columnsOf } from '../src/lib/layout.js';
 import { createKept } from '../src/lib/kept.js';
 
 const PC = { width: 1920, height: 1080 };
@@ -45,20 +45,36 @@ test('layout: before the frame has a width, the screen stands in', () => {
   assert.equal(layoutFor(0, undefined).twoPanels, true);
 });
 
-test('board: lines that fit share the row; with more, the last one in view is always cut off', () => {
+test('board: lines that fit share the row; with more, whole columns show and the dots move them', () => {
   assert.equal(across(343, 196, 4), 1);
-  assert.equal(boardFor(1208, 4).lane, null);
-  assert.equal(boardFor(1208, 1).lane, null);
+  for (const n of [1, 4]) assert.deepEqual([boardFor(1208, n).lane, boardFor(1208, n).across], [null, null]);
   for (let w = 476; w <= 1208; w += 1) {
-    const { lane } = boardFor(w, 9);
-    const part = (w % (lane + 8)) / lane; // how much of the last line shows
-    assert.ok(lane >= 200 && lane <= 300 && part >= 0.25 && part <= 0.8, `width ${w}: lane ${lane}, part ${part}`);
+    const b = boardFor(w, 9);
+    assert.equal(b.lane, null);
+    assert.ok(b.across >= 1 && b.across < 9 && w / b.across >= 240, `width ${w}: ${b.across} across`);
   }
 });
 
-test('a list splits into rows', () => {
-  assert.deepEqual(rowsOf([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
-  assert.deepEqual(rowsOf([], 3), []);
+test('cards go in the shortest column: the top row in order, none lost, columns about even (#248)', () => {
+  const list = [100, 400, 110, 120, 100, 100, 100, 130, 90].map((h, i) => ({ i, h }));
+  const cols = columnsOf(list, 4, (x) => x.h);
+  assert.deepEqual(cols.map((c) => c[0].i), [0, 1, 2, 3]);
+  assert.deepEqual(cols.flat().map((x) => x.i).sort((a, b) => a - b), list.map((x) => x.i));
+  // The tall card stands alone while the others fill up beside it.
+  assert.equal(cols[1].length, 1);
+  // Showing more moves nothing that is already there.
+  const fewer = columnsOf(list.slice(0, 6), 4, (x) => x.h);
+  fewer.forEach((c, k) => assert.deepEqual(cols[k].slice(0, c.length), c));
+  assert.deepEqual(columnsOf(list.slice(0, 2), 3, (x) => x.h).map((c) => c.length), [1, 1, 0]);
+  assert.deepEqual(columnsOf(list, 1, (x) => x.h)[0], list);
+});
+
+test('a card with a photo, or a longer title, is counted as taller', () => {
+  const plain = cardHeight({ title: 'Short title', detail: 'Task' }, 296);
+  // Measured in Jira at this width: 117 px, and about 462 px with a photo and two more notes.
+  assert.ok(Math.abs(plain - 117) <= 5);
+  const full = cardHeight({ title: 'Moulder-07 overheating, barrel zone 3 alarm again', detail: 'Breakdown · Moulder-07 · open 8 shifts · no update this shift', photo: true, before: true, also: ['Moulder 7 alarm again zone 3!!'] }, 296);
+  assert.ok(Math.abs(full - 462) <= 25, `${full}`);
 });
 
 test('kept: what was typed is still there for a form built again, and a late save clears it', () => {

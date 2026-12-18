@@ -692,9 +692,9 @@ export function useEased(target) {
 }
 
 /** How much of cell `k` is showing at position `pos`: 1 = all of it, 0 = none. */
-const cellShare = (k, pos) => Math.min(1, Math.max(0, k + 1 - pos));
-const round = (n) => Math.round(n * 1000) / 1000;
-const HIDDEN_CELL = xcss({ display: 'none' });
+export const cellShare = (k, pos) => Math.min(1, Math.max(0, k + 1 - pos));
+export const round = (n) => Math.round(n * 1000) / 1000;
+export const HIDDEN_CELL = xcss({ display: 'none' });
 // A sideways cell and its content: the content stays the frame's full width while the cell narrows.
 const hCell = (share) =>
   share < 0.002 ? HIDDEN_CELL : cached(`h${round(share)}`, () => ({ width: `${round(share * 100)}%`, minWidth: `${round(share * 100)}%`, overflow: 'hidden' }));
