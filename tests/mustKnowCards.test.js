@@ -30,6 +30,9 @@ test('a card keeps its place by key when a problem is closed or added while read
   assert.equal(keepPlace('P-3', ['P-1', 'P-2', 'P-4', 'P-5'], KEYS), 'P-4');
   assert.equal(keepPlace('P-5', ['P-1', 'P-2'], KEYS), 'P-2');
   assert.equal(keepPlace('P-1', [], KEYS), null);
+  // Every card new, as after Reset demo story: the first one not read yet (#261).
+  assert.equal(keepPlace('P-5', ['Q-1', 'Q-2', 'Q-3', 'Q-4', 'Q-5'], KEYS), 'Q-1');
+  assert.equal(keepPlace('P-5', ['Q-1', 'Q-2'], KEYS, read('Q-1')), 'Q-2');
 });
 
 test('ticks from anywhere are noticed once, and not on first load', () => {
