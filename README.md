@@ -37,15 +37,14 @@
 1. [x] Accept or reject the suggestions in the short version (pitch) and the long version (video script) ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
 2. [x] Decide the three layout questions: [#207](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/207), [#208](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/208), [#210](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/210)
 3. [x] Say yes or no to a production release (6.6.0, 16 Dec)
-4. [ ] Ask 3 to 5 people to try Vicis cold, ideally one who has worked shifts ([#159](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159))
-5. [ ] Retake Shift Board and Take the turn, then take the last two: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
-6. [ ] Record the video with the [script and how to say it](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#01c6e146-880a), upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
-7. [ ] Check the video against the legal list, then comment **Approved** ([#138](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/138))
-8. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
-9. [ ] Post the Devpost updates you want to use ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
-10. [ ] Sun 20 Dec: go through the final check ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198))
-11. [ ] Remove this block and the `docs/write-up` folder ([#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214))
-12. [ ] Tue 22 Dec, evening: fill in the Devpost form, submit, and screenshot the confirmation ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 6)
+4. [ ] Retake Shift Board and Take the turn, then take the last two: Vicis answer, Rovo Studio agent ([#33](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33))
+5. [ ] Record the video with the [script and how to say it](https://claude.ai/artifact/2V8aqn1s4GMLSFMy3ijUw9#01c6e146-880a), upload it to YouTube as **public**, under 5 minutes ([#32](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/32))
+6. [ ] Check the video against the legal list, then comment **Approved** ([#138](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/138))
+7. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
+8. [ ] Post the Devpost updates you want to use ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
+9. [ ] Sun 20 Dec: go through the final check ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198))
+10. [ ] Remove this block and the `docs/write-up` folder ([#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214))
+11. [ ] Tue 22 Dec, evening: fill in the Devpost form, submit, and screenshot the confirmation ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 6)
 
 <!-- SUBMISSION-TODO:END -->
 
