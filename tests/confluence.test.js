@@ -68,3 +68,20 @@ test('notes and past fixes are small grey text, and the note column shows only w
   assert.match(full, /data-font-size="small"><span[^>]*>Run &lt;slow&gt;</);
   assert.match(full, /data-font-size="small"><span[^>]*>Happened before: 2 times in 120 days\. Last fix: New &quot;TC-3&quot;</);
 });
+
+test('each issue shows its newest photo from Jira, labelled, and none without photos or a Jira link (#265)', () => {
+  const issue = { key: 'PLANT-1', url: 'https://plant.atlassian.net/browse/PLANT-1', category: 'safety', line: 'Line 1', summary: 'Oil', lastComment: null };
+  const page = (i) => renderHandoverPage({ generatedAt: '2026-12-07T15:00:00Z', lines: [], mustKnow: [i], carryOvers: [], resolvedThisShift: [] });
+
+  assert.doesNotMatch(page(issue), /ac:image/);
+  assert.doesNotMatch(page({ ...issue, url: 'not a link', photos: [{ id: '9', name: 'a.jpg' }] }), /ac:image/);
+
+  const one = page({ ...issue, photos: [{ id: '10042', name: 'leak "a".jpg', demo: false }] });
+  assert.match(one, /<ri:url ri:value="https:\/\/plant\.atlassian\.net\/rest\/api\/3\/attachment\/thumbnail\/10042" \/>/);
+  assert.match(one, /ac:alt="Photo: leak &quot;a&quot;\.jpg"/);
+  assert.match(one, /Photo from the issue\.</);
+
+  const demo = page({ ...issue, photos: [{ id: '1', name: 'x.jpg', demo: true }, { id: '2' }, { id: '3' }] });
+  assert.match(demo, /Demo photo, made up\. 1 of 3 photos, the rest are on the issue\./);
+  assert.equal(demo.match(/ac:image /g).length, 1);
+});

@@ -22,6 +22,19 @@ function pastFix({ count, days, last }) {
 // Column widths in pixels, 760 in total. The note column is there only when an issue has a note.
 const WIDTHS = { withNotes: [108, 112, 72, 212, 256], noNotes: [108, 112, 72, 468] };
 
+/**
+ * The issue's newest photo, shown from Jira rather than copied (#265): the reader's browser loads it with
+ * their own Jira sign-in, so someone who can't see the issue in Jira can't see its photo here either.
+ */
+function photo(i) {
+  const first = i.photos?.[0];
+  const site = String(i.url ?? '').match(/^(https:\/\/[^/]+)\/browse\//)?.[1];
+  if (!first?.id || !site) return '';
+  const src = `${site}/rest/api/3/attachment/thumbnail/${encodeURIComponent(first.id)}`;
+  const more = i.photos.length > 1 ? ` 1 of ${i.photos.length} photos, the rest are on the issue.` : '';
+  return `<p><ac:image ac:width="200" ac:alt="${esc(`Photo: ${first.name ?? i.key}`)}"><ri:url ri:value="${esc(src)}" /></ac:image></p>${quiet(`${first.demo ? 'Demo photo, made up.' : 'Photo from the issue.'}${more}`)}`;
+}
+
 function table(issues) {
   if (!issues.length) return '<p><em>None.</em></p>';
   const notes = issues.some((i) => i.lastComment);
@@ -31,7 +44,7 @@ function table(issues) {
       (i) =>
         `<tr><td><p><a href="${esc(i.url)}">${esc(i.key)}</a></p></td><td><p>${esc(CATEGORY_LABEL[i.category])}</p></td><td><p>${esc(
           i.line,
-        )}</p></td><td><p>${esc(i.summary)}</p>${i.afterShift ? quiet('Raised after the shift ended.') : ''}${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
+        )}</p></td><td><p>${esc(i.summary)}</p>${photo(i)}${i.afterShift ? quiet('Raised after the shift ended.') : ''}${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
           notes ? `<td>${i.lastComment ? quiet(esc(i.lastComment)) : '<p />'}</td>` : ''
         }</tr>`,
     )
