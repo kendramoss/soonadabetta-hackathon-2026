@@ -51,7 +51,7 @@ It runs entirely on Atlassian, with no outside servers. If you choose to speak t
 | Five real situations, step by step | [Use cases](#use-cases) |
 | The problem and who has it | [Why shift handover matters](#why-shift-handover-matters) |
 | How it follows safety guidance | [Built the way a good handover works](#built-the-way-a-good-handover-works) |
-| Design decisions | [Designed for the floor](#designed-for-the-floor) |
+| User experience and design decisions | [User experience: designed for the floor](#user-experience-designed-for-the-floor) |
 | MCP | [The handover for any agent (MCP)](#the-handover-for-any-agent-mcp) |
 | Architecture, security, tests | [How it uses the Atlassian platform](#how-it-uses-the-atlassian-platform), [Engineering](#engineering) |
 | Installing it, and what works today | [How to install and use it](#how-to-install-and-use-it), [Status](#status) |
@@ -146,9 +146,9 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 ## What it does
 
 - **Shift Board**, in four tabs, one per job:
-  - **Start of shift:** photos from the floor first, then the **3 things you must know**, plus any other open safety or line-down item. The incoming supervisor ticks each card as read. On the right, a bar fills and each tick adds what to do about that item, copied from the Jira issue. **Take the turn** unlocks once every card is ticked. Below are the comments the last shift left and what it **fixed**. A turn taken by mistake can be given back by the person who took it.
+  - **Start of shift:** photos from the floor first, then the **3 things you must know**, plus any other open safety or line-down item. On a computer the cards sit on the right, one at a time, above **Take the turn**; on a phone they are one list. The incoming supervisor ticks each card as read. A bar fills, and each tick adds what to do about that item, copied from the Jira issue. **Take the turn** unlocks once every card is ticked. Below are the comments the last shift left and what it **fixed**. A turn taken by mistake can be given back by the person who took it.
   - **Open problems:** one column per production line, headed by its machines, with its most urgent problems. Every open safety or line-down item always shows, and the line's title or **See all** opens that line on its own, with every machine named and its own search, type and sort. Arrows under the columns move to the other lines; on a phone, swipe. Search by machine, key or word, filter by line or type, and sort by urgency, age or machine. Each line is *Running*, *Watch* or *Stopped* (only a line-down issue stops a line; safety issues get their own flag). **New report** raises a new one, only through a template (Safety, Line down, Quality hold, Breakdown, Other task) in three short steps, whose questions must be answered, so every issue reads the same way.
-  - **End of shift:** photos, this shift so far, and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
+  - **End of shift:** photos, this shift so far (five problems at a time; click a count to see only those raised, closed or with no update yet), and any comments already left for the next shift. On the right, **Draft handover** writes one from the shift's Jira work to check and post, and **Write a comment** is for your own words.
   - **Settings:** when Jira was last checked, **Check Jira again**, and the saved copies of past handovers in Confluence. Jira admins also see the **sign-off history** (who signed each handover, when, and what they confirmed, with a CSV copy) and Plant settings: shifts, lines, own labels, and what counts as Must know.
 - **Plant memory.** When a machine has had the same problem in the last 120 days (same machine, same kind, and titles that describe the same fault), the board and Vicis show when, and how it was fixed. A *Happened before?* glance shows the same on the Jira issue, where the maintenance tech already works.
 - **Photos for the next shift.** Add pictures when you raise an item or leave a comment about one. They show at the top of **Start of shift** and **End of shift**, one large with the others beside it, and open larger with a click: pinch or scroll to zoom, drag to move, as in a photos app. Photos are saved on the Jira issue, shown at the top of reports made on the board and in a **Photos** panel on the issue, and load with each person's own Jira access. The demo story has six made-up pictures, labelled as such.
@@ -163,10 +163,14 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 
 ![A saved handover in Confluence: line status, the Must know issues and their latest notes](docs/screenshots/confluence-handover.png)
 
-## Designed for the floor
+## User experience: designed for the floor
+
+A supervisor has only a few minutes at shift change. Every screen is there to help them find what matters in that time.
 
 - **Three items, not thirty.** The checklist is the top three items, so it gets read. The one exception is safety: every open safety or line-down item is on it too, however many there are. Everything else is on the Open problems tab.
 - **A gate, not a reminder.** Take the turn stays locked until each Must know item is ticked. The same rule applies when the turn is taken through Rovo or MCP.
+- **One problem at a time.** On a computer, Must know shows one card. Tick it, and the next unread card comes up. Skip one, and the board brings you back to it.
+- **The same arrows everywhere.** Must know, the lines in Open problems and the list in End of shift all use arrows with a count, such as `< 2 of 5 >`. With 45 problems open, End of shift still shows five at a time.
 - **Colour only where it means something.** Red and amber are for safety and line status; everything else is plain text, so a stopped line stands out.
 - **One tab per job.** The incoming supervisor starts on Start of shift. In the last hour of a shift the board opens on End of shift instead, with this shift so far already loaded.
 - **Fits the space it has.** The board follows the width of its window: two panels on a wide screen, a slimmer right panel when Jira's sidebar is open, one column when it is narrow. Photos come first at every size, and a half-written comment stays put while the window is resized.
@@ -174,6 +178,17 @@ Vicis Works supports the face-to-face handover and the walk of the line. It does
 - **Plain English.** Short sentences and no jargon, for supervisors who read English as a second language.
 - **Works without AI.** The ranking is plain rules, so the board works the same when Rovo is off.
 - **Comments land on the right shift.** A comment written in the first 45 minutes of a shift, while the outgoing supervisor is finishing up, goes with the handover they just gave.
+
+**What we changed after using it ourselves.** We worked through the demo plant with 45 open problems, and wrote down what got in the way:
+
+| What got in the way | What it does now |
+|---|---|
+| The Must know cards were stacked, so the page scrolled a long way | One card at a time on a computer ([#249](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/249)) |
+| A short card could move the arrows, so a second click missed | The arrows stay beside the heading ([#249](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/249)) |
+| The End of shift list took five clicks on *Show more*, and the page became very long | Five problems at a time, with arrows ([#251](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/251)) |
+| A line's heading said "+1 more" and never showed which machine | The heading opens the line, with every machine named |
+
+Supervisors have not tested it yet. That is the next step.
 
 ## The handover for any agent (MCP)
 
@@ -249,16 +264,16 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
-- **Tested.** 217 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 223 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
-**The work behind it** (as of 17 December 2026)
+**The work behind it** (as of 18 December 2026)
 
 The numbers are from this repository.
 
 - **223 automated tests**, run with one command, `npm test`.
-- **206 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
+- **216 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
 - **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
-- **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview, looking for anything that spills out of its box. From 300 pixels up, nothing does.
+- **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview on 17 December, looking for anything that spills out of its box. From 300 pixels up, nothing did.
 - **Small things, on purpose.** "23:00–07:00" never breaks across two lines. The photo on show stays on show when the window changes size. Only the slide on show is read out by a screen reader.
 
 **Security**
