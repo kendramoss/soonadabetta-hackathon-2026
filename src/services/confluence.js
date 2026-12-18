@@ -31,7 +31,7 @@ function table(issues) {
       (i) =>
         `<tr><td><p><a href="${esc(i.url)}">${esc(i.key)}</a></p></td><td><p>${esc(CATEGORY_LABEL[i.category])}</p></td><td><p>${esc(
           i.line,
-        )}</p></td><td><p>${esc(i.summary)}</p>${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
+        )}</p></td><td><p>${esc(i.summary)}</p>${i.afterShift ? quiet('Raised after the shift ended.') : ''}${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
           notes ? `<td>${i.lastComment ? quiet(esc(i.lastComment)) : '<p />'}</td>` : ''
         }</tr>`,
     )

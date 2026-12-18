@@ -232,16 +232,25 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
       }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
-  const ranked = rank(openAtHandover);
+  // A safety issue raised since the shift ended is not part of its story, but whoever takes over now
+  // must know it too (#258): also open, also on Must know, and without an age that reads as that shift's.
+  const raisedLater = issues.filter((i) => i.category === 'safety' && !i.done && ms(i.openedAt) >= end);
+  const later = new Set(raisedLater.map((i) => i.key));
+  const atHandover = rank(openAtHandover);
+  const ranked = rank([...openAtHandover, ...raisedLater]).map((i) =>
+    later.has(i.key)
+      ? { ...i, afterShift: true, isNew: null, shiftsOpen: null, reason: [CATEGORY_LABEL.safety, i.machine, 'raised after the shift'].filter(Boolean).join(' · ') }
+      : i,
+  );
   // Must know (#127): the plant's top N, plus every open item in the always-categories, plus any
   // item open long enough. Safety is always in: the read-and-sign gate must never let a safety
   // issue through unread, whatever the settings say.
   const top = Number.isInteger(cfg.mustKnowTop) ? cfg.mustKnowTop : 3;
   const always = new Set(['safety', ...(cfg.mustKnowAlways ?? ['line-down'])]);
   const after = Number(cfg.mustKnowAfterShifts) || 0;
-  const mustKnow = ranked.filter(
-    (i, n) => n < top || always.has(i.category) || (after > 0 && i.shiftsOpen >= after),
-  );
+  // The top N come from what the shift left, so a later safety issue adds to the list and pushes nothing off it.
+  const must = new Set(atHandover.filter((i, n) => n < top || always.has(i.category) || (after > 0 && i.shiftsOpen >= after)).map((i) => i.key));
+  const mustKnow = ranked.filter((i) => must.has(i.key) || later.has(i.key));
   const carryOvers = ranked
     .filter((i) => ms(i.openedAt) < start)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);
@@ -270,12 +279,14 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
     newThisShift,
     resolvedThisShift,
     counts: {
-      open: openAtHandover.length,
+      open: ranked.length,
       new: newThisShift.length,
       resolved: resolvedThisShift.length,
       carriedOver: carryOvers.length,
       quiet: ranked.filter((i) => i.quiet).length,
-      safety: openAtHandover.filter((i) => i.category === 'safety').length,
+      safety: ranked.filter((i) => i.category === 'safety').length,
+      // Counted in open and safety, but not left by this shift.
+      ...(later.size ? { afterShift: later.size } : {}),
     },
   };
 }
@@ -323,6 +334,9 @@ export const trimNote = (n) =>
 /** Carry-overs, gaps, and raised or fixed items an agent gets in one brief; the rest are counted (#225). */
 const AGENT_LIST = 10;
 
+/** For agents: a safety issue that came after the shift this handover is about (#258). */
+export const laterMark = (i) => (i.afterShift ? { raisedAfterShift: true } : {});
+
 /** A compact version for Rovo actions, so the agent gets signal, not noise. Must know is never cut. */
 export function summariseForAgent(brief) {
   const must = new Set(brief.mustKnow.map((i) => i.key));
@@ -330,7 +344,7 @@ export function summariseForAgent(brief) {
   const others = brief.carryOvers.filter((i) => !must.has(i.key)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
   const gaps = brief.gaps ?? [];
   const raised = brief.newThisShift ?? [];
-  const short = (i) => ({ key: i.key, summary: i.summary, category: CATEGORY_LABEL[i.category], line: i.line, machine: i.machine, shiftsOpen: i.shiftsOpen });
+  const short = (i) => ({ key: i.key, summary: i.summary, category: CATEGORY_LABEL[i.category], line: i.line, machine: i.machine, shiftsOpen: i.shiftsOpen, ...laterMark(i) });
   const cut = (list, what) => (list.length > AGENT_LIST ? [`${what}: the first ${AGENT_LIST} of ${list.length}.`] : []);
   const partial = [
     ...(brief.carryOvers.length > others.length ? ['Must know items are also still open; carryOvers does not repeat them.'] : []),
@@ -348,6 +362,7 @@ export function summariseForAgent(brief) {
     status: i.status,
     assignee: i.assignee,
     shiftsOpen: i.shiftsOpen,
+    ...laterMark(i),
     latestNote: i.lastComment,
     url: i.url,
     ...(i.seenBefore ? { happenedBefore: i.seenBefore } : {}),

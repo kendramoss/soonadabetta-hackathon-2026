@@ -72,9 +72,8 @@ async function openSafetyNow(brief, now) {
     `project = "${CONFIG.projectKey}" AND statusCategory != Done AND (updated >= -${minutes}m OR labels in (${list})) ORDER BY updated DESC`,
     { max: SEARCH_MAX, map },
   );
-  const end = new Date(brief.shift.end ?? now).getTime();
   const all = [...fresh.issues.map((r) => normaliseIssue(r)), ...issues.filter(Boolean)];
-  return { more, keys: all.filter((i) => !i.done && i.category === 'safety' && !(new Date(i.openedAt).getTime() >= end)).map((i) => i.key) };
+  return { more, keys: all.filter((i) => !i.done && i.category === 'safety').map((i) => i.key) };
 }
 
 /**

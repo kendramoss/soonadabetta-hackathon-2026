@@ -2,6 +2,7 @@
 // the outgoing supervisor leaves notes for the next shift; the incoming one takes the turn.
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { laterMark } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { briefToSign } from './handover.js';
 import { getDisplayName } from './jira.js';
@@ -74,7 +75,7 @@ export async function takeTurn(accountId, { shiftKey, needTicks = false, confirm
         shift: brief.shift.label,
         alreadyTaken: false,
         tooEarly: unread.some((i) => confirmedRead.includes(i.key)),
-        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url })),
+        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url, ...laterMark(i) })),
       };
     }
   }
