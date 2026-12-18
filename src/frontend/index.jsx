@@ -42,6 +42,8 @@ import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { pageOf, soFarItems } from '../lib/soFar.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
+import { beginCall, busyWith, endCall, handoverIsOld, stepIn } from '../lib/boardState.js';
+import { backSaid, boardIsBehind, turnSaid, userMessage } from '../lib/messages.js';
 import { keepPlace, newlyRead, nextUnread, openingKey } from '../lib/mustKnowCards.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 import { MicButton, VoicePopup } from './voice.jsx';
@@ -259,17 +261,6 @@ function AiWait({ busy, what = 'writing', aiOn = false }) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-// Messages the app writes for people (validation, permissions): show them as they are.
-const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues|This shift already has|can't be removed)/;
-function userMessage(msg) {
-  const m = msg.match(USER_ERRORS);
-  if (!m) return null;
-  // Keep the sentence that holds the match, without any "Error:" prefix from the bridge.
-  // Drop what the bridge puts in front ("There was an error invoking the function - ", "Error: ").
-  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim().replace(/\bnote\b/g, 'comment').replace(/\bnotes\b/g, 'comments'); // the board says "comment"
-}
 
 /** Plain words for the supervisor; the raw error goes to the browser console. */
 function friendly(action, err) {
@@ -728,6 +719,7 @@ function SoFarRow({ issue }) {
   const [open, setOpen] = useState(false);
   const urgent = URGENT.has(issue.category);
   const hasMore = !!(issue.lastComment || issue.seenBefore);
+  const more = issue.lastComment ? 'comment' : 'last time'; // without a comment, only "Happened before" opens
   const state = issue.done ? 'Closed' : issue.quiet ? 'No update yet' : null;
   return (
     <Stack space="space.050">
@@ -755,7 +747,7 @@ function SoFarRow({ issue }) {
         {hasMore ? (
           <Box xcss={soFarFixed}>
             <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
-              {open ? 'Hide comment' : 'Show comment'}
+              {`${open ? 'Hide' : 'Show'} ${more}`}
             </Button>
           </Box>
         ) : null}
@@ -802,7 +794,7 @@ function ShiftSoFar({ current, onLoad, busy }) {
   return (
     <Section
       title="So far"
-      aside={total > 1 ? <Pager at={at} total={total} onStep={(d) => setPage(Math.max(0, Math.min(total - 1, at + d)))} before="Previous problems" after="More problems" /> : null}
+      aside={total > 1 ? <Pager at={at} total={total} onStep={(d) => setPage((p) => stepIn(p, d, total))} before="Previous problems" after="More problems" /> : null}
     >
       <Inline space="space.100" shouldWrap>
         {counts.map(([id, n, label]) => (
@@ -855,8 +847,16 @@ function Field({ third = false, children }) {
   return <Box xcss={fields !== 'row' ? FULL_FIELD : third ? THIRD_FIELD : HALF_FIELD}>{children}</Box>;
 }
 
+/** When Plant settings were saved, beside the button: the sign that it worked. */
+const SavedAt = ({ at, timeZone }) =>
+  at ? (
+    <Text size="small" color="color.text.subtle">
+      {`Saved ${formatTime(at, timeZone)}.`}
+    </Text>
+  ) : null;
+
 /** `saver` gets this form's save, for the Save settings button in the right panel. In one column the button is under the form. */
-function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress }) {
+function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress, savedAt }) {
   const { twoPanels } = useLayout();
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
@@ -893,7 +893,8 @@ function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress }) {
       shiftPattern: pattern,
       firstShiftStart: firstStart,
       categoryLabels: ownLabels,
-      ...(ai?.available ? { aiDailyLimit: Number(aiLimit) } : {}),
+      // Left blank, the limit stays as it was: a blank must not turn the AI off.
+      ...(ai?.available && aiLimit.trim() ? { aiDailyLimit: Number(aiLimit) } : {}),
       mustKnowTop: mkTop,
       mustKnowAlways: [...mkAlways],
       mustKnowAfterShifts: mkAfter,
@@ -1021,6 +1022,7 @@ function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress }) {
               Save settings
             </LoadingButton>
             {progress ? <Text>{progress}</Text> : null}
+            <SavedAt at={savedAt} timeZone={settings.timeZone} />
           </Inline>
         )}
       </Stack>
@@ -1098,14 +1100,17 @@ function SignoffHistory({ timeZone }) {
  * Reset asks first, as it deletes and re-makes the demo issues (#209): in place, not in a dialog, as
  * closing a dialog sent the page back to the top (#213).
  */
-function SettingsActions({ brief, clock, timeZone, isAdmin, canSave, seedCount, onSave, onRefresh, onReset, busy, progress }) {
+function SettingsActions({ brief, clock, timeZone, isAdmin, canSave, seedCount, onSave, savedAt, onRefresh, onReset, busy, progress }) {
   const [confirmReset, setConfirmReset] = useState(false);
   return (
     <Stack space="space.200">
       {canSave ? (
-        <LoadingButton appearance="primary" shouldFitContainer onClick={onSave} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
-          Save settings
-        </LoadingButton>
+        <Stack space="space.050">
+          <LoadingButton appearance="primary" shouldFitContainer onClick={onSave} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
+            Save settings
+          </LoadingButton>
+          <SavedAt at={savedAt} timeZone={timeZone} />
+        </Stack>
       ) : null}
       <Stack space="space.050">
         <LoadingButton shouldFitContainer onClick={onRefresh} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
@@ -1170,7 +1175,7 @@ const helpPanel = (w) => cached(`help${w}`, () => ({ padding: 'space.200', maxWi
 const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
 /** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
-function HelpContent({ width }) {
+function HelpContent({ width, canAsk }) {
   const { twoPanels } = useLayout();
   return (
     <Box xcss={helpPanel(width)}>
@@ -1180,7 +1185,8 @@ function HelpContent({ width }) {
             <Stack space="space.050">
               <Strong>Starting your shift</Strong>
               <Text>1. Read each Must know card and tick it.</Text>
-              <Text>2. Not clear? Click Ask Vicis.</Text>
+              {/* Without Rovo there is no Ask Vicis button. */}
+              <Text>{canAsk ? '2. Not clear? Click Ask Vicis.' : '2. Not clear? Click its number to open it in Jira.'}</Text>
               <Text>3. Click Take the turn. Now you're in charge.</Text>
             </Stack>
             <Stack space="space.050">
@@ -1232,7 +1238,7 @@ function PageHeader({ onAskVicis, onSpeak }) {
         onClose={() => setOpen(false)}
         placement="bottom-end"
         label="What to do on this page"
-        content={() => <HelpContent width={help} />}
+        content={() => <HelpContent width={help} canAsk={!!onAskVicis} />}
         trigger={() => (
           <Button isSelected={open} onClick={() => setOpen(!open)}>
             What do I do here?
@@ -1321,15 +1327,15 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
   );
 }
 
-/** Plain words for a failed demo setup. */
-function setupProblem(err) {
+/** Plain words for a failed demo setup. `button`: the one that was clicked, to try again. */
+function setupProblem(err, button) {
   console.error('Vicis Works: demo setup failed', err);
   const msg = String(err?.message ?? err ?? '');
   if (/Only a Jira admin/i.test(msg)) return msg.replace(/^.*?(Only a Jira admin)/, '$1');
   if (/\b(401|403)\b|permission|administer/i.test(msg)) {
-    return "Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click Set up demo data again.";
+    return `Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click ${button} again.`;
   }
-  return "The demo data couldn't be created. Click Set up demo data to try again: it starts over cleanly.";
+  return `The demo data couldn't be created. Click ${button} to try again: it starts over cleanly.`;
 }
 
 /** Offered on a fresh site (a new customer's): creates the demo plant from inside the app (#41). */
@@ -1427,7 +1433,7 @@ function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
   useEffect(() => () => clearTimeout(timer.current), []);
   // Open on the first unread card; when problems are closed or added, stay on the same card by its key.
   useEffect(() => {
-    const k = cardKey ? keepPlace(cardKey, keys, was.current.keys) : openingKey(keys, reads);
+    const k = cardKey ? keepPlace(cardKey, keys, was.current.keys, reads) : openingKey(keys, reads);
     was.current.keys = keys;
     if (k !== cardKey) onCard(k);
   }, [keysId]);
@@ -1449,18 +1455,19 @@ function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
   const shownKey = keys.includes(cardKey) ? cardKey : openingKey(keys, reads);
   const at = Math.max(0, keys.indexOf(shownKey));
   const shown = items[at];
-  const go = (k) => {
+  const step = (d) => {
     clearTimeout(timer.current);
-    onCard(k);
+    // From the card last asked for, not the one last drawn, so quick clicks each count.
+    onCard((on) => keys[stepIn(keys.includes(on) ? keys.indexOf(on) : at, d, keys.length)]);
   };
-  const step = (d) => go(keys[Math.max(0, Math.min(keys.length - 1, at + d))]);
   return (
     <Stack space="space.100">
       <Inline spread="space-between" alignBlock="center" space="space.100">
         <Heading size="medium">Must know</Heading>
         {items.length > 1 ? <Pager at={at} total={items.length} onStep={step} before="Previous card" after="Next card" /> : null}
       </Inline>
-      <MustKnowItem key={shown.key} issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
+      {/* No key: the same tick box for every card, so the keyboard stays on it when the next card comes. */}
+      <MustKnowItem issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
     </Stack>
   );
 }
@@ -1562,9 +1569,10 @@ function LaneCards({ tall, children }) {
 }
 // The row the arrows move. It keeps its height, so the arrows stay put when a shorter line slides in.
 const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
-const laneCell = (share, across) => {
+/** `ahead`: how far right of the first line on show. A line that is out of sight is hidden, so the keyboard skips it. */
+const laneCell = (share, across, ahead) => {
   const w = round((share * 100) / across);
-  return share < 0.002 ? HIDDEN_CELL : cached(`lc${w}`, () => ({ width: `${w}%`, minWidth: `${w}%`, overflow: 'hidden' }));
+  return share < 0.002 || ahead > across - 0.002 ? HIDDEN_CELL : cached(`lc${w}`, () => ({ width: `${w}%`, minWidth: `${w}%`, overflow: 'hidden' }));
 };
 const laneInner = (share) => cached(`li${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%`, paddingInline: 'space.050' }));
 const laneFull = xcss({ ...columnBase, width: '100%' });
@@ -1852,7 +1860,7 @@ const SORT_OPTIONS = SORTS.map((o) => ({ label: o.label, value: o.id }));
  * `onBack` puts Back to the left of the search.
  * UI Kit's fields keep their own value, so a filter set from elsewhere remounts this with a new `key`.
  */
-function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, onBack = null, isDisabled, live, start = null }) {
+function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, onBack = null, isDisabled, loading, start = null }) {
   const { mobile } = useLayout();
   const [tool, setTool] = useState(start); // mobile: 'search', 'filter' or 'sort' while its fields are open
   const [focusKey, setFocusKey] = useState(0);
@@ -1936,7 +1944,7 @@ function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, onB
           <BackButton onClick={onBack} />
         ) : (
           <Text size="small" color="color.text.subtle">
-            {live ? '' : 'Loading…'}
+            {loading ? 'Loading…' : ''}
           </Text>
         )}
         <Inline space="space.100">
@@ -1995,7 +2003,7 @@ const BackButton = ({ onClick }) => (
 );
 
 /** One line's problems, opened with its title or See all: its own search, type and sort. The board keeps its own. */
-function LineView({ name, line, items, machines, opened, cards, fields, onBack, onReport, isDisabled, live }) {
+function LineView({ name, line, items, machines, opened, cards, fields, onBack, onReport, isDisabled, live, loading }) {
   const [find, setFind] = useState({ ...NO_FILTER, ...opened.find, line: '' });
   const [by, setBy] = useState(opened.by);
   const all = items.filter((i) => i.line === name);
@@ -2004,7 +2012,7 @@ function LineView({ name, line, items, machines, opened, cards, fields, onBack, 
   const names = machineNames(machines?.map(cap), Infinity); // all of them: there is room here
   return (
     <Stack space="space.200">
-      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} onBack={onBack} isDisabled={isDisabled} live={live} start={opened.start} />
+      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} onBack={onBack} isDisabled={isDisabled} loading={loading} start={opened.start} />
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Strong>{names || name}</Strong>
         {line ? <LineTag line={line} /> : null}
@@ -2039,7 +2047,7 @@ function LaneRow({ columns, names, across, lane, height, column }) {
       </Box>
     );
   }
-  const step = (d) => setPicked(Math.max(0, Math.min(last, at + d)));
+  const step = (d) => setPicked((p) => stepIn(p, d, last + 1));
   return (
     <Stack space="space.100">
       <Box xcss={laneFrame(height)}>
@@ -2047,7 +2055,7 @@ function LaneRow({ columns, names, across, lane, height, column }) {
           {columns.map((c, k) => {
             const share = cellShare(k, pos);
             return (
-              <Box key={c.name} xcss={laneCell(share, across)}>
+              <Box key={c.name} xcss={laneCell(share, across, k - pos)}>
                 <Inline alignInline="end">
                   <Box xcss={laneInner(share)}>{column(c, laneFull)}</Box>
                 </Inline>
@@ -2074,7 +2082,7 @@ function LaneRow({ columns, names, across, lane, height, column }) {
  * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
  * issue is closed.
  */
-function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, asked = null }) {
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, loading = false, asked = null }) {
   const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
   const { twoPanels, mobile, content, read } = useLayout();
   const [find, setFind] = useState(NO_FILTER);
@@ -2119,13 +2127,14 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
         onReport={mobile && adding ? null : () => onAdd((canAdd ?? names).includes(opened.line) ? opened.line : null)}
         isDisabled={isDisabled}
         live={live}
+        loading={loading}
       />
     );
   }
   const sorted = sortItems(items, by);
   const controls = (
     // Disabled while the form is open, so a second click can't clear what was typed.
-    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} onBack={finding ? () => reset() : null} isDisabled={isDisabled} live={live} start={bar.start} />
+    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} onBack={finding ? () => reset() : null} isDisabled={isDisabled} loading={loading} start={bar.start} />
   );
   if (finding) {
     const matching = filterItems(sorted, find);
@@ -2202,11 +2211,17 @@ function App({ onAskVicis, onSpeak }) {
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
   const [error, setError] = useState(null); // { message, retry }
-  const [busy, setBusy] = useState(null); // name of the call in flight
+  const [calls, setCalls] = useState([]); // names of the calls in flight
+  const busy = busyWith(calls);
+  const begin = (name) => setCalls((c) => beginCall(c, name));
+  const end = (name) => setCalls((c) => endCall(c, name));
+  const [savedAt, setSavedAt] = useState(null); // when Plant settings were last saved here
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
   const [speaking, setSpeaking] = useState(false); // the voice popup (#232)
+  const latest = useRef({}); // the board as last drawn, for answers that arrive later
+  latest.current = { data, calls, speaking };
   const [spoken, setSpoken] = useState([]); // what it did before it closed itself
   const [tabAt, setTabAt] = useState(null); // the tab on show, once one was picked
   const [asked, setAsked] = useState(null); // { find }: what voice asked the Problems tab to show
@@ -2219,10 +2234,15 @@ function App({ onAskVicis, onSpeak }) {
     setAddingNow(next);
   };
   const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
-
-  const setupDemo = async () => {
-    setBusy('demoSetup');
+  // The next thing someone does ends the messages about the last one.
+  const startFresh = () => {
     setError(null);
+    setSpoken([]);
+  };
+
+  const setupDemo = async (button) => {
+    begin('demoSetup');
+    startFresh();
     try {
       setProgress('Creating the project…');
       // The plant adopts the browser's time zone on first setup, so the story lands on the
@@ -2251,42 +2271,89 @@ function App({ onAskVicis, onSpeak }) {
         });
       }
     } catch (err) {
-      // No separate "Try again": the Set up demo data button right below does that.
-      setError({ message: setupProblem(err), retry: null });
+      // No separate "Try again": the button that started it does that.
+      setError({ message: setupProblem(err, button), retry: null });
     } finally {
-      setBusy(null);
+      end('demoSetup');
       setProgress(null);
     }
   };
 
-  /** `form`: the call comes from a form that stays open on failure, so its own button is the retry. */
-  const run = async (name, payload, label, { form = false } = {}) => {
-    setBusy(name);
-    setError(null);
+  /**
+   * `form`: the call comes from a form that stays open on failure, so its own button is the retry.
+   * `behind`: nobody clicked for it, so it leaves the message on show alone (#261).
+   * `call`: what to do, where it is more than the one call.
+   */
+  const run = async (name, payload, label, { form = false, behind = false, call = () => invoke(name, payload) } = {}) => {
+    begin(name);
+    if (!behind) startFresh();
     try {
-      return await invoke(name, payload);
+      return await call();
     } catch (err) {
       const message = friendly(label, err);
+      const raw = String(err?.message ?? '');
       // Retrying can't fix a refused permission or a bad input.
-      const retry = form || userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
+      const retry = form || userMessage(raw) ? null : () => run(name, payload, label, { call }).then(apply(name, payload));
       problemSaid.current = message;
-      setError({ message, retry });
+      const problem = { message, retry, from: name };
+      setError((e) => (behind && e && e.from !== name ? e : problem));
+      // The Must know list or the turn changed elsewhere: show it as it is now, or there is no way on.
+      if (boardIsBehind(raw)) {
+        const board = await invoke('getBoard').catch(() => null);
+        if (board?.brief) {
+          setCardKey(null); // open on the first card not read yet
+          showBoard(board);
+        }
+      }
       return null;
     } finally {
-      setBusy(null);
+      end(name);
     }
   };
 
+  const NEW_SHIFT = { title: 'The shift has changed', message: 'Read this handover, then take the turn.', retry: null };
+  /**
+   * The whole board, read again. What the person was doing stays: the tab, and a draft not posted yet. A new
+   * shift's handover starts unread, and says so to someone who was reading the last one, or with `say`.
+   */
+  const showBoard = (result, { say = false } = {}) => {
+    const before = latest.current.data;
+    const newShift = !!before?.brief && !!result.brief && result.brief.shift.key !== before.brief.shift.key;
+    // This shift so far still holds, unless the shift or Plant settings changed.
+    const same = !newShift && JSON.stringify(result.settings) === JSON.stringify(before?.settings);
+    setData((d) => ({
+      ...result,
+      setup: result.setup ?? d?.setup ?? null,
+      draft: d?.draft ?? null,
+      focus: d?.focus ?? result.focus,
+      ...(same && d?.current ? { current: d.current } : {}),
+    }));
+    if (newShift) {
+      setCardKey(null);
+      setSpoken([]);
+      setAutoTranslated(false);
+      if (say || (before.myReads?.length && !before.brief.acknowledgement)) setError(NEW_SHIFT);
+      if (before.current) readAgain();
+    }
+    if (result.stale && result.brief) refresh(result.brief.shift.key);
+  };
+
   // What to do with each call's result, so a retry lands in the same place.
-  const apply = (name) => (result) => {
+  const apply = (name, payload) => (result) => {
     if (!result) return;
-    if (name === 'acknowledge') {
-      setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: result } } : d));
+    // An answer about a handover that is no longer on screen changes nothing on it.
+    const onShown = (change) => setData((d) => (d?.brief?.shift.key === payload.shiftKey ? change(d) : d));
+    if (result.board) {
+      showBoard(result.board, { say: name === 'acknowledge' });
+    } else if (name === 'acknowledge') {
+      onShown((d) => ({ ...d, brief: { ...d.brief, acknowledgement: result } }));
     } else if (name === 'giveBackTurn') {
-      if (result.undone) setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: null } } : d));
+      // `undone: false` is a turn already given back on another screen: nobody has it either way.
+      onShown((d) => ({ ...d, brief: { ...d.brief, acknowledgement: null } }));
+    } else if (name === 'markRead') {
+      onShown((d) => ({ ...d, myReads: result.myReads }));
     } else if (name === 'getBoard') {
-      setData((d) => ({ ...result, setup: result.setup ?? d?.setup ?? null }));
-      if (result.stale && result.brief) refresh(result.brief.shift.key);
+      showBoard(result);
     } else {
       // regenerate / saveSettings / leaveNote return only what changed.
       setData((d) => ({ ...d, ...result }));
@@ -2294,6 +2361,33 @@ function App({ onAskVicis, onSpeak }) {
   };
 
   const load = () => run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+
+  /** This shift so far, read again behind whatever the person is doing. */
+  const readAgain = async () => {
+    const result = await run('currentShift', undefined, 'loading this shift', { behind: true });
+    apply('currentShift')(result);
+    if (result) setError((e) => (e?.from === 'currentShift' ? null : e));
+  };
+
+  // A board left open over a shift change (#261): once a minute it looks at the plant's clock, and only
+  // reads the board again when a newer handover is due. Quiet: if that fails, the next look tries again.
+  const lookedAt = useRef(0);
+  const lookForNewShift = useRef(null);
+  lookForNewShift.current = async () => {
+    const free = () => !latest.current.calls.length && !latest.current.speaking;
+    if (!free() || !handoverIsOld(data?.brief?.shift.key, data?.settings)) return;
+    // This computer's clock can be ahead of the server's: then not every minute.
+    if (Date.now() - lookedAt.current < 5 * 60 * 1000) return;
+    const board = await invoke('getBoard').catch(() => null);
+    if (!board) return;
+    if (board.brief?.shift.key === latest.current.data?.brief?.shift.key) lookedAt.current = Date.now();
+    // Something started in the meantime: the next look takes it up, so no answer lands on the wrong shift.
+    else if (board.brief && free()) showBoard(board);
+  };
+  useEffect(() => {
+    const timer = setInterval(() => lookForNewShift.current(), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // The board shows the stored handover at once; a stale one is rebuilt here without blocking
   // anything (#87). If the rebuild fails the stored handover stays, with its own "Updated" time.
@@ -2323,7 +2417,7 @@ function App({ onAskVicis, onSpeak }) {
   const focus = data?.focus;
   const hasBrief = !!data?.brief;
   useEffect(() => {
-    if (focus === 'end' && hasBrief) run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
+    if (focus === 'end' && hasBrief) readAgain();
   }, [focus, hasBrief]);
 
   const shiftName = data?.brief?.shift?.name;
@@ -2465,7 +2559,7 @@ function App({ onAskVicis, onSpeak }) {
           projectKey={setup?.projectKey ?? 'PLANT'}
           projectExists={setup?.projectExists ?? !data.needsSetup}
           isAdmin={isAdmin}
-          onStart={setupDemo}
+          onStart={() => setupDemo('Set up demo data')}
           progress={progress}
           busy={busy}
         />
@@ -2475,16 +2569,43 @@ function App({ onAskVicis, onSpeak }) {
 
   const { clock } = data;
 
-  const acknowledge = () =>
-    run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
+  const shiftKey = brief.shift.key;
+  // `{ board }` instead of an answer: the shift has changed, so the new handover comes up first (#261).
+  const newer = async () => {
+    const board = await invoke('getBoard');
+    return board.brief?.shift.key === shiftKey ? null : { board };
+  };
+  /** The server's answer, already on the board. Only the handover that just ended is ever signed. */
+  const takeTurn = async () => {
+    const payload = { shiftKey };
+    const result = await run('acknowledge', payload, 'taking the turn', { call: async () => (await newer()) ?? invoke('acknowledge', payload) });
+    apply('acknowledge', payload)(result);
+    return result;
+  };
+  const acknowledge = () => {
+    takeTurn();
+  };
   const loadCurrent = () => run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
-  const giveBack = () =>
-    run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
-  const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
+  const giveBack = async () => {
+    const result = await run('giveBackTurn', { shiftKey }, 'giving back the turn');
+    apply('giveBackTurn', { shiftKey })(result);
+    return result;
+  };
+  const regenerate = async () => {
+    const result = await run('regenerate', undefined, 'checking Jira again', {
+      call: async () => {
+        const made = await invoke('regenerate');
+        // Another shift's handover comes with its own ticks, comments and turn.
+        return made.brief.shift.key === shiftKey ? made : { board: await invoke('getBoard') };
+      },
+    });
+    apply('regenerate')(result);
+    return result;
+  };
   // Photos go straight from the browser to the Jira issue, as the person (#169).
   const addPhotos = async (issueKey, photos) => {
     if (!photos?.length) return { saved: 0, failed: [] };
-    setBusy('uploadPhotos');
+    begin('uploadPhotos');
     try {
       const result = await uploadPhotos(issueKey, photos);
       // Jira hides attachments below the text, so the report shows them as well. They are saved either way.
@@ -2494,15 +2615,23 @@ function App({ onAskVicis, onSpeak }) {
       }
       return result;
     } finally {
-      setBusy(null);
+      end('uploadPhotos');
     }
   };
   const saveNote = async ({ photos = [], ...note }) => {
     const result = await run('leaveNote', note, 'saving the comment', { form: true });
-    if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
+    if (result) {
+      setData((d) => ({
+        ...d,
+        myNotes: result.myNotes,
+        ...(note.drafted ? { draft: null } : {}),
+        // Early in a shift it goes with the handover on screen, so it is under Comments there too.
+        brief: result.shift === d.brief.shift.label ? { ...d.brief, notes: result.myNotes } : d.brief,
+      }));
+    }
     if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
-    if (result && note.issueKey) loadCurrent();
+    if (result && note.issueKey) readAgain();
     return !!result;
   };
   const removeNote = async (note) => {
@@ -2532,20 +2661,24 @@ function App({ onAskVicis, onSpeak }) {
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
-  const createItem = async ({ photos = [], ...item }) => {
+  /** `keepForm`: said by voice, so a report half typed on the board stays open. */
+  const createItem = async ({ photos = [], ...item }, { keepForm = false } = {}) => {
     const result = await run('createItem', item, 'reporting the problem', { form: true });
     if (!result) return null;
     const { saved } = await addPhotos(result.key, photos);
-    setAdding(null);
+    if (!keepForm) setAdding(null);
     setAdded({ ...result, photos: saved });
     // The Open problems tab is live, so the new card shows once this shift is read again.
-    loadCurrent();
+    readAgain();
     return result;
   };
   const saveSettings = async (settings) => {
+    setSavedAt(null);
     const result = await run('saveSettings', settings, 'saving Plant settings', { form: true });
     // New time zone or project: load the board again (the server has already rebuilt the handover).
-    if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+    if (!result) return;
+    setSavedAt(Date.now());
+    await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
   };
 
 
@@ -2560,21 +2693,24 @@ function App({ onAskVicis, onSpeak }) {
   const toggleRead = async (issueKey, read) => {
     // Tick at once; the server's answer then becomes the truth (or the tick is undone on failure).
     const flip = (on) => (d) => {
+      if (d.brief.shift.key !== shiftKey) return d;
       const keys = new Set(d.myReads ?? []);
       if (on) keys.add(issueKey);
       else keys.delete(issueKey);
       return { ...d, myReads: [...keys] };
     };
+    // Here and not when the save starts: a tick waiting its turn must not clear why the one before it failed.
+    startFresh();
     setData(flip(read));
     // One save at a time (#187): each save rewrites the whole list, so two at once could lose a tick.
     // The server's list is shown only after the last one, so a tick still waiting is not undone.
     const save = (saving.current.last ?? Promise.resolve()).then(() =>
-      run('markRead', { shiftKey: brief.shift.key, issueKey, read }, 'saving the tick'),
+      run('markRead', { shiftKey, issueKey, read }, 'saving the tick', { behind: true }),
     );
     saving.current.last = save;
     const result = await save;
     if (!result) setData(flip(!read));
-    else if (saving.current.last === save) setData((d) => ({ ...d, myReads: result.myReads }));
+    else if (saving.current.last === save) apply('markRead', { shiftKey })(result);
     return !!result;
   };
 
@@ -2652,8 +2788,9 @@ function App({ onAskVicis, onSpeak }) {
       canSave={canSet && twoPanels}
       seedCount={canSet ? data.setup?.seedCount ?? 0 : 0}
       onSave={() => settingsSaver.current?.()}
+      savedAt={savedAt}
       onRefresh={regenerate}
-      onReset={setupDemo}
+      onReset={() => setupDemo('Reset demo story')}
       busy={busy}
       progress={progress}
     />
@@ -2747,7 +2884,7 @@ function App({ onAskVicis, onSpeak }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} asked={asked} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} loading={!live && calls.includes('currentShift')} asked={asked} />
             </Stack>
           }
           act={
@@ -2825,6 +2962,7 @@ function App({ onAskVicis, onSpeak }) {
                   saver={settingsSaver}
                   busy={busy}
                   progress={progress}
+                  savedAt={savedAt}
                 />
               ) : null}
               {rovoReady === false ? (
@@ -2847,7 +2985,7 @@ function App({ onAskVicis, onSpeak }) {
   const openTab = (index) => {
     setTabAt(index);
     // End of shift and Open problems both show this shift so far: read it again when it's over a minute old.
-    if (['end', 'lines'].includes(tabs[index]?.id) && busy !== 'currentShift' && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) loadCurrent();
+    if (['end', 'lines'].includes(tabs[index]?.id) && !calls.includes('currentShift') && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) readAgain();
     // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
     if (tabs[index]?.id === 'end') readNotes();
     // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
@@ -2878,25 +3016,20 @@ function App({ onAskVicis, onSpeak }) {
     comment: async (a) => (await saveNote({ text: a.text, issueKey: a.issueKey })) && `Comment added to ${a.issueKey}.`,
     note: async (a) => (await saveNote({ text: a.text })) && 'Comment saved for the next shift.',
     report: async (a) => {
-      const made = await createItem(a.report);
+      const made = await createItem(a.report, { keepForm: true });
       return made && `${made.key} reported on ${made.line}.`;
     },
     read: async (a) => (await toggleRead(a.issueKey, true)) && `${a.issueKey} marked as read.`,
     turn: async () => {
-      const result = await run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn');
-      apply('acknowledge')(result);
-      return result && 'You have the turn.';
+      const result = await takeTurn();
+      if (result?.board) return { ok: false, message: `${NEW_SHIFT.title}. ${NEW_SHIFT.message}` };
+      return result && turnSaid(result, data.me);
     },
     back: async () => {
-      const result = await run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn');
-      apply('giveBackTurn')(result);
-      return result && 'You gave the turn back.';
+      const result = await giveBack();
+      return result && backSaid(result);
     },
-    refresh: async () => {
-      const result = await run('regenerate', undefined, 'checking Jira again');
-      apply('regenerate')(result);
-      return result && 'Jira checked again.';
-    },
+    refresh: async () => (await regenerate()) && 'Jira checked again.',
     show: (a) => {
       openTabId('lines');
       setAsked({ find: a.find });
@@ -2908,6 +3041,10 @@ function App({ onAskVicis, onSpeak }) {
     },
     draft: () => {
       openTabId('end');
+      // A draft someone has changed is theirs: a new one would replace their words.
+      if (data.draft && kept.get(`draft:${data.draft.at}`, data.draft.text) !== data.draft.text) {
+        return { ok: false, message: 'You have a draft on End of shift. Post or discard it first.' };
+      }
       draftNote();
       return 'The draft opens on End of shift.';
     },
@@ -2921,7 +3058,7 @@ function App({ onAskVicis, onSpeak }) {
     problemSaid.current = null;
     try {
       const said = await VOICE[action?.kind]?.(action);
-      if (said) return { ok: true, message: said };
+      if (said) return typeof said === 'string' ? { ok: true, message: said } : said;
     } catch (err) {
       problemSaid.current = friendly('doing what was said', err);
     }
