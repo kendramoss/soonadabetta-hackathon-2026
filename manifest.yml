@@ -9,6 +9,8 @@ modules:
       resolver:
         function: resolver
       title: Vicis Works · Shift Board
+      # The mark on its own, no backdrop: Jira shows it beside the board in the Apps menu.
+      icon: resource:icons;vicis-mark.png
 
   # ── Plant memory on the Jira issue itself: how this machine's problem was fixed before ──
   jira:issueGlance:

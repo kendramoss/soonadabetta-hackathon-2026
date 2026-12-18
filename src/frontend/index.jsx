@@ -39,6 +39,7 @@ import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
+import { LOGO, MARK_FIXED, MARK_NEW, MARK_SPEAK } from './marks.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { pageOf, soFarItems } from '../lib/soFar.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
@@ -1174,6 +1175,25 @@ const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = (w) => cached(`help${w}`, () => ({ padding: 'space.200', maxWidth: `${w}px` }));
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
 const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
+const helpCard = xcss({ backgroundColor: 'color.background.accent.blue.subtlest', borderRadius: 'border.radius.200', padding: 'space.100' });
+const helpCardText = xcss({ flexGrow: 1, minWidth: '0' });
+
+/** One thing that can come up during a shift: a mark, what happened, and what to do. */
+function HelpCard({ mark, title, children }) {
+  return (
+    <Box xcss={helpCard}>
+      <Inline space="space.100" alignBlock="start">
+        <Image src={mark} alt="" width="24px" />
+        <Box xcss={helpCardText}>
+          <Stack space="space.0">
+            <Strong>{title}</Strong>
+            <Text>{children}</Text>
+          </Stack>
+        </Box>
+      </Inline>
+    </Box>
+  );
+}
 
 /** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
 function HelpContent({ width, canAsk }) {
@@ -1185,21 +1205,25 @@ function HelpContent({ width, canAsk }) {
           <Stack space="space.200">
             <Stack space="space.050">
               <Strong>Starting your shift</Strong>
-              <Text>1. Read each Must know card and tick it.</Text>
-              {/* Without Rovo there is no Ask Vicis button. */}
-              <Text>{canAsk ? '2. Not clear? Click Ask Vicis.' : '2. Not clear? Click its number to open it in Jira.'}</Text>
-              <Text>3. Click Take the turn. Now you're in charge.</Text>
+              <List type="ordered">
+                <ListItem>Read each Must know card and tick it.</ListItem>
+                {/* Without Rovo there is no Ask Vicis button. */}
+                <ListItem>{canAsk ? 'Not clear? Click Ask Vicis.' : 'Not clear? Click its number to open it in Jira.'}</ListItem>
+                <ListItem>Click Take the turn. Now you're in charge.</ListItem>
+              </List>
             </Stack>
-            <Stack space="space.050">
+            <Stack space="space.075">
               <Strong>During your shift</Strong>
-              <Text>New problem? Open problems, then New report.</Text>
-              <Text>Hands full? Tap the microphone and say what you want done.</Text>
-              <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
+              <HelpCard mark={MARK_NEW} title="New problem">Open problems, then New report.</HelpCard>
+              <HelpCard mark={MARK_SPEAK} title="Hands full">Tap the microphone and say what you want done.</HelpCard>
+              <HelpCard mark={MARK_FIXED} title="Fixed one">Click its number, such as PLANT-12, and close it in Jira.</HelpCard>
             </Stack>
             <Stack space="space.050">
               <Strong>Ending your shift</Strong>
-              <Text>1. Open End of shift and click Draft handover, or write your own comment.</Text>
-              <Text>2. Check it, then post it.</Text>
+              <List type="ordered">
+                <ListItem>Open End of shift and click Draft handover, or write your own comment.</ListItem>
+                <ListItem>Check it, then post it.</ListItem>
+              </List>
             </Stack>
             {/* With a mouse, the tags say this when the pointer is on them. */}
             {twoPanels ? null : (
@@ -1230,7 +1254,10 @@ function PageHeader({ onAskVicis, onSpeak }) {
   // One row, or the buttons under the title: the same elements, so an open help panel stays open.
   return (
     <Inline spread="space-between" alignBlock="center" space="space.200" rowSpace="space.150" shouldWrap={header === 'stack'}>
-      <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
+      <Inline space="space.100" alignBlock="center">
+        <Image src={LOGO} alt="" width={header === 'stack' ? '24px' : '32px'} />
+        <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
+      </Inline>
       <Inline space="space.100" alignBlock="center">
         {onSpeak ? <MicButton onClick={onSpeak} /> : null}
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
