@@ -292,13 +292,19 @@ export async function freshBrief(shift, { now = new Date() } = {}) {
  * and publishing uses it as it was signed.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
-  const kept = await getBrief(shift.key);
-  if (kept?.acknowledgement) return publish ? publishSigned(shift, kept, now) : kept;
+  const signed = (brief) => (publish ? publishSigned(shift, brief, now) : brief);
+  // The turn first: a tiny read, so a handover that is still open is loaded only once (#170).
+  const before = (await getTurn(shift.key)) && (await getBrief(shift.key));
+  if (before?.acknowledgement) return signed(before);
   const { value: brief, people } = await readHandover(shift, { now });
-  // Signed while Jira was being read: what they signed stays.
-  if (await getTurn(shift.key)) return generateHandover(shift, { now, publish });
+  // Read after Jira, which takes seconds: it may have been signed or published meanwhile, and that stays.
+  const kept = await getBrief(shift.key);
+  if (kept?.acknowledgement) return signed(kept);
   if (publish) {
     Object.assign(brief, await publishPage({ ...brief, notes: await getNotes(shift.key) }, kept, now));
+    // Signed while Confluence was saving: the page is written once more, from what they signed.
+    const since = (await getTurn(shift.key)) && (await getBrief(shift.key));
+    if (since?.acknowledgement) return signed(since);
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
     brief.confluenceUrl = kept?.confluenceUrl ?? null;

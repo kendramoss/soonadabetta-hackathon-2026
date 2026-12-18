@@ -112,6 +112,8 @@ function jira(call) {
 }
 
 function wiki({ path, method, body }) {
+  const special = site.confluence?.({ path, method });
+  if (special) return special;
   if (site.wiki) return { status: site.wiki };
   if (site.lookup && path.startsWith('/wiki/api/v2/pages?')) return { status: site.lookup };
   if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
@@ -139,7 +141,7 @@ const requester = () =>
       async (path, opts = {}) => {
         const call = { path: String(path), method: opts.method ?? 'GET', body: typeof opts.body === 'string' ? JSON.parse(opts.body) : null };
         calls.push(call);
-        return respond(answer(call));
+        return respond(await answer(call));
       },
     ]),
   );

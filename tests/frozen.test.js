@@ -143,3 +143,22 @@ test('a turn production stored keeps working: shown, frozen, and can be given ba
   await assert.rejects(board.giveBackTurn('bob', { shiftKey: B }), /Only User ana/);
   assert.equal((await board.giveBackTurn('ana', { shiftKey: B })).undone, true);
 });
+
+test('signed while the job was saving the page: the page and the handover are what was signed (#254)', async () => {
+  await board.getBoard('ana');
+  await board.markRead('ana', { shiftKey: B, issueKey: 'PLANT-1', read: true });
+  at('2026-12-18T15:05:00Z');
+  issues.push(issue(2, 'Later task', [], '2026-12-18T09:00:00Z'));
+  site.confluence = ({ method }) => {
+    if (method !== 'POST') return null;
+    delete site.confluence;
+    issues.pop();
+    // Ana's answer arrives while Confluence is still saving.
+    return board.acknowledge('ana', { shiftKey: B }).then(() => ({ status: 503 }));
+  };
+  await H.runScheduledHandover(new Date());
+  const brief = await S.getBrief(B);
+  assert.deepEqual([brief.open.map((i) => i.key), brief.acknowledgement.accountId], [['PLANT-1'], 'ana']);
+  assert.ok(brief.publishedAt);
+  assert.doesNotMatch(pages[0].body.storage.value, /Later task/);
+});

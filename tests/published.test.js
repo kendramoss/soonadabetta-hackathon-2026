@@ -158,3 +158,15 @@ test('the mark production stored still says published, without a second page (#2
   assert.equal((await H.runScheduledHandover(new Date())).skipped, 'already generated');
   assert.equal(calls.length, 0);
 });
+
+test('a board refresh that was under way while the job published keeps the page link (#259)', async () => {
+  await board.getBoard('ana');
+  at('2026-12-18T15:20:00Z');
+  // The job runs, start to end, while the refresh is reading Jira.
+  let ran = false;
+  const job = async () => (await H.generateHandover(getShiftByKey(B), { now: new Date() }), { body: { baseUrl: 'https://plant.example' } });
+  site.jira = (c) => (c.path.endsWith('/serverInfo') && !ran ? ((ran = true), job()) : null);
+  await board.refreshBoard('bob', { shiftKey: B });
+  const brief = await S.getBrief(B);
+  assert.ok(brief.publishedAt && brief.confluenceUrl);
+});
