@@ -40,6 +40,7 @@ import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
+import { pageOf, soFarItems } from '../lib/soFar.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
 import { keepPlace, newlyRead, nextUnread, openingKey } from '../lib/mustKnowCards.js';
 import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
@@ -367,14 +368,18 @@ function LineTag({ line }) {
   );
 }
 
-function Section({ title, count, countNoun = ['item', 'items'], children }) {
+/** `aside` sits at the right end of the title's row. */
+function Section({ title, count, countNoun = ['item', 'items'], aside = null, children }) {
   return (
     <Box xcss={card}>
       <Stack space="space.200">
-        <Inline space="space.100" alignBlock="center">
-          <Heading size="medium">{title}</Heading>
-          {/* A word with the number, so it isn't read out as a bare figure (#117). */}
-          {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Inline space="space.100" alignBlock="center">
+            <Heading size="medium">{title}</Heading>
+            {/* A word with the number, so it isn't read out as a bare figure (#117). */}
+            {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
+          </Inline>
+          {aside}
         </Inline>
         {children}
       </Stack>
@@ -732,6 +737,13 @@ function SoFarRow({ issue }) {
             </Text>
           </Box>
         ) : null}
+        {issue.done ? (
+          <Box>
+            <Text size="small" color="color.text.subtle">
+              Closed
+            </Text>
+          </Box>
+        ) : null}
         {hasMore ? (
           <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
             {open ? 'Hide comment' : 'Show comment'}
@@ -744,9 +756,14 @@ function SoFarRow({ issue }) {
   );
 }
 
-/** The outgoing side: what the handover for the shift in progress will contain so far. */
+/**
+ * The outgoing side: what the handover for the shift in progress will contain so far (#251). Five problems
+ * at a time, so the comments under it stay in reach however many are open. A count shows only its own
+ * problems; clicking it again shows every open one.
+ */
 function ShiftSoFar({ current, onLoad, busy }) {
-  const [max, setMax] = useState(3);
+  const [show, setShow] = useState(null); // 'raised', 'closed', 'quiet', or null for every open one
+  const [page, setPage] = useState(0);
   if (!current) {
     return (
       <Section title="So far">
@@ -761,26 +778,35 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const raised = current.counts?.new ?? current.newThisShift?.length ?? 0;
   const closed = current.counts?.resolved ?? current.resolvedThisShift?.length ?? 0;
   const quiet = current.counts?.quiet ?? current.gaps?.length ?? 0;
-  // Must know first, then everything else still open, each once.
-  const seen = new Set();
-  const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
-  const shown = items.slice(0, max);
-  const rest = items.length - shown.length;
+  const items = soFarItems(current, show);
+  const { at, total, shown } = pageOf(items, page);
+  const pick = (id) => {
+    setShow(show === id ? null : id);
+    setPage(0);
+  };
+  const counts = [
+    ['raised', raised, `${raised} raised`],
+    ['closed', closed, `${closed} closed`],
+    ['quiet', quiet, `${quiet} with no update yet`],
+  ];
   return (
-    <Section title="So far">
+    <Section
+      title="So far"
+      aside={total > 1 ? <Pager at={at} total={total} onStep={(d) => setPage(Math.max(0, Math.min(total - 1, at + d)))} before="Previous problems" after="More problems" /> : null}
+    >
       <Inline space="space.100" shouldWrap>
-        <Lozenge>{`${raised} raised`}</Lozenge>
-        <Lozenge>{`${closed} closed`}</Lozenge>
-        <Lozenge appearance={quiet ? 'inprogress' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+        {counts.map(([id, n, label]) => (
+          <Button key={id} spacing="compact" isSelected={show === id} isDisabled={!n && show !== id} onClick={() => pick(id)}>
+            {label}
+          </Button>
+        ))}
       </Inline>
-      {items.length ? (
+      {shown.length ? (
         shown.map((i) => <SoFarRow key={i.key} issue={i} />)
       ) : (
-        <Text color="color.text.subtle">Nothing is open.</Text>
+        <Text color="color.text.subtle">{show ? 'None now.' : 'Nothing is open.'}</Text>
       )}
-      <Inline space="space.100">
-        {rest ? <Button onClick={() => setMax(max + 10)}>{`Show ${Math.min(10, rest)} more${rest > 10 ? ` of ${rest}` : ''}`}</Button> : null}
-        {max > 3 && items.length > 3 ? <Button onClick={() => setMax(3)}>Show fewer</Button> : null}
+      <Inline>
         <Button onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>

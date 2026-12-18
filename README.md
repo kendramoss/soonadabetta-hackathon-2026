@@ -134,7 +134,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 **What Vicis Works shows:** the item is marked *No update last shift*, so silence isn't read as "it's fine". At the end of a shift, **Draft handover** writes the outgoing supervisor's note from the shift's Jira work, including what had no update.
 
 1. On **Start of shift** or **Open problems**, look for *no update last shift* on the palletiser item. Ask Vicis lists the same gaps after a brief and offers to leave a note on them.
-2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift.
+2. Near the end of your shift, open **End of shift**. **So far** shows what was raised, what was closed and what is still open this shift. Click a count, such as *no update yet*, to see only those.
 3. Click **Draft handover**, change anything you want, then **Post handover**. Nothing is posted until you click.
 
 ### 4. Rough notes into a clear report
