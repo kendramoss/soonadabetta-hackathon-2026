@@ -1,0 +1,253 @@
+# Vicis Works: how it works
+
+Shift handover for the factory floor, built on Atlassian Forge. The handover is built from the plant's Jira work, and the incoming supervisor ticks what they must know, then takes the turn. This page shows main on 16 Dec 2026, which is what production runs.
+
+8
+
+agent and MCP tools
+
+168
+
+tests passing
+
+0
+
+servers of our own
+
+For the userArchitectureRules it keepsLimitsHow code movesWhat's next
+
+## One supervisor hands over, the next reads, signs and takes the turn
+
+Everything drawn here works today on the development site. The work itself stays in Jira; Vicis turns it into a handover at every shift change.
+
+Scroll the diagram sideways to see all of it.
+
+Outgoing supervisor
+
+Vicis, automatic
+
+Incoming supervisor
+
+Rovo or any MCP client
+
+Work in Jira
+
+issues, comments
+
+Leave comments
+
+board or Ask Vicis
+
+Draft handover
+
+you check, then post
+
+Happened before?
+
+past fix on the issue
+
+Shift ends
+
+checked every 5 min
+
+Build handover
+
+fixed rules, no AI
+
+Save the record
+
+storage + Confluence
+
+Open the board
+
+photos first
+
+Tick Must know
+
+each shows what to do
+
+Take the turn
+
+signed and recorded
+
+Ask Vicis
+
+plain words
+
+Brief and history
+
+"brief me in Malay"
+
+Write up notes
+
+preview, then Jira
+
+Take the turn
+
+confirms each item
+
+on each issue
+
+comments go with
+
+the handover
+
+handover ready
+
+all ticked
+
+sign-off
+
+history
+
+when they say "I'm taking over"
+
+same rule
+
+On Start of shift, photos come first, then the Must know cards. Each tick adds what to do about that item, copied from its Jira description (or its latest comment), never written by AI. Must know is chosen by fixed rules (safety always, plus the settings an admin picks), never by AI, so the same Jira work always gives the same list. Taking the turn writes a sign-off entry that stays as it was signed; only a person's name can change later, if they rename or close their Atlassian account. A safety item in a handover can't close in Jira until that handover is signed, and a breakdown can't close without a comment on how it was fixed.
+
+## Everything runs on Atlassian: Forge functions between Jira screens and Jira data
+
+No server of our own and no outside service. Vicis reads and writes as the app, so every call first checks the person's own Jira permissions.
+
+Scroll the diagram sideways to see all of it.
+
+Where people are
+
+Vicis Works on Forge
+
+Atlassian data
+
+Shift Board
+
+Jira page, UI Kit: 4 tabs
+
+Happened before?
+
+glance on each Jira issue
+
+Rovo chat: Ask Vicis
+
+the Vicis agent
+
+Claude or any MCP client
+
+an admin turns the tools on
+
+Every call
+
+checks who asks and their Jira access
+
+Board resolver
+
+board and glance calls
+
+Handover builder
+
+rank, Must know, gaps
+
+8 actions
+
+Rovo actions = MCP tools
+
+Note rules
+
+one format, in English
+
+Scheduler
+
+handovers, privacy report
+
+Workflow checks
+
+fix comment, signed to close
+
+Built-in AI: switched off
+
+fixed rules tidy and draft; Ask Vicis translates in Rovo
+
+Jira
+
+issues, comments, photos, permissions
+
+Forge storage
+
+handovers, notes, reads, sign-offs
+
+Confluence
+
+handover pages, known fixes
+
+Forge LLM
+
+not used: it has no free amount
+
+as the app
+
+≤240 KiB
+
+publish
+
+The account always comes from Forge's own invocation context, never from what a caller sends. If Jira can't answer the permission check (an outage or a rate limit), the app shows nothing and changes nothing, and asks the person to try again in a minute. #195 The Shift Board, the glance and the agent all share the same handover builder, so the board, Rovo and an MCP client give the same answer. Photos load and upload through the person's own Jira session, not through the app.
+
+## Rules it keeps for the floor
+
+- Read and sign. The turn is only taken once every Must know item is ticked, on the board or confirmed to an agent.
+
+- Same answer every time. Must know and the ranking come from fixed rules an admin can see and change in Settings.
+
+- The English in Jira is the record. Translations are a reading aid; notes are saved in one format, in English.
+
+- Write only when asked. Agents preview write-ups and drafts, and post only after the person says yes.
+
+- Nothing is lost quietly. A 21st comment in a shift is refused with a message; a handover too big to store is trimmed with a notice. #165 #115
+
+- People can leave. When an Atlassian account is closed, its name and ID come off the stored records within about a week. The records stay. #176
+
+## Who can do what
+
+- Anyone who can browse the plant project sees the handover, ticks items, leaves comments and takes the turn.
+
+- Comment permission is needed to post a comment on a Jira issue; create permission to add an item or a write-up.
+
+- Jira admins only: Plant settings, Must know rules, demo data and the sign-off history.
+
+- Only the person who took the turn can give it back, and giving back is recorded too.
+
+- Access is per project, not per issue. Issue security levels inside the project aren't checked yet. #116
+
+## Platform limits: run time and API calls have room, stored size is the tight one
+
+From Atlassian's Forge limits, read 12 Dec, against what the demo site uses (13 issues). Bars show how much of each limit is used today, where it has been measured.
+
+| Resource | Limit | Used today | Share used
+
+| Run time per handover build | 55 s | 3.1 s | 6%
+
+| Memory per call | 512 MB | not measured | not measured
+
+| Jira API points | 65,000 an hour, shared by every site | 1 per handover build | <1%
+
+| Stored handover | 240 KiB each | not measured; trimmed with a notice past the limit | not measured
+
+| Plain notes per shift | 20 | 0 to 2 on the demo | 10%
+
+Each handover reads and ranks the 1,000 latest updated items and carries up to 300, Must know always included. Past that, it says how many are left out. Forge's free amount is the limit to watch: 0.1 GB of storage reads and 0.1 GB of writes a month, across every site. #168 #170
+
+## How code moves
+
+Change→168 tests + forge lint→develop→forge deploy development→pull request→main→forge deploy production→install link
+
+develop is the default branch and every push goes there. Development is installed on the demo site (one-atlas-tpii, with Rovo). Production is installed on the fresh-site test site (kendrating). The public landing page is a separate repo on GitHub Pages: kendramoss.github.io/vicis-works.
+
+## What's changing next
+
+Waiting for a production release #232On the demo site now: speaking to the board, a Photos panel on each issue, a photo viewer with zoom, and a layout for phones. The browser's own speech service writes the words and may send the sound to the browser's maker. 216 tests.
+
+Screenshots and video #33Two board screenshots to retake, two still to take, and the demo video, under 5 minutes, on YouTube.
+
+Outside test #159Three to five people who have never seen Vicis open it cold and say what is unclear.
+
+Submit on DevpostBy 22 Dec, 12:00 PT (23 Dec, 04:00 MYT). The entry can't be changed after that.
+
+Repo: kendramoss/soonadabetta-hackathon-2026 (private), main at d027d4d, development 9.83.0, production 6.6.0. Ask Claude to refresh this page after big changes.

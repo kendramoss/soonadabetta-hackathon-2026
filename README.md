@@ -30,7 +30,7 @@
 | Long version | [04-long-version.txt](docs/write-up/04-long-version.txt) |
 | Update 1: every handover is signed | [07-update-1-every-handover-is-signed.txt](docs/write-up/07-update-1-every-handover-is-signed.txt) |
 | Updates 2 to 7, and the list of updates | [docs/write-up](docs/write-up) |
-| Architecture page (download it, then open it in a browser) | [architecture/index.html](docs/write-up/architecture/index.html) |
+| Architecture page | [text](docs/write-up/architecture/architecture.txt), [web page](docs/write-up/architecture/index.html) (download it, then open it in a browser) |
 
 **Your tasks, in order**
 
