@@ -718,36 +718,46 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   );
 }
 
+// 24 px with this padding, as tall as the comment button, so rows without one keep the same gaps (#251).
+const soFarTitle = xcss({ flexShrink: 1, minWidth: '0', paddingBlock: 'space.025' });
+const soFarFixed = xcss({ minWidth: 'max-content' }); // never broken over two lines
+
 /** One open item this shift, in a line; the latest note and plant memory open on request. */
 function SoFarRow({ issue }) {
+  const { mobile } = useLayout();
   const [open, setOpen] = useState(false);
   const urgent = URGENT.has(issue.category);
   const hasMore = !!(issue.lastComment || issue.seenBefore);
+  const state = issue.done ? 'Closed' : issue.quiet ? 'No update yet' : null;
   return (
     <Stack space="space.050">
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-        <IssueLink issueKey={issue.key} url={issue.url} />
-        <Text>{issue.summary}</Text>
-        {issue.quiet ? (
-          // In its own box: a Text right after a Text gets a top margin and sat lower than the row.
-          <Box>
-            <Text size="small" color="color.text.subtle">
-              No update yet
-            </Text>
+      {/* A long title wraps beside its number; on a phone, the row wraps instead. Each Text is in its own
+          box: after another item, a bare Text gets a top margin and sits lower than the row. */}
+      <Inline space="space.100" alignBlock="center" shouldWrap={mobile}>
+        {urgent ? (
+          <Box xcss={soFarFixed}>
+            <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge>
           </Box>
         ) : null}
-        {issue.done ? (
-          <Box>
+        <Box xcss={soFarFixed}>
+          <IssueLink issueKey={issue.key} url={issue.url} />
+        </Box>
+        <Box xcss={soFarTitle}>
+          <Text>{issue.summary}</Text>
+        </Box>
+        {state ? (
+          <Box xcss={soFarFixed}>
             <Text size="small" color="color.text.subtle">
-              Closed
+              {state}
             </Text>
           </Box>
         ) : null}
         {hasMore ? (
-          <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide comment' : 'Show comment'}
-          </Button>
+          <Box xcss={soFarFixed}>
+            <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
+              {open ? 'Hide comment' : 'Show comment'}
+            </Button>
+          </Box>
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
@@ -1255,9 +1265,9 @@ function KnowList({ items }) {
   );
 }
 
-// The bar, with its count to the right.
+// The bar, with its word to the right. The count is on the tab, and read out by a screen reader.
 const barBox = xcss({ flexGrow: 1, minWidth: '0' });
-const barText = xcss({ flexShrink: 0 });
+const barText = xcss({ minWidth: 'max-content' });
 
 function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
   const ack = brief.acknowledgement;
@@ -1297,7 +1307,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
               <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items checked`} />
             </Box>
             <Box xcss={barText}>
-              <Strong>{next ? `${done} of ${total} checked` : `All ${total} checked`}</Strong>
+              <Strong>Checked</Strong>
             </Box>
           </Inline>
           {/* In one column the cards are below this: a box that grew with each tick would push them down mid-read. */}
@@ -2046,7 +2056,7 @@ function LaneRow({ columns, names, across, lane, height, column }) {
           })}
         </Inline>
       </Box>
-      <Inline alignInline="center">
+      <Inline alignInline="end">
         <Pager
           at={at}
           total={last + 1}
