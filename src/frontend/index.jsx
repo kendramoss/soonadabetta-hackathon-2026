@@ -1174,7 +1174,7 @@ const GROWS = '2000px';
 const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = (w) => cached(`help${w}`, () => ({ padding: 'space.200', maxWidth: `${w}px` }));
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
-const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
+const helpText = xcss({ maxHeight: '480px', overflow: 'auto' });
 const helpCard = xcss({ backgroundColor: 'color.background.accent.blue.subtlest', borderRadius: 'border.radius.200', padding: 'space.100' });
 const helpCardText = xcss({ flexGrow: 1, minWidth: '0' });
 

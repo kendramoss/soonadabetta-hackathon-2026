@@ -46,7 +46,8 @@ modules:
   rovo:agent:
     - key: vicis-agent
       name: Vicis
-      icon: resource:icons;vicis-agent.png
+      # The mark on its own, as an SVG: Rovo showed its generic badge for the PNG with a white square.
+      icon: resource:icons;vicis-mark.svg
       description: Your shift handover assistant for the factory floor. Ask what
         happened on the last shift, what is still open, or whether a machine has
         failed before.
