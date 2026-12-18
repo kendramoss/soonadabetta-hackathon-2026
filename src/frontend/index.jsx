@@ -117,7 +117,7 @@ function TwoPanel({ photos = null, read = null, more = null, above = null, actLa
   const part = act ? (
     <Box xcss={partPane(width)}>
       <Stack space="space.200">
-        <PanelLabel>{actLabel}</PanelLabel>
+        {actLabel ? <PanelLabel>{actLabel}</PanelLabel> : null}
         {act}
       </Stack>
     </Box>
@@ -819,8 +819,9 @@ function Field({ third = false, children }) {
   return <Box xcss={fields !== 'row' ? FULL_FIELD : third ? THIRD_FIELD : HALF_FIELD}>{children}</Box>;
 }
 
-function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
-  const [confirmReset, setConfirmReset] = useState(false);
+/** `saver` gets this form's save, for the Save settings button in the right panel. In one column the button is under the form. */
+function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress }) {
+  const { twoPanels } = useLayout();
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -847,6 +848,21 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
   const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
+  const save = () =>
+    onSave({
+      timeZone,
+      projectKey,
+      confluenceSpaceKey: spaceKey,
+      lines,
+      shiftPattern: pattern,
+      firstShiftStart: firstStart,
+      categoryLabels: ownLabels,
+      ...(ai?.available ? { aiDailyLimit: Number(aiLimit) } : {}),
+      mustKnowTop: mkTop,
+      mustKnowAlways: [...mkAlways],
+      mustKnowAfterShifts: mkAfter,
+    });
+  saver.current = save;
   return (
     <Section title="Plant settings">
       <Text size="small" color="color.text.subtle">
@@ -963,59 +979,14 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
             </Text>
           </Stack>
         ) : null}
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <LoadingButton
-            onClick={() =>
-              onSave({
-                timeZone,
-                projectKey,
-                confluenceSpaceKey: spaceKey,
-                lines,
-                shiftPattern: pattern,
-                firstShiftStart: firstStart,
-                categoryLabels: ownLabels,
-                ...(ai?.available ? { aiDailyLimit: Number(aiLimit) } : {}),
-                mustKnowTop: mkTop,
-                mustKnowAlways: [...mkAlways],
-                mustKnowAfterShifts: mkAfter,
-              })
-            }
-            isLoading={busy === 'saveSettings'}
-            isDisabled={!!busy}
-          >
-            Save settings
-          </LoadingButton>
-          {progress ? <Text>{progress}</Text> : null}
-        </Inline>
-        {/* Set apart from Save settings, and asks first: it deletes and re-makes the demo issues (#209). */}
-        {/* Asked in place, not in a dialog: closing a dialog sent the page back to the top (#213). */}
-        {seedCount && !confirmReset ? (
-          <Inline>
-            <LoadingButton onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
-              Reset demo story
+        {twoPanels ? null : (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <LoadingButton onClick={save} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
+              Save settings
             </LoadingButton>
+            {progress ? <Text>{progress}</Text> : null}
           </Inline>
-        ) : null}
-        {seedCount && confirmReset ? (
-          <Stack space="space.100">
-            <Text>{`Reset the demo story? This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
-            <Inline space="space.100">
-              <Button
-                appearance="primary"
-                isDisabled={!!busy}
-                onClick={() => {
-                  setConfirmReset(false);
-                  onReset();
-                }}
-              >
-                Reset
-              </Button>
-              <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
-                Cancel
-              </Button>
-            </Inline>
-          </Stack>
-        ) : null}
+        )}
       </Stack>
     </Section>
   );
@@ -1032,21 +1003,19 @@ function SignoffHistory({ timeZone }) {
       .catch((err) => setState({ error: userMessage(err?.message ?? String(err)) }));
   };
   const list = state?.signoffs ?? [];
+  const open = !!state && state !== 'loading';
   return (
-    <Section title="Sign-off history">
-      <Text size="small" color="color.text.subtle">
-        Who signed each handover in the last 30 days. Nobody can edit it.
-      </Text>
-      {!state || state === 'loading' ? (
-        <Inline>
-          <LoadingButton onClick={load} isLoading={state === 'loading'}>
-            Show sign-off history
-          </LoadingButton>
-        </Inline>
-      ) : state.error ? (
+    <Stack space="space.100">
+      <LoadingButton shouldFitContainer onClick={open ? () => setState(null) : load} isLoading={state === 'loading'}>
+        {open ? 'Hide sign-off history' : 'Show sign-off history'}
+      </LoadingButton>
+      {!open ? null : state.error ? (
         <Text color="color.text.danger">{state.error}</Text>
       ) : (
         <Stack space="space.100">
+          <Text size="small" color="color.text.subtle">
+            The last 30 days. Nobody can edit it.
+          </Text>
           {list.length ? (
             list.slice(0, 30).map((e) => (
               <Stack key={`${e.at}-${e.accountId}`} space="space.025">
@@ -1065,7 +1034,7 @@ function SignoffHistory({ timeZone }) {
               </Stack>
             ))
           ) : (
-            <Text color="color.text.subtle">Nobody has signed a handover in the last 30 days.</Text>
+            <Text color="color.text.subtle">Nobody has signed a handover.</Text>
           )}
           {list.length > 30 ? <Text size="small" color="color.text.subtle">{`Showing the latest 30 of ${list.length}. The spreadsheet has them all.`}</Text> : null}
           {list.length ? (
@@ -1084,7 +1053,74 @@ function SignoffHistory({ timeZone }) {
           ) : null}
         </Stack>
       )}
-    </Section>
+    </Stack>
+  );
+}
+
+/**
+ * Every button on the Settings tab, in one box. The buttons say what they do, so there are no headings.
+ * Reset asks first, as it deletes and re-makes the demo issues (#209): in place, not in a dialog, as
+ * closing a dialog sent the page back to the top (#213).
+ */
+function SettingsActions({ brief, clock, timeZone, isAdmin, canSave, seedCount, onSave, onRefresh, onReset, busy, progress }) {
+  const [confirmReset, setConfirmReset] = useState(false);
+  return (
+    <Stack space="space.200">
+      {canSave ? (
+        <LoadingButton appearance="primary" shouldFitContainer onClick={onSave} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
+          Save settings
+        </LoadingButton>
+      ) : null}
+      <Stack space="space.050">
+        <LoadingButton shouldFitContainer onClick={onRefresh} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+          Check Jira again
+        </LoadingButton>
+        <Text size="small" color="color.text.subtle">
+          {`Last checked ${formatTime(brief.generatedAt, timeZone)}, plant time (${clock.zone}).`}
+        </Text>
+      </Stack>
+      {brief.confluenceUrl ? (
+        <LinkButton shouldFitContainer href={brief.confluenceUrl} target="_blank">
+          {`See the saved ${brief.shift.name.toLowerCase()} shift handover`}
+        </LinkButton>
+      ) : (
+        <Text size="small" color="color.text.subtle">
+          No saved handover for this shift yet. If none ever appear, ask a Jira admin to install Vicis Works in Confluence.
+        </Text>
+      )}
+      {isAdmin ? <SignoffHistory timeZone={timeZone} /> : null}
+      {seedCount && !confirmReset ? (
+        <LoadingButton shouldFitContainer onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+          Reset demo story
+        </LoadingButton>
+      ) : null}
+      {seedCount && confirmReset ? (
+        <Stack space="space.100">
+          <Text>{`Reset the demo story? This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
+          <Inline space="space.100">
+            <Button
+              appearance="primary"
+              isDisabled={!!busy}
+              onClick={() => {
+                setConfirmReset(false);
+                onReset();
+              }}
+            >
+              Reset
+            </Button>
+            <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
+              Cancel
+            </Button>
+          </Inline>
+        </Stack>
+      ) : null}
+      {progress ? <Text>{progress}</Text> : null}
+      {isAdmin ? null : (
+        <Text size="small" color="color.text.subtle">
+          The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -1333,8 +1369,8 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
 
 /**
  * Must know on a computer (#249): one card at a time, so several don't make the page scroll a long way.
- * It sits in the right panel, above Take the turn. Its place and the arrows (< 2 of 5 >) are above the
- * card, so they don't jump as cards of other heights come in. A tick (here, by voice or on another
+ * It sits in the right panel, above Take the turn. Its place and the arrows (< 2 of 5 >) are beside
+ * the heading, so they don't jump as cards of other heights come in. A tick (here, by voice or on another
  * screen) shows the card green for a moment, then the next unread one. Next works without a tick, to
  * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so "Next:" in Your
  * part can name the same card.
@@ -1379,21 +1415,10 @@ function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
   const step = (d) => go(keys[Math.max(0, Math.min(keys.length - 1, at + d))]);
   return (
     <Stack space="space.100">
-      {items.length > 1 ? (
-        <Inline space="space.050" alignBlock="center">
-          <Pressable xcss={dotButton} onClick={() => step(-1)}>
-            <Inline alignInline="center" alignBlock="center">
-              <Icon glyph="chevron-left" label="Previous card" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
-            </Inline>
-          </Pressable>
-          <Text>{`${at + 1} of ${items.length}`}</Text>
-          <Pressable xcss={dotButton} onClick={() => step(1)}>
-            <Inline alignInline="center" alignBlock="center">
-              <Icon glyph="chevron-right" label="Next card" color={at < items.length - 1 ? 'color.icon' : 'color.icon.disabled'} />
-            </Inline>
-          </Pressable>
-        </Inline>
-      ) : null}
+      <Inline spread="space-between" alignBlock="center" space="space.100">
+        <Heading size="medium">Must know</Heading>
+        {items.length > 1 ? <Pager at={at} total={items.length} onStep={step} before="Previous card" after="Next card" /> : null}
+      </Inline>
       <MustKnowItem key={shown.key} issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
     </Stack>
   );
@@ -1419,14 +1444,17 @@ const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, w
 // stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
 const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
 // A scroll bar's width differs by computer (none on a Mac, where bars float), so it is measured once, in
-// the app's own page.
+// the app's own page. Null while Jira hasn't given that page any room yet: everything in it measures 0,
+// which must not be taken for a Mac's bars (#250).
 const barWidth = () => {
   try {
     const box = document.createElement('div');
     box.style.cssText = 'position:absolute;top:-200px;width:100px;height:100px;overflow:scroll';
     document.body.appendChild(box);
-    const w = box.offsetWidth - box.clientWidth;
+    const full = box.offsetWidth;
+    const w = full - box.clientWidth;
     box.remove();
+    if (!full) return null;
     return Math.max(0, Math.min(20, w));
   } catch {
     return 15;
@@ -1444,6 +1472,7 @@ let barPlan = null;
 const lanePlan = () => {
   if (barPlan) return barPlan.bar ? barPlan : null;
   const bar = barWidth();
+  if (bar === null) return null; // measured again the next time the board is drawn
   if (bar <= THIN + 2) {
     barPlan = { bar: 0 };
     return null;
@@ -1490,7 +1519,7 @@ function LaneCards({ tall, children }) {
     </Box>
   );
 }
-// The row the dots move. It keeps its height, so the dots stay put when a shorter line slides in.
+// The row the arrows move. It keeps its height, so the arrows stay put when a shorter line slides in.
 const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
 const laneCell = (share, across) => {
   const w = round((share * 100) / across);
@@ -1498,11 +1527,28 @@ const laneCell = (share, across) => {
 };
 const laneInner = (share) => cached(`li${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%`, paddingInline: 'space.050' }));
 const laneFull = xcss({ ...columnBase, width: '100%' });
-// Small dots in a 24 px target, the least a mouse or a finger needs.
-const dotButton = xcss({ width: '24px', height: '24px', padding: 'space.0', borderRadius: '12px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
-const dotBase = { width: '8px', height: '8px', borderRadius: '4px' };
-const dotOff = xcss({ ...dotBase, backgroundColor: 'color.background.accent.gray.subtle' });
-const dotOn = xcss({ ...dotBase, backgroundColor: 'color.background.brand.bold' });
+// An arrow in a 24 px target, the least a mouse or a finger needs.
+const arrowButton = xcss({ width: '24px', height: '24px', padding: 'space.0', borderRadius: '12px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
+
+/** < 2 of 5 >: one step back or forward (#249). `before` and `after` name the arrows for a screen reader. */
+function Pager({ at, total, onStep, before, after }) {
+  return (
+    <Inline space="space.050" alignBlock="center">
+      <Pressable xcss={arrowButton} onClick={() => onStep(-1)}>
+        <Inline alignInline="center" alignBlock="center">
+          <Icon glyph="chevron-left" label={before} color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
+        </Inline>
+      </Pressable>
+      <Text>{`${at + 1} of ${total}`}</Text>
+      <Pressable xcss={arrowButton} onClick={() => onStep(1)}>
+        <Inline alignInline="center" alignBlock="center">
+          <Icon glyph="chevron-right" label={after} color={at < total - 1 ? 'color.icon' : 'color.icon.disabled'} />
+        </Inline>
+      </Pressable>
+    </Inline>
+  );
+}
+
 // The fields keep to the left, and New report to the right.
 const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
 // Big enough for a thumb in a work glove.
@@ -1923,9 +1969,9 @@ function LineView({ name, line, items, machines, opened, cards, fields, onBack, 
 }
 
 /**
- * The lines in one row. With a mouse, whole columns show and dots under the row say which are in view;
- * a dot or an arrow moves the row. UI Kit can't tell the app how far something has been scrolled, so
- * dots can only be right when the app moves the row itself. On a phone the row is swiped instead.
+ * The lines in one row. With a mouse, whole columns show, and the arrows under the row (< 2 of 4 >) move
+ * it one line at a time. UI Kit can't tell the app how far something has been scrolled, so the number
+ * can only be right when the app moves the row itself. On a phone the row is swiped instead.
  */
 function LaneRow({ columns, names, across, lane, height, column }) {
   const last = across ? Math.max(0, columns.length - across) : 0;
@@ -1958,27 +2004,14 @@ function LaneRow({ columns, names, across, lane, height, column }) {
           })}
         </Inline>
       </Box>
-      <Inline space="space.050" alignInline="center" alignBlock="center">
-        <Pressable xcss={dotButton} onClick={() => step(-1)}>
-          <Inline alignInline="center" alignBlock="center">
-            <Icon glyph="chevron-left" label="Earlier lines" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
-          </Inline>
-        </Pressable>
-        {Array.from({ length: last + 1 }, (_, k) => (
-          <Pressable key={k} xcss={dotButton} onClick={() => setPicked(k)}>
-            <Inline alignInline="center" alignBlock="center">
-              <Box xcss={k === at ? dotOn : dotOff} />
-            </Inline>
-            <Box xcss={unseen}>
-              <Text>{`${names[k]} to ${names[k + across - 1]}${k === at ? ', showing now' : ''}`}</Text>
-            </Box>
-          </Pressable>
-        ))}
-        <Pressable xcss={dotButton} onClick={() => step(1)}>
-          <Inline alignInline="center" alignBlock="center">
-            <Icon glyph="chevron-right" label="More lines" color={at < last ? 'color.icon' : 'color.icon.disabled'} />
-          </Inline>
-        </Pressable>
+      <Inline alignInline="center">
+        <Pager
+          at={at}
+          total={last + 1}
+          onStep={step}
+          before={`Earlier lines, showing ${names[at]} to ${names[at + across - 1]}`}
+          after={`More lines, showing ${names[at]} to ${names[at + across - 1]}`}
+        />
       </Inline>
     </Stack>
   );
@@ -2106,7 +2139,8 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
 }
 
 function App({ onAskVicis, onSpeak }) {
-  const { shortTabs, twoPanels } = useLayout();
+  const { shortTabs, twoPanels, part: partWidth } = useLayout();
+  const settingsSaver = useRef(null); // the settings form's save, for the button beside it
   const [cardKey, setCardKey] = useState(null); // the Must know card on show, on a computer (#249)
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
@@ -2525,7 +2559,7 @@ function App({ onAskVicis, onSpeak }) {
   const cardsRight = twoPanels && leftHasMore;
   const mustKnowPart = (
     <Stack space="space.150">
-      <Heading size="medium">Must know</Heading>
+      {mustKnow.length && twoPanels ? null : <Heading size="medium">Must know</Heading>}
       {mustKnow.length && twoPanels ? (
         // On a computer, one card at a time (#249); on a phone, the list that scrolls.
         <MustKnowCards items={mustKnow} reads={myReads} cardKey={cardKey} onCard={setCardKey} onToggle={taken ? null : toggleRead} />
@@ -2549,6 +2583,26 @@ function App({ onAskVicis, onSpeak }) {
     </Stack>
   );
 
+  // Settings: the form on the left, every button in one box on the right. Someone with nothing to fill in
+  // gets the box on the left, so it isn't alone beside an empty page.
+  const canSet = !!(isAdmin && data.settings);
+  const settingsLeft = canSet || rovoReady === false;
+  const settingsActions = (
+    <SettingsActions
+      brief={brief}
+      clock={clock}
+      timeZone={tz}
+      isAdmin={canSet}
+      canSave={canSet && twoPanels}
+      seedCount={canSet ? data.setup?.seedCount ?? 0 : 0}
+      onSave={() => settingsSaver.current?.()}
+      onRefresh={regenerate}
+      onReset={setupDemo}
+      busy={busy}
+      progress={progress}
+    />
+  );
+
   const tabs = [
     {
       id: 'start',
@@ -2557,7 +2611,6 @@ function App({ onAskVicis, onSpeak }) {
       short: taken || !mustKnow.length ? 'Start' : `Start (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
-          actLabel="Your part"
           photos={<PhotoSection issues={[...openItems, ...closed]} />}
           above={cardsRight ? mustKnowPart : null}
           read={cardsRight ? null : mustKnowPart}
@@ -2663,7 +2716,6 @@ function App({ onAskVicis, onSpeak }) {
       short: 'End',
       panel: (
         <TwoPanel
-          actLabel="Your part"
           photos={
               <PhotoSection
                 issues={data.current ? [...(data.current.mustKnow ?? []), ...(data.current.open ?? []), ...(data.current.resolvedThisShift ?? [])] : [...openItems, ...closed]}
@@ -2706,38 +2758,20 @@ function App({ onAskVicis, onSpeak }) {
       label: 'Settings',
       panel: (
         <TwoPanel
-          actLabel="Your part"
           read={
             <Stack space="space.300">
-              {isAdmin && data.settings ? (
+              {settingsLeft ? null : <Box xcss={partPane(partWidth)}>{settingsActions}</Box>}
+              {canSet ? (
                 <PlantSettings
                   settings={data.settings}
                   clock={clock}
                   ai={data.ai}
-                  seedCount={data.setup?.seedCount ?? 0}
                   onSave={saveSettings}
-                  onReset={setupDemo}
+                  saver={settingsSaver}
                   busy={busy}
                   progress={progress}
                 />
               ) : null}
-              {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="Saved handovers">
-                <Text>
-                  Each handover is saved as a Confluence page when its shift ends.
-                </Text>
-                {brief.confluenceUrl ? (
-                  <Inline>
-                    <LinkButton href={brief.confluenceUrl} target="_blank">
-                      {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
-                    </LinkButton>
-                  </Inline>
-                ) : (
-                  <Text size="small" color="color.text.subtle">
-                    No saved copy for this shift yet. If none ever appear, ask a Jira admin to install Vicis Works in Confluence.
-                  </Text>
-                )}
-              </Section>
               {rovoReady === false ? (
                 <Section title="Ask Vicis">
                   <Text>
@@ -2748,25 +2782,7 @@ function App({ onAskVicis, onSpeak }) {
               ) : null}
             </Stack>
           }
-          act={
-            <Stack space="space.200">
-              <Section title="Up to date">
-                <Text>
-                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
-                </Text>
-                <Inline>
-                  <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-                    Check Jira again
-                  </LoadingButton>
-                </Inline>
-              </Section>
-              {isAdmin && data.settings ? null : (
-                <Text size="small" color="color.text.subtle">
-                  The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
-                </Text>
-              )}
-            </Stack>
-          }
+          act={settingsLeft ? settingsActions : null}
         />
       ),
     },

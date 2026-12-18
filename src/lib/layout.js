@@ -72,7 +72,7 @@ const NEW_REPORT = 130; // the New report button and the space before it
 /**
  * The Problems board in `width`, one column per line. Where every line fits, they share the row. Where
  * they don't, a phone gets a row to swipe, with columns `lane` wide, so part of the next line shows at
- * the edge; a wider window gets `across` whole columns, moved with the dots under them.
+ * the edge; a wider window gets `across` whole columns, moved with the arrows under them.
  */
 export function boardFor(width, lines, mobile = false) {
   const whole = mobile ? 1 : Math.max(1, Math.floor((width + LANE_GAP) / (250 + LANE_GAP)));
