@@ -155,6 +155,14 @@ export async function removeMyNote(accountId, { at, now = new Date() } = {}) {
   return { removed: true, shiftKey: shift.key };
 }
 
+/** An issue moved to another project still answers to its old key: no note goes there (#256). */
+async function checkInPlant(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`, { headers: { Accept: 'application/json' } });
+  if (res.status === 404) throw new Error(`There is no issue ${issueKey}.`);
+  if (!res.ok) throw new Error(`Adding the note to ${issueKey} failed (${res.status}).`);
+  if (!(await res.json()).key?.startsWith(`${CONFIG.projectKey}-`)) throw new Error(`Vicis Works only adds notes to ${CONFIG.projectKey} issues.`);
+}
+
 async function commentOnIssue(issueKey, text) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
@@ -195,7 +203,10 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   const saved = fit(await standardNote(clean, { issueKey: key, now }).catch(() => clean));
   const onIssue = key ? fit(withoutTag(await standardNote(clean, { now }).catch(() => clean), key)) : null;
 
-  if (key) await requireComment(accountId, access);
+  if (key) {
+    await requireComment(accountId, access);
+    await checkInPlant(key);
+  }
 
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a

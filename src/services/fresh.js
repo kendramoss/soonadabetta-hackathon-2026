@@ -58,8 +58,10 @@ export async function newIssues(fields, now = new Date()) {
   const issues = await readByIds(ids, fields);
   const read = new Set(issues.map((i) => String(i.id)));
   const story = recent.find((v) => v.story);
-  const skip = (raw) =>
-    read.has(String(raw.id)) || (!!story && !!raw.fields?.labels?.includes(SEED_LABEL) && !story.ids.includes(Number(raw.id)));
+  // Jira numbers issues upwards, so an earlier story's are below this one's. A copy someone makes of a
+  // demo issue has its label too, but a higher number: that one shows (#262).
+  const firstOfStory = story ? Math.min(...story.ids) : 0;
+  const skip = (raw) => read.has(String(raw.id)) || (!!raw.fields?.labels?.includes(SEED_LABEL) && Number(raw.id) < firstOfStory);
   return { issues, skip };
 }
 

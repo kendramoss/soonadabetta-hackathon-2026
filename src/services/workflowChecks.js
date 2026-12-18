@@ -10,7 +10,7 @@ async function loadIssue(key) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key ?? '')) return null;
   // By key, not a search: the fix comment may have been added a second ago.
   const raw = await readIssue(key);
-  return raw ? normaliseIssue(raw) : null;
+  return raw ? normaliseIssue(raw, '', { restricted: true }) : null;
 }
 
 /** Pure rule: a breakdown or line-down item needs a "how it was fixed" comment to close. */

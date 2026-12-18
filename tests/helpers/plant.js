@@ -105,6 +105,7 @@ function jira(call) {
   if (path.endsWith('/search/jql')) return search(body.jql);
   if (path.endsWith('/approximate-count')) return { body: { count: issues.length } };
   if (method === 'POST' && path.endsWith('/comment')) return { status: 201, body: { id: '1' } };
+  if (method === 'PUT') return { status: 204 };
   const key = /\/issue\/([A-Z]+-\d+)\?/.exec(path)?.[1];
   const found = issues.find((i) => i.key === (site.moved?.[key] ?? key));
   return found ? { body: found } : { status: 404 };

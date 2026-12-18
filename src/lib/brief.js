@@ -63,13 +63,15 @@ function categorise(labels, typeName) {
  * Normalise a raw Jira issue (REST v3 search result) into the shape the brief uses.
  * The optional `vicis` issue property lets seed data carry realistic timestamps,
  * since Jira does not let you back-date `created`.
+ * Comments only some roles or groups may see are left out, because everyone on the project reads the
+ * handover (#256); `restricted: true` keeps them, for a check that shows nobody their text.
  */
-export function normaliseIssue(raw, siteUrl = '') {
+export function normaliseIssue(raw, siteUrl = '', { restricted = false } = {}) {
   const f = raw.fields ?? {};
   const prop = raw.properties?.vicis ?? {};
   const labels = f.labels ?? [];
   const machineLabel = labels.find((l) => l.toLowerCase().startsWith('machine-'));
-  const allComments = f.comment?.comments ?? [];
+  const allComments = (f.comment?.comments ?? []).filter((c) => restricted || !c.visibility);
   // Vicis's own automatic comments (repeat-failure warnings) are not people's notes or fixes.
   const comments = allComments.filter((c) => !adfToText(c.body).startsWith(AUTO_PREFIX));
   // "How it was fixed" is the last real comment: not a bare status message ("Done", "Closed") or Jira Automation.
@@ -383,7 +385,7 @@ export function summariseForAgent(brief) {
     ...(partial.length ? { partial } : {}),
     // A busy plant's stored handover may leave out its lowest-ranked items (#115): say so.
     ...(leftOutNote(brief) ? { leftOut: leftOutNote(brief) } : {}),
-    acknowledgement: brief.acknowledgement ?? null,
+    acknowledgement: brief.acknowledgement ? { displayName: brief.acknowledgement.displayName, at: brief.acknowledgement.at } : null,
     // Open items nobody updated during the shift: ask whether to leave a note on them.
     gaps: gaps.slice(0, AGENT_LIST).map((g) => ({ key: g.key, summary: g.summary, shiftsOpen: g.shiftsOpen })),
     // Written by the outgoing supervisor for this handover (board or Vicis).

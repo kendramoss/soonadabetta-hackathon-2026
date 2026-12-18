@@ -100,7 +100,10 @@ export function parseCategoryLabels(text = '') {
     if (!CATEGORIES.includes(category)) {
       throw new Error(`"${cat.trim()}" is not a category. Use ${CATEGORIES.join(', ')}, e.g. "safety: hse, near-miss".`);
     }
-    for (const label of list.split(',').map((l) => l.trim().toLowerCase()).filter(Boolean)) map[label] = category;
+    for (const label of list.split(',').map((l) => l.trim().toLowerCase()).filter(Boolean)) {
+      // Under two categories, the most serious one counts (CATEGORIES is in that order): never hide a hazard.
+      if (!(label in map) || CATEGORIES.indexOf(category) < CATEGORIES.indexOf(map[label])) map[label] = category;
+    }
   }
   return map;
 }

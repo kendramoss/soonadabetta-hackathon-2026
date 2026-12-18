@@ -45,6 +45,13 @@ export async function privacyHandler(_event, context) {
 // Only the platform's own invocation context: never anything in the payload, which a caller fills in.
 const accountOf = (_payload, context) => context?.principal?.accountId ?? null;
 
+/** An agent needs names, never account IDs: they are left out of every answer, wherever they are (#256). */
+function withoutAccountIds(v) {
+  if (Array.isArray(v)) return v.map(withoutAccountIds);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'accountId' && k !== 'people').map(([k, x]) => [k, withoutAccountIds(x)]));
+}
+
 // Rovo actions receive the action inputs as the first argument.
 // Each call loads the site's Plant settings and checks that the person can see the plant project
 // (the app reads as itself, so it must not show a project to someone Jira would hide it from).
@@ -60,7 +67,7 @@ const safe = (fn, { write = false } = {}) => async (payload, context) => {
     if (access.checked && access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
     const refused = refusal(access);
     if (refused) return { error: refused };
-    return await fn(payload ?? {}, accountId, access);
+    return withoutAccountIds(await fn(payload ?? {}, accountId, access));
   } catch (err) {
     console.error(err);
     return { error: `Vicis could not complete that request: ${err.message}` };
@@ -92,9 +99,10 @@ export const actionTakeTurn = safe(async (payload, accountId) => {
       mustKnowToConfirm: ack.needsRead,
     };
   }
+  const turn = { displayName: ack.displayName, at: ack.at, shift: ack.shift, alreadyTaken: ack.alreadyTaken };
   return ack.alreadyTaken
-    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
-    : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
+    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...turn }
+    : { done: true, message: `Turn taken for the ${ack.shift}.`, ...turn };
 }, { write: true });
 
 export const actionLeaveNote = safe(async (payload, accountId, access) =>
