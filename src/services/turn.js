@@ -8,6 +8,8 @@ import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/sh
 import { briefToSign } from './handover.js';
 import { getDisplayName } from './jira.js';
 import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getReads, getShown, removeNote, removeOwnNotes, mustKnowKeys, removeTurn, getBrief, saveAcknowledgement } from './store.js';
+import { signNote } from '../lib/people.js';
+import { rememberWriter } from './privacy.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -217,8 +219,10 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
     throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft the handover to put them into one note.`);
   }
 
-  const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
-  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
+  const name = await getDisplayName(accountId);
+  const by = name ?? 'Outgoing supervisor';
+  if (key && name) await rememberWriter(accountId, name);
+  if (key) await commentOnIssue(key, signNote(by, onIssue));
 
   const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
   // A posted draft that still contains this person's earlier notes replaces them, so the next shift

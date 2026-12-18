@@ -1,9 +1,9 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
-import { goneKey, sameTurn } from '../lib/people.js';
+import { goneKey, noteNames, putNoteNames, sameTurn, takeNoteNames } from '../lib/people.js';
 import { getShiftByKey, sameShift } from '../lib/shifts.js';
 import { packBrief, unpackBrief } from '../lib/storedBrief.js';
-import { rememberPeople } from './privacy.js';
+import { noteWriters, rememberPeople } from './privacy.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
 // handovers, notes or turn records.
@@ -15,9 +15,11 @@ const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 /** `people` is { accountId: name } for the names in the brief, so they can be erased later (#176). */
 export async function saveBrief(brief, people = {}) {
-  await rememberPeople(Object.keys(people), brief.generatedAt);
+  const names = noteNames(brief);
+  const { value, people: writers } = takeNoteNames(brief, names.length ? await noteWriters(names) : {});
+  await rememberPeople([...Object.keys(people), ...Object.keys(writers)], brief.generatedAt);
   // Stored compactly so a busy plant's handover still fits one storage value (#115).
-  const stored = packBrief({ ...brief, people });
+  const stored = packBrief({ ...value, people: { ...people, ...writers } });
   if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
   await kvs.set(briefKey(brief.shift.key), stored);
   await moveNewest(brief.shift);
@@ -63,7 +65,7 @@ export async function getBrief(shiftKey) {
   const stored = unpackBrief(await kvs.get(briefKey(shiftKey)));
   if (!stored || !sameShift(stored.shift, getShiftByKey(shiftKey))) return null;
   // Account IDs are only for the privacy clean-up: the board and agents don't get them.
-  const { people: _people, ...brief } = stored;
+  const { people: _people, ...brief } = putNoteNames(stored);
   const [acknowledgement, notes] = await Promise.all([getTurn(shiftKey, brief.shift), getNotes(shiftKey)]);
   return { ...brief, acknowledgement, notes };
 }

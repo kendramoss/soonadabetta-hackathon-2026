@@ -167,7 +167,7 @@ export function memoryFor(issue, past, now) {
   return {
     count: before.length,
     days: HISTORY_DAYS,
-    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null, ...(last.people ? { people: last.people } : {}) },
+    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null, ...(last.noteBy ? { noteBy: last.noteBy } : {}), ...(last.people ? { people: last.people } : {}) },
   };
 }
 

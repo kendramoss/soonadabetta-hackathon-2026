@@ -1,6 +1,6 @@
 // Pure handover logic: turns Jira issues into a deterministic shift brief.
 // No AI here on purpose, so the Shift Board never depends on a model being available.
-import { peopleOf } from './people.js';
+import { noteWriter, peopleOf } from './people.js';
 import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
 import { nextStepOf } from './templates.js';
@@ -105,6 +105,8 @@ export function normaliseIssue(raw, siteUrl = '', { restricted = false } = {}) {
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    // A note someone left through the app: the app is the author in Jira, and the text starts with the name.
+    ...(last?.author?.accountType === 'app' && noteWriter(adfToText(last.body).trim()) ? { noteBy: noteWriter(adfToText(last.body).trim()) } : {}),
     // What the next shift must do, shown on the board as each Must know item is read.
     next: clip(nextStepOf(f.description) ?? '', 200) || null,
     // Someone has commented since it was raised, so the step may be out of date: the board says so.

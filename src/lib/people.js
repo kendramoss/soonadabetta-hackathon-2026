@@ -53,7 +53,65 @@ export function changePerson(record, changes) {
   return record[field] === change.name ? null : { ...record, [field]: change.name };
 }
 
-const NAME_FIELDS = new Set(['assignee', 'lastCommentBy', 'by']);
+// A note left on an issue is posted as the app, so it starts with its writer's name. The name is kept
+// beside the stored text as `noteBy`, never in it, so it can go when the account does (#255).
+const NOTE_MARK = ' (handover note): ';
+const NO_NAME = 'Handover note: ';
+export const signNote = (name, text) => (name ? `${name}${NOTE_MARK}${text}` : `${NO_NAME}${text}`);
+
+/** The name the app put in front of a note, or null for any other comment. */
+export function noteWriter(text) {
+  const at = String(text ?? '').indexOf(NOTE_MARK);
+  return at > 0 && at <= 200 && !text.slice(0, at).includes('\n') ? text.slice(0, at) : null;
+}
+
+// The fields that can hold such a note: an issue's latest comment, and how a past one was fixed.
+const noteField = (v) => ('lastComment' in v ? 'lastComment' : 'fix');
+const mapObjects = (v, fn) => {
+  if (Array.isArray(v)) return v.map((x) => mapObjects(x, fn));
+  if (!v || typeof v !== 'object') return v;
+  return fn(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapObjects(x, fn)])));
+};
+
+/** The writers' names on a handover's items. */
+export function noteNames(value) {
+  const names = new Set();
+  mapObjects(value, (v) => (v.noteBy && names.add(v.noteBy), v));
+  return [...names];
+}
+
+/**
+ * A handover as stored: notes without the name in their text. `writers` is { accountId: name } for the
+ * people known to have left notes; a name that is none of theirs (a closed account's) is not kept.
+ */
+export function takeNoteNames(value, writers) {
+  const people = {};
+  const stored = mapObjects(value, (v) => {
+    if (!v.noteBy) return v;
+    const field = noteField(v);
+    const ids = Object.keys(writers).filter((id) => writers[id] === v.noteBy);
+    for (const id of ids) people[id] = v.noteBy;
+    const text = String(v[field] ?? '');
+    return { ...v, [field]: noteWriter(text) === v.noteBy ? text.slice(v.noteBy.length + NOTE_MARK.length) : text, noteBy: ids.length ? v.noteBy : null };
+  });
+  return { value: stored, people };
+}
+
+/** The other way round, for reading: the writer's name is back in front of the text. */
+export const putNoteNames = (stored) =>
+  mapObjects(stored, (v) => {
+    if (!('noteBy' in v)) return v;
+    const { noteBy, ...rest } = v;
+    return { ...rest, [noteField(v)]: signNote(noteBy, v[noteField(v)] ?? '') };
+  });
+
+/**
+ * For handovers stored before #255, with the name in the text: what to look for and what to put there.
+ * Two writers with one name can't be told apart, so a new name is never guessed.
+ */
+export const noteChange = (oldName, change, shared) => ({ from: signNote(oldName, ''), to: signNote(change.closed || shared ? null : change.name, '') });
+
+const NAME_FIELDS = new Set(['assignee', 'lastCommentBy', 'by', 'noteBy']);
 
 /** The same for a stored handover, whose items hold names and whose `people` map says whose they are. */
 export function changeBrief(brief, changes) {
@@ -73,14 +131,25 @@ export function changeBrief(brief, changes) {
     const shared = Object.entries(brief.people).some(([other, name]) => other !== id && name === old);
     renamed.set(old, change.closed || shared ? null : change.name);
   }
-  if (!touched) return null;
+  // Notes whose text still has the name in front, from before #255.
+  const inText = Object.values(changes).map((c) => c.note).filter((n) => n && n.from !== n.to);
+  const retell = (text) => {
+    const n = inText.find((x) => text.startsWith(x.from));
+    if (!n) return text;
+    touched = true;
+    return n.to + text.slice(n.from.length);
+  };
   const walk = (v) => {
     if (Array.isArray(v)) return v.map(walk);
     if (!v || typeof v !== 'object') return v;
     return Object.fromEntries(
-      Object.entries(v).map(([k, x]) => [k, NAME_FIELDS.has(k) && renamed.has(x) ? renamed.get(x) : walk(x)]),
+      Object.entries(v).map(([k, x]) => [
+        k,
+        NAME_FIELDS.has(k) && renamed.has(x) ? renamed.get(x) : typeof x === 'string' && (k === 'lastComment' || k === 'fix') ? retell(x) : walk(x),
+      ]),
     );
   };
-  const { people: _old, ...rest } = brief;
-  return { ...walk(rest), people };
+  const { people: _old, ...rest } = brief ?? {};
+  const next = walk(rest);
+  return touched ? { ...next, people } : null;
 }
