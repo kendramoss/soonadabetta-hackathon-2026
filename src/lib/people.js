@@ -35,6 +35,12 @@ export function takePeople(value) {
   return { value: walk(value), people };
 }
 
+/** Which turn this is: turns taken before #262 have no id, only their time. */
+const turnId = (ack) => ack.id ?? ack.at ?? 'old';
+export const sameTurn = (a, b) => !!a && !!b && turnId(a) === turnId(b);
+/** Where the mark that a turn was given back is kept, from the turn's own storage key. */
+export const goneKey = (ackKey, ack) => `${ackKey.replace(/^ack:/, 'turngone:')}:${turnId(ack)}`;
+
 /**
  * A stored note, turn or sign-off with its person changed, or null when it isn't about them.
  * `changes` is { accountId: { closed: true } | { name } }. The record itself always stays.

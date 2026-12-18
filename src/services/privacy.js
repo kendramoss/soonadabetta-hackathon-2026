@@ -3,7 +3,7 @@
 // https://developer.atlassian.com/platform/forge/user-privacy-guidelines/
 import { privacy } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
-import { changeBrief, changePerson } from '../lib/people.js';
+import { changeBrief, changePerson, goneKey, sameTurn } from '../lib/people.js';
 import { getDisplayName } from './jira.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -93,6 +93,16 @@ const STEPS = [
   { prefix: 'shown:', closedOnly: true },
 ];
 
+/**
+ * Save a changed name on a turn. Forge can't write only if nothing changed, so look at what this write
+ * replaced: a turn someone else took in between is put back, and one given back stays gone (#262).
+ */
+async function saveTurn(key, next) {
+  const before = (await kvs.set(key, next, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' }))?.value;
+  if (before && !sameTurn(before, next)) await kvs.set(key, before);
+  else if (await kvs.get(goneKey(key, next))) await kvs.delete(key);
+}
+
 /** Carry on with a clean-up until it is done or this run's time is used. */
 async function runJob(job, started) {
   const closed = Object.keys(job.changes).filter((id) => job.changes[id].closed);
@@ -117,7 +127,8 @@ async function runJob(job, started) {
         // Read again just before writing, so a turn given back meanwhile doesn't return.
         const now = await kvs.get(key);
         const next = now && change(now, job.changes);
-        if (next) await kvs.set(key, next);
+        if (next && prefix === 'ack:') await saveTurn(key, next);
+        else if (next) await kvs.set(key, next);
       }
     }
     job.cursor = found.nextCursor ?? null;

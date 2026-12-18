@@ -3,7 +3,7 @@ import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brie
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
 import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
-import { getBrief, getNotes, getTurn, getPublishMark, markPageFailed, markPublished, saveBrief, setPublished } from './store.js';
+import { getBrief, getNotes, getTurn, getPublishMark, markPageFailed, markPublished, saveBrief, setAsideOtherShift, setPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
 import { findSimilar, sameProblem, twoInCommon } from '../lib/similar.js';
@@ -304,6 +304,7 @@ export async function generateHandover(shift, { now = new Date(), publish = true
     brief.confluenceUrl = kept?.confluenceUrl ?? null;
     brief.publishedAt = kept?.publishedAt ?? null;
   }
+  if (!kept) await setAsideOtherShift(shift);
   await saveBrief(brief, people);
   // Signed in the moment before that save: the list goes back to exactly what they signed.
   const turn = await getTurn(shift.key);
