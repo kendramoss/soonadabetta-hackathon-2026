@@ -35,10 +35,27 @@ async function moveNewest({ key, end }) {
 }
 
 // A tiny mark that a shift's handover was published, for the 5-minute job (#170). Only needed while
-// that job still looks at the shift, so it expires by itself.
+// that job still looks at the shift, so it expires by itself. { start, end } say which shift it means;
+// when the page could not be saved it also has { tries, next }: how often, and when to try again (#259).
 const publishedKey = (shiftKey) => `published:${CONFIG.projectKey}:${shiftKey}`;
-export const wasPublished = async (shiftKey) => !!(await kvs.get(publishedKey(shiftKey)));
-export const markPublished = (shiftKey) => kvs.set(publishedKey(shiftKey), 1, { ttl: { value: 2, unit: 'DAYS' } });
+const timesOf = ({ start, end }) => ({ start: new Date(start).toISOString(), end: new Date(end).toISOString() });
+const setMark = (shift, more) => kvs.set(publishedKey(shift.key), { ...timesOf(shift), ...more }, { ttl: { value: 2, unit: 'DAYS' } });
+
+/** This shift's mark, or null. One from before #259 (just 1) doesn't say which shift it means, so it is null too. */
+export async function getPublishMark(shift) {
+  const mark = await kvs.get(publishedKey(shift.key));
+  const { start, end } = timesOf(shift);
+  return mark?.start === start && mark.end === end ? mark : null;
+}
+export const markPublished = (shift) => setMark(shift, {});
+
+/** Try the page again 5 minutes from now, then 10, 20, 40 and 80: each try reads the whole handover (#170). */
+export async function markPageFailed(shift, now) {
+  const tries = ((await getPublishMark(shift))?.tries ?? 0) + 1;
+  // Half a minute early, so a run that starts a little sooner than the last one still counts.
+  const next = new Date(now.getTime() + 5 * 60 * 1000 * 2 ** (tries - 1) - 30 * 1000).toISOString();
+  await setMark(shift, { tries, next });
+}
 
 export async function getBrief(shiftKey) {
   const stored = unpackBrief(await kvs.get(briefKey(shiftKey)));

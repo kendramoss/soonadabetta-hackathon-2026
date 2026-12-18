@@ -122,6 +122,12 @@ const plantJira = ({ admin = true, browse = true, comment = true, permissionsSta
   return { status: 404, body: {} };
 };
 
+/** A Confluence that saves every page. */
+const savingWiki = ({ path, method }) => {
+  if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
+  return { body: method === 'GET' ? { results: [] } : { _links: { base: 'https://x/wiki', webui: '/p' } } };
+};
+
 beforeEach(async () => {
   FEATURES.builtInAi = false; // as shipped (#170)
   store.clear();
@@ -561,6 +567,7 @@ test('scheduler: a published handover costs no Jira call; one built by the board
   // Built by the board without its Confluence page: the next run publishes it.
   store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
   store.delete(`published:PLANT:${shift.key}`);
+  wiki = savingWiki; // published only when the page is saved (#259)
   const run = await runScheduledHandover(soon);
   assert.equal(run.generated, shift.key);
   assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
@@ -914,6 +921,7 @@ test('past the search limit, an old open safety item still comes first, by label
 });
 
 test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
+  wiki = savingWiki; // published only when the page is saved (#259)
   const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
   const shift = getPreviousShift(soon);
   assert.equal((await runScheduledHandover(soon)).generated, shift.key);

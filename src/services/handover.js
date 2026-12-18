@@ -3,7 +3,7 @@ import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brie
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
 import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
-import { getBrief, getNotes, getTurn, markPublished, saveBrief, setPublished, wasPublished } from './store.js';
+import { getBrief, getNotes, getTurn, getPublishMark, markPageFailed, markPublished, saveBrief, setPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
 import { findSimilar, sameProblem, twoInCommon } from '../lib/similar.js';
@@ -293,13 +293,12 @@ export async function freshBrief(shift, { now = new Date() } = {}) {
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const kept = await getBrief(shift.key);
-  if (kept?.acknowledgement) return publish ? publishSigned(kept, now) : kept;
+  if (kept?.acknowledgement) return publish ? publishSigned(shift, kept, now) : kept;
   const { value: brief, people } = await readHandover(shift, { now });
   // Signed while Jira was being read: what they signed stays.
   if (await getTurn(shift.key)) return generateHandover(shift, { now, publish });
   if (publish) {
-    brief.confluenceUrl = (await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) })).url;
-    brief.publishedAt = now.toISOString();
+    Object.assign(brief, await publishPage({ ...brief, notes: await getNotes(shift.key) }, kept, now));
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
     brief.confluenceUrl = kept?.confluenceUrl ?? null;
@@ -311,17 +310,34 @@ export async function generateHandover(shift, { now = new Date(), publish = true
   if (turn?.keys && brief.mustKnow.some((i) => !turn.keys.includes(i.key))) {
     await saveBrief({ ...brief, mustKnow: brief.mustKnow.filter((i) => turn.keys.includes(i.key)) }, people);
   }
-  if (publish) await markPublished(shift.key);
-  if (publish) await flagRepeats(brief);
+  if (publish) await afterPublishing(shift, brief, now);
   return getBrief(shift.key);
 }
 
-/** Publish a signed handover: the page comes from what was signed, with the notes left for it. */
-async function publishSigned(brief, now) {
-  const { url } = await publishHandoverPage(brief);
-  await setPublished(brief.shift.key, { confluenceUrl: url ?? brief.confluenceUrl ?? null, publishedAt: now.toISOString() });
-  await markPublished(brief.shift.key);
+/**
+ * Save the Confluence page. { confluenceUrl, publishedAt }: published only when the page was saved, or
+ * when saving to Confluence is off (#259). A failure keeps what an earlier save left.
+ */
+async function publishPage(brief, kept, now) {
+  const { saved, url } = await publishHandoverPage(brief);
+  return {
+    confluenceUrl: url ?? kept?.confluenceUrl ?? null,
+    publishedAt: saved || !CONFIG.publishToConfluence ? now.toISOString() : kept?.publishedAt ?? null,
+  };
+}
+
+/** Tell the 5-minute job it is done, or when to try the page again; then the comments, each posted once. */
+async function afterPublishing(shift, brief, now) {
+  if (brief.publishedAt) await markPublished(shift);
+  else await markPageFailed(shift, now);
   await flagRepeats(brief);
+}
+
+/** Publish a signed handover: the page comes from what was signed, with the notes left for it. */
+async function publishSigned(shift, brief, now) {
+  const page = await publishPage(brief, brief, now);
+  if (page.publishedAt !== brief.publishedAt || page.confluenceUrl !== brief.confluenceUrl) await setPublished(brief.shift.key, page);
+  await afterPublishing(shift, { ...brief, ...page }, now);
   return getBrief(brief.shift.key);
 }
 
@@ -338,12 +354,14 @@ export async function flagRepeats(brief) {
     if (await kvs.get(key)) continue;
     const { count, days, last } = issue.seenBefore;
     const times = count + 1;
+    // Kept before posting, so a try that runs again never posts twice; taken off if Jira refuses it.
     const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${machineName(issue.machine)} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
     try {
-      await addComment(issue.key, text.slice(0, 1000));
       await kvs.set(key, new Date().toISOString());
+      await addComment(issue.key, text.slice(0, 1000));
       posted.push(issue.key);
     } catch (err) {
+      await kvs.delete(key);
       console.warn('Repeat-failure comment failed', issue.key, err);
     }
   }
@@ -357,7 +375,7 @@ export const isPublished = (brief) => !!(brief?.publishedAt || brief?.confluence
  * Called every 5 minutes: build and publish the handover of a shift that has just ended, so it is
  * ready before the next supervisor opens the board (#103). Storage is checked first, so most runs
  * make no Jira call at all. A handover the board had to build itself (without its Confluence page)
- * is published here a few minutes later.
+ * is published here a few minutes later, and a page Confluence refused is tried again here (#259).
  */
 export async function runScheduledHandover(now = new Date()) {
   const shift = getPreviousShift(now);
@@ -365,13 +383,15 @@ export async function runScheduledHandover(now = new Date()) {
   if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
   // The small mark first: loading the whole handover every 5 minutes used up Forge's free reads (#170).
   const already = { skipped: 'already generated', shift: shift.key };
-  if (await wasPublished(shift.key)) return already;
-  if (isPublished(await getBrief(shift.key))) {
-    await markPublished(shift.key);
+  const mark = await getPublishMark(shift);
+  if (mark && !mark.next) return already;
+  if (mark && new Date(mark.next) > now) return { skipped: 'waiting to try the page again', shift: shift.key };
+  if (!mark && isPublished(await getBrief(shift.key))) {
+    await markPublished(shift);
     return already;
   }
   // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
   if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const brief = await generateHandover(shift, { now });
-  return { generated: brief.shift.key };
+  return { generated: brief.shift.key, ...(isPublished(brief) ? {} : { page: 'not saved' }) };
 }

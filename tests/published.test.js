@@ -1,7 +1,7 @@
 // What may write to Confluence, and to which page (#253, #259).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { H, S, agent, at, board, calls, comments, fresh, getPreviousShift, getShiftByKey, index, issue, issues, pages, searches, site, store } from './helpers/plant.js';
+import { CONFIG, H, S, agent, at, board, calls, comments, fresh, getPreviousShift, getShiftByKey, index, issue, issues, pages, reads, searches, site, store } from './helpers/plant.js';
 
 const B = '2026-12-18-B'; // 07:00–15:00Z
 const repeat = () => [
@@ -71,4 +71,90 @@ test('when Confluence cannot say whether the page exists, nothing is written (#2
   site.lookup = 500;
   assert.deepEqual(await publishHandoverPage(brief), { saved: false, url: null });
   assert.equal(wikiWrites().length, 0);
+});
+
+/** Run the 5-minute job from 15:02 until `until`, and say when it tried Confluence. */
+async function everyFiveMinutes(until = '2026-12-18T18:30:00Z') {
+  const tried = [];
+  for (let t = Date.parse('2026-12-18T15:02:00Z'); t < Date.parse(until); t += 5 * 60000) {
+    const now = at(new Date(t).toISOString());
+    calls.length = 0;
+    await H.runScheduledHandover(now);
+    if (calls.some((c) => c.path.startsWith('/wiki/'))) tried.push(now.toISOString().slice(11, 16));
+  }
+  return tried;
+}
+
+test('a page that could not be saved is tried again until it is, with each comment posted once (#259)', async () => {
+  issues.push(...repeat());
+  site.wiki = 503;
+  const first = await H.runScheduledHandover(new Date());
+  assert.deepEqual(first, { generated: B, page: 'not saved' });
+  assert.equal((await S.getBrief(B)).publishedAt, null);
+  assert.equal(comments().length, 1);
+  at('2026-12-18T15:07:00Z');
+  delete site.wiki;
+  assert.deepEqual(await H.runScheduledHandover(new Date()), { generated: B });
+  assert.equal(pages.length, 1);
+  assert.equal(comments().length, 1, 'not posted again');
+  const brief = await S.getBrief(B);
+  assert.ok(brief.publishedAt && brief.confluenceUrl);
+  at('2026-12-18T15:12:00Z');
+  assert.equal((await H.runScheduledHandover(new Date())).skipped, 'already generated');
+});
+
+test('a signed handover whose page failed is tried again too, from what was signed (#259)', async () => {
+  issues.push(issue(1, 'Guard missing', ['safety'], '2026-12-18T08:00:00Z'));
+  site.wiki = 503;
+  await H.runScheduledHandover(new Date());
+  await board.markRead('ana', { shiftKey: B, issueKey: 'PLANT-1', read: true });
+  await board.acknowledge('ana', { shiftKey: B });
+  assert.equal((await S.getBrief(B)).publishedAt, null);
+  issues.push(issue(9, 'Gas smell', ['safety'], '2026-12-18T14:58:00Z'));
+  delete site.wiki;
+  at('2026-12-18T15:07:00Z');
+  await H.runScheduledHandover(new Date());
+  assert.equal(pages.length, 1);
+  assert.doesNotMatch(pages[0].body.storage.value, /Gas smell/);
+  assert.ok((await S.getBrief(B)).publishedAt);
+});
+
+test('with Confluence down all along, it waits longer each time and reads only the small mark in between (#259, #170)', async () => {
+  site.wiki = 503;
+  const tried = await everyFiveMinutes();
+  assert.deepEqual(tried, ['15:02', '15:07', '15:17', '15:37', '16:17', '17:37']);
+  at('2026-12-18T17:42:00Z');
+  reads.length = 0;
+  calls.length = 0;
+  assert.equal((await H.runScheduledHandover(new Date())).skipped, 'waiting to try the page again');
+  assert.deepEqual([reads, calls.length], [[`published:PLANT:${B}`], 0]);
+});
+
+test('a failed rebuild of a page already saved does not undo it or start retries (#259)', async () => {
+  await H.runScheduledHandover(new Date());
+  const { publishedAt, confluenceUrl } = await S.getBrief(B);
+  site.wiki = 503;
+  at('2026-12-18T15:10:00Z');
+  await board.regenerate('boss');
+  const brief = await S.getBrief(B);
+  assert.deepEqual([brief.publishedAt, brief.confluenceUrl], [publishedAt, confluenceUrl]);
+  assert.equal((await H.runScheduledHandover(new Date())).skipped, 'already generated');
+});
+
+test('with Confluence saving off there is nothing to try again (#259)', async () => {
+  CONFIG.publishToConfluence = false;
+  try {
+    assert.deepEqual(await H.runScheduledHandover(new Date()), { generated: B });
+    assert.equal((await H.runScheduledHandover(new Date())).skipped, 'already generated');
+  } finally {
+    CONFIG.publishToConfluence = true;
+  }
+});
+
+test('the mark production stored still says published, without a second page (#259)', async () => {
+  await H.runScheduledHandover(new Date());
+  store.set(`published:PLANT:${B}`, 1); // as production writes it
+  calls.length = 0;
+  assert.equal((await H.runScheduledHandover(new Date())).skipped, 'already generated');
+  assert.equal(calls.length, 0);
 });
