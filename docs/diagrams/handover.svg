@@ -60,7 +60,7 @@
     <rect x="894" y="420" width="258" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
     <text x="914" y="456" font-weight="700">Confluence record</text>
     <text x="914" y="484" fill="#4a5563">One page per handover,</text>
-    <text x="914" y="508" fill="#4a5563">kept as handed over</text>
+    <text x="914" y="508" fill="#4a5563">saved after shift end</text>
   </g>
   <text x="48" y="596" font-size="16" fill="#4a5563">Plant memory runs through all four: when a machine fails the same way again, last time's fix comes with it.</text>
 </svg>

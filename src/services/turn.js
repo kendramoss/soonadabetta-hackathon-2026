@@ -1,11 +1,15 @@
 // The two sides of a handover, shared by the Shift Board and Vicis's write actions:
 // the outgoing supervisor leaves notes for the next shift; the incoming one takes the turn.
+import { randomUUID } from 'node:crypto';
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { laterMark } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
-import { getOrCreateBrief } from './handover.js';
+import { briefToSign } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getReads, getShown, removeNote, removeOwnNotes, mustKnowKeys, removeTurn, getBrief, saveAcknowledgement } from './store.js';
+import { signNote } from '../lib/people.js';
+import { rememberWriter } from './privacy.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -18,13 +22,33 @@ const MAX_NOTE = 500;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
 /**
+ * The handover this person is about to sign, up to date (#262). An earlier one comes back only if it
+ * was signed, to say by whom: a tab left open overnight must not sign yesterday's.
+ */
+async function handoverToSign(shiftKey, now) {
+  const latest = getPreviousShift(now);
+  if (shiftKey && shiftKey !== latest.key) {
+    const brief = await getBrief(shiftKey);
+    if (brief && !brief.acknowledgement) throw new Error('A newer handover is ready. Reload the board to read and sign it.');
+    return brief;
+  }
+  try {
+    return await briefToSign(latest, { now });
+  } catch (err) {
+    console.error('Checking the handover before signing failed', err);
+    throw new Error("Jira can't be checked for new safety issues right now, so the turn was not taken. Try again in a minute.");
+  }
+}
+
+/**
  * "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it.
+ * With needTicks (the board), every Must know item must be ticked as read, or nothing is recorded.
  * With confirmedRead (Rovo and MCP), the same read-and-sign rule as the board applies: every
  * Must know item must be confirmed as read first, or nothing is recorded and the unread items
  * come back as needsRead for the agent to show. A confirmation counts only for an item the app has
  * already sent this person, here or in get-shift-brief (#223): `tooEarly` says some were not.
  */
-export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, via = 'board', now = new Date() } = {}) {
+export async function takeTurn(accountId, { shiftKey, needTicks = false, confirmedRead, via = 'board', now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -34,12 +58,16 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
       throw new Error(`The handover for the ${shiftLabel(current)} is built at ${formatLocal(current.end).split(', ')[1]}. Take the turn after that.`);
     }
   }
-  // A caller that has just read the brief passes it in, so it isn't read twice (#88).
-  const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now }));
+  const brief = await handoverToSign(shiftKey, now);
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
+  const mustKnow = brief.mustKnow ?? [];
+  if (needTicks) {
+    const ticked = new Set(await getReads(brief.shift.key, accountId));
+    const unread = mustKnow.map((i) => i.key).filter((k) => !ticked.has(k));
+    if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
+  }
   if (confirmedRead) {
-    const mustKnow = brief.mustKnow ?? [];
     const keys = new Set(mustKnow.map((i) => i.key));
     const shown = new Set(confirmedRead.length ? await getShown(brief.shift.key, accountId) : []);
     const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k) && shown.has(k))));
@@ -50,16 +78,28 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
         shift: brief.shift.label,
         alreadyTaken: false,
         tooEarly: unread.some((i) => confirmedRead.includes(i.key)),
-        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url })),
+        needsRead: unread.map((i) => ({ key: i.key, summary: i.summary, category: i.category, url: i.url, ...laterMark(i) })),
       };
     }
   }
   const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
+    id: randomUUID(),
+    // What was signed: the shift by its real times, and each Must know item confirmed.
+    start: brief.shift.start ?? null,
+    end: brief.shift.end ?? null,
+    keys: mustKnow.map((i) => i.key),
     accountId,
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
     at: now.toISOString(),
   });
   if (saved) {
+    // Someone's refresh can add an item between the check above and the save. That item was not
+    // signed for: take the turn back and ask again.
+    const signed = new Set(ack.keys);
+    if (((await mustKnowKeys(brief.shift.key)) ?? []).some((k) => !signed.has(k))) {
+      await removeTurn(brief.shift.key, ack);
+      return takeTurn(accountId, { shiftKey, needTicks, confirmedRead, via, now });
+    }
     // The sign-off history (#124). A failure here must not undo a turn already taken.
     await addSignoff({
       event: 'signed',
@@ -69,7 +109,7 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
       displayName: ack.displayName,
       at: ack.at,
       via,
-      confirmed: (brief.mustKnow ?? []).map((i) => ({ key: i.key, summary: i.summary, category: i.category ?? null })),
+      confirmed: mustKnow.map((i) => ({ key: i.key, summary: i.summary, category: i.category ?? null })),
     }).catch((err) => console.error('Sign-off history: not written', err?.message ?? err));
   }
   return { ...ack, shift: brief.shift.label, alreadyTaken: !saved };
@@ -83,7 +123,7 @@ export async function giveBackTurn(accountId, { shiftKey, now = new Date() } = {
   if (brief.acknowledgement.accountId !== accountId) {
     throw new Error(`Only ${brief.acknowledgement.displayName} can give back the turn they took.`);
   }
-  await clearAcknowledgement(key);
+  if (!(await removeTurn(key, brief.acknowledgement))) return { undone: false, message: 'This turn was already given back.' };
   // Giving back is part of the record too: the earlier sign-off stays in the history.
   await addSignoff({
     event: 'given back',
@@ -115,6 +155,14 @@ export async function removeMyNote(accountId, { at, now = new Date() } = {}) {
   if (result === 'signed') throw new Error("The next supervisor has signed, so this note can't be removed. Add a new note to correct it.");
   if (result === 'missing') throw new Error("This note can't be removed: it isn't yours, or it has already gone to the next shift.");
   return { removed: true, shiftKey: shift.key };
+}
+
+/** An issue moved to another project still answers to its old key: no note goes there (#256). */
+async function checkInPlant(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`, { headers: { Accept: 'application/json' } });
+  if (res.status === 404) throw new Error(`There is no issue ${issueKey}.`);
+  if (!res.ok) throw new Error(`Adding the note to ${issueKey} failed (${res.status}).`);
+  if (!(await res.json()).key?.startsWith(`${CONFIG.projectKey}-`)) throw new Error(`Vicis Works only adds notes to ${CONFIG.projectKey} issues.`);
 }
 
 async function commentOnIssue(issueKey, text) {
@@ -157,7 +205,10 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   const saved = fit(await standardNote(clean, { issueKey: key, now }).catch(() => clean));
   const onIssue = key ? fit(withoutTag(await standardNote(clean, { now }).catch(() => clean), key)) : null;
 
-  if (key) await requireComment(accountId, access);
+  if (key) {
+    await requireComment(accountId, access);
+    await checkInPlant(key);
+  }
 
   // Notes belong to the shift being worked now; the next shift reads them with its handover.
   // In the first minutes of a shift the outgoing supervisor is usually still finishing up, so a
@@ -165,11 +216,13 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   const shift = noteShift(now);
   // Checked before anything is posted, so a refused note never lands on the issue alone (#146).
   if (!drafted && (await plainNoteCount(shift.key)) >= MAX_NOTES) {
-    throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft the handover to put them into one note.`);
+    throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft handover to put them into one note.`);
   }
 
-  const by = (await getDisplayName(accountId)) ?? 'Outgoing supervisor';
-  if (key) await commentOnIssue(key, `${by} (handover note): ${onIssue}`);
+  const name = await getDisplayName(accountId);
+  const by = name ?? 'Outgoing supervisor';
+  if (key && name) await rememberWriter(accountId, name);
+  if (key) await commentOnIssue(key, signNote(by, onIssue));
 
   const note = { text: saved, by, accountId: accountId ?? null, at: now.toISOString(), issueKey: key, ...(drafted ? { drafted: true } : {}) };
   // A posted draft that still contains this person's earlier notes replaces them, so the next shift

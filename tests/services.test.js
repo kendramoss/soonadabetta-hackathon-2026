@@ -117,9 +117,19 @@ const plantJira = ({ admin = true, browse = true, comment = true, permissionsSta
     };
   }
   if (/\/rest\/api\/3\/issue\/PLANT-\d+\/comment$/.test(call.path)) return { status: 201, body: { id: '1' } };
+  // Whether an issue is still in the plant, and which app this is (#256).
+  const asked = /^\/rest\/api\/3\/issue\/(PLANT-\d+)\?fields=project$/.exec(call.path)?.[1];
+  if (asked) return { body: { key: asked } };
+  if (call.path === '/rest/api/3/myself') return { body: { accountId: 'app-vicis' } };
   if (call.path === '/rest/api/3/search/jql') return { body: { issues: [] } };
   if (call.path === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://plant.example' } };
   return { status: 404, body: {} };
+};
+
+/** A Confluence that saves every page. */
+const savingWiki = ({ path, method }) => {
+  if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
+  return { body: method === 'GET' ? { results: [] } : { _links: { base: 'https://x/wiki', webui: '/p' } } };
 };
 
 beforeEach(async () => {
@@ -511,7 +521,7 @@ test('showPhotos: puts photos in reports the app raised, and leaves other people
   const issue = (accountType) => (call) => {
     if (call.path.startsWith('/rest/api/2/issue/PLANT-7')) {
       if (call.method === 'PUT') return { status: 204 };
-      return { body: { fields: { description: '*Safety*', creator: { accountType }, attachment: [
+      return { body: { fields: { description: '*Safety*', creator: { accountType, accountId: accountType === 'app' ? 'app-vicis' : 'acc-9' }, attachment: [
         { id: '1', filename: 'old.jpg', mimeType: 'image/jpeg', created: '2026-12-17T01:00:00Z' },
         { id: '2', filename: 'new.jpg', mimeType: 'image/jpeg', created: '2026-12-17T02:00:00Z' },
         { id: '3', filename: 'plan.pdf', mimeType: 'application/pdf', created: '2026-12-17T03:00:00Z' },
@@ -561,6 +571,7 @@ test('scheduler: a published handover costs no Jira call; one built by the board
   // Built by the board without its Confluence page: the next run publishes it.
   store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
   store.delete(`published:PLANT:${shift.key}`);
+  wiki = savingWiki; // published only when the page is saved (#259)
   const run = await runScheduledHandover(soon);
   assert.equal(run.generated, shift.key);
   assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
@@ -732,18 +743,18 @@ test('demo setup puts the made-up photos on the oil leak and Moulder-07, and onl
 
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
-  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: new Date(now - 40 * 86400000).toISOString() });
+  const open = rawIssue(101, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
+  const fixed = rawIssue(102, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: new Date(now - 40 * 86400000).toISOString() });
   const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
   jira = laggingJira([open, fixed], [deleted]);
   const context = { accountId: 'acc-1' };
-  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['1', '2', 'x', null] };
+  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['101', '102', 'x', null] };
   const { brief } = await resolvers.demoSetup({ payload, context });
-  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-1']);
-  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-2', 'and plant memory finds the earlier fix');
+  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-101']);
+  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-102', 'and plant memory finds the earlier fix');
   // The live view right after it, too.
   const { current } = await resolvers.currentShift({ payload: undefined, context });
-  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-1']);
+  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-101']);
 });
 
 test('the saved Confluence page has the notes left for the next shift, after Must know (#182)', async () => {
@@ -914,6 +925,7 @@ test('past the search limit, an old open safety item still comes first, by label
 });
 
 test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
+  wiki = savingWiki; // published only when the page is saved (#259)
   const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
   const shift = getPreviousShift(soon);
   assert.equal((await runScheduledHandover(soon)).generated, shift.key);

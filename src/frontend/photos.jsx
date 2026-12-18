@@ -5,6 +5,7 @@ import { Box, Button, Frame, Icon, Image, Inline, Modal, ModalBody, ModalFooter,
 import { events, requestJira } from '@forge/bridge';
 import { fitIn, imageSize } from '../lib/imageSize.js';
 import { viewerHeight } from '../lib/zoom.js';
+import { stepIn } from '../lib/boardState.js';
 import { IssueLink, PHONE, TO_ENLARGE, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
 
 // ── Photos (#169) ──
@@ -333,9 +334,10 @@ function GalleryArrow({ up, off, onClick }) {
 /** Main photo on the left; every photo in a column on its right, with arrows over its top and bottom. */
 function PhotoGallery({ photos, onOpen }) {
   const [sel, setSel] = useState(0);
-  const [top, setTop] = useState(0);
+  const [topAt, setTop] = useState(0);
   const last = Math.max(0, photos.length - GALLERY_SHOWN);
-  const pos = useEased(Math.min(top, last));
+  const top = Math.min(topAt, last);
+  const pos = useEased(top);
   const pick = (p) => setSel(Math.max(0, photos.findIndex((x) => x.id === p.id)));
   const paged = photos.length > GALLERY_SHOWN;
   return (
@@ -344,7 +346,7 @@ function PhotoGallery({ photos, onOpen }) {
         <PhotoLead photo={photos[sel]} onOpen={onOpen} fixed count={`${sel + 1} of ${photos.length}`} />
       </Box>
       <Box xcss={galleryColumn}>
-        {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+        {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop((t) => stepIn(t, -1, last + 1))} /> : null}
         <Box xcss={galleryFrame}>
           {photos.map((p, k) => (
             <Box key={p.id} xcss={vCell(cellShare(k, pos), k, photos.length)}>
@@ -352,7 +354,7 @@ function PhotoGallery({ photos, onOpen }) {
             </Box>
           ))}
         </Box>
-        {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+        {paged ? <GalleryArrow off={top >= last} onClick={() => setTop((t) => stepIn(t, 1, last + 1))} /> : null}
       </Box>
     </Inline>
   );
@@ -542,14 +544,15 @@ export function PhotoSection({ issues, onIssue = false }) {
     ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
   }
   const [at, setAt] = useState(0);
-  const [top, setTop] = useState(0);
+  const [topAt, setTop] = useState(0);
+  const last = Math.max(0, entries.length - SECTION_THUMBS);
+  const top = Math.min(topAt, last); // photos can go while the column is scrolled down
   const [open, setOpen] = useState(null);
   const colPos = useEased(top);
   const { photo: boxW, previews, mobile } = useLayout();
   if (!entries.length) return null;
   const cur = Math.min(at, entries.length - 1);
   const shownCount = Math.min(entries.length, SECTION_THUMBS);
-  const last = Math.max(0, entries.length - SECTION_THUMBS);
   // Where previews would leave the photo too small, the arrows still reach every photo.
   const layout = sectionLayout(entries.length > 1 && previews ? shownCount : 0, boxW);
   const size = layout.thumb;
@@ -559,7 +562,7 @@ export function PhotoSection({ issues, onIssue = false }) {
   const topFor = (i, t) => (i <= t ? i - 1 : i >= t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 2 : t);
   const show = (i) => {
     setAt(i);
-    setTop((t) => Math.max(0, Math.min(last, topFor(i, t))));
+    setTop((t) => Math.max(0, Math.min(last, topFor(i, Math.min(t, last)))));
   };
   const openEntry = (e) => setOpen({ index: Math.max(0, entries.indexOf(e)) });
   // While the column is still moving, a click on it does nothing: the preview under the pointer is
@@ -586,7 +589,7 @@ export function PhotoSection({ issues, onIssue = false }) {
         </Box>
         {size ? (
           <Box xcss={sectionColumn(size.w)}>
-            {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
+            {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop((t) => stepIn(t, -1, last + 1))} /> : null}
             <Box xcss={columnFrame(layout.mainH)}>
              <Shift px={colPos * cellH} levels={shiftLevels(last * cellH)}>
               {entries.map((e, k) => {
@@ -612,7 +615,7 @@ export function PhotoSection({ issues, onIssue = false }) {
               })}
              </Shift>
             </Box>
-            {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
+            {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop((t) => stepIn(t, 1, last + 1))} /> : null}
           </Box>
         ) : null}
       </Inline>

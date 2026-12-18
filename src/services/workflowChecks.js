@@ -10,7 +10,7 @@ async function loadIssue(key) {
   if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key ?? '')) return null;
   // By key, not a search: the fix comment may have been added a second ago.
   const raw = await readIssue(key);
-  return raw ? normaliseIssue(raw) : null;
+  return raw ? normaliseIssue(raw, '', { restricted: true }) : null;
 }
 
 /** Pure rule: a breakdown or line-down item needs a "how it was fixed" comment to close. */
@@ -24,7 +24,16 @@ export function fixRequired(issue) {
 export function signedBeforeClose(issue, brief) {
   if (!issue || issue.category !== 'safety' || !brief) return { result: true };
   const inHandover = (brief.mustKnow ?? []).some((i) => i.key === issue.key);
-  if (!inHandover || brief.acknowledgement) return { result: true };
+  if (!inHandover) return { result: true };
+  // Turns taken before #262 don't say what was signed: those count for every item, as they did.
+  const signed = brief.acknowledgement?.keys;
+  if (brief.acknowledgement && (!signed || signed.includes(issue.key))) return { result: true };
+  if (brief.acknowledgement) {
+    return {
+      result: false,
+      errorMessage: `This safety item was not on the list that was signed for the ${brief.shift?.label ?? 'last shift'}. Give the turn back on the Shift Board, then take it again.`,
+    };
+  }
   return {
     result: false,
     errorMessage: `This safety item is in the handover for the ${brief.shift?.label ?? 'last shift'}, which nobody has signed yet. Take the turn on the Shift Board first.`,

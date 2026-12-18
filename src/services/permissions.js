@@ -9,10 +9,13 @@ import { CONFIG } from '../lib/config.js';
 const api = apiModule.default ?? apiModule;
 const JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' };
 
+/** The project's id, or null when Jira says there is none (404). Any other answer is an error (#252). */
 async function lookUpProjectId() {
   const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}`, { headers: JSON_HEADERS });
-  if (!res.ok) return null;
-  return (await res.json()).id ?? null;
+  if (res.status === 404) return null;
+  const id = res.ok ? (await res.json()).id : null;
+  if (!id) throw new Error(`Reading the project's id failed (${res.status})`);
+  return id;
 }
 
 // The project id never changes for a key, so it is kept in storage instead of asked for on every
@@ -29,13 +32,24 @@ async function projectId({ fresh = false } = {}) {
   return id;
 }
 
+const NOT_CHECKED = { admin: false, browse: false, comment: false, checked: false };
+
 /**
  * { admin, browse, comment, checked } for an account. browse/comment are null when the project
- * doesn't exist yet. If Jira can't answer (checked: false), everything is refused, reading too: a
+ * doesn't exist yet: only `browse === true` lets anyone read or write the plant's data (#252). If Jira can't answer (checked: false), everything is refused, reading too: a
  * Jira outage or rate limit must never open the handover to people outside the project (#195).
  */
 export async function checkAccess(accountId) {
   if (!accountId) return { admin: false, browse: false, comment: false, checked: true };
+  try {
+    return await checkAccessNow(accountId);
+  } catch (err) {
+    console.warn('Project lookup failed; refusing', err);
+    return { ...NOT_CHECKED };
+  }
+}
+
+async function checkAccessNow(accountId) {
   const access = await checkAccessFor(accountId, await projectId());
   // A kept id can be stale if the project was deleted and made again under the same key: before
   // telling someone they have no access (or giving up on the check), ask Jira for the id once more.
@@ -69,14 +83,14 @@ async function checkAccessFor(accountId, id) {
     };
   } catch (err) {
     console.warn('Permission check failed; refusing', err);
-    return { admin: false, browse: false, comment: false, checked: false };
+    return { ...NOT_CHECKED };
   }
 }
 
 /** Throws unless this person may comment. Pass access already checked to skip a second check (#88). */
 export async function requireComment(accountId, access) {
   access ??= await checkAccess(accountId);
-  if (access.browse === false || access.comment === false) {
+  if (access.browse !== true || access.comment !== true) {
     throw new AccessError(`You can't add comments in the ${CONFIG.projectKey} project, so Vicis Works can't post this note on the issue.`);
   }
   return access;
@@ -89,9 +103,9 @@ export class AccessError extends Error {}
  * an item, so board loads don't pay for it. Fails closed: if Jira can't answer, nothing is created.
  */
 export async function requireCreate(accountId) {
-  const id = await projectId();
   let allowed = false;
   try {
+    const id = await projectId();
     const res = await api.asApp().requestJira(route`/rest/api/3/permissions/check`, {
       method: 'POST',
       headers: JSON_HEADERS,
@@ -111,16 +125,25 @@ export async function requireCreate(accountId) {
 
 export async function requireAdmin(accountId) {
   const access = await checkAccess(accountId);
+  if (!access.checked) throw new AccessError(UNCHECKED);
   if (!access.admin) throw new AccessError('Only a Jira admin can do this. Ask a Jira admin to set up the demo or change Plant settings.');
   return access;
 }
 
 export const UNCHECKED = "Jira couldn't confirm your access just now, so Vicis Works shows and changes nothing. Try again in a minute.";
 
+/** Why someone can't read or change the plant's data, or null when Jira clearly said they can. */
+export function refusal(access) {
+  if (!access.checked) return UNCHECKED;
+  if (access.browse === true) return null;
+  if (access.browse === null) return `There is no ${CONFIG.projectKey} project in Jira yet. A Jira admin can set it up on the Shift Board.`;
+  return `You don't have access to the ${CONFIG.projectKey} project in Jira.`;
+}
+
 // `write` is kept for callers' readability: reads and writes now both fail closed (#195).
 export async function requireBrowse(accountId, _opts = {}) {
   const access = await checkAccess(accountId);
-  if (!access.checked) throw new AccessError(UNCHECKED);
-  if (access.browse === false) throw new AccessError(`You don't have access to the ${CONFIG.projectKey} project in Jira.`);
+  const refused = refusal(access);
+  if (refused) throw new AccessError(refused);
   return access;
 }
