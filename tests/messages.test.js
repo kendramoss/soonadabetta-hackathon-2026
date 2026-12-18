@@ -24,6 +24,16 @@ test('a refusal that means the handover changed is told apart from the rest (#26
   assert.equal(boardIsBehind('Jira search failed (500)'), false);
 });
 
+test('refusals to sign or read reach the person in their own words (#252, #262)', () => {
+  for (const said of [
+    'A newer handover is ready. Reload the board to read and sign it.',
+    "Jira can't be checked for new safety issues right now, so the turn was not taken. Try again in a minute.",
+    "Jira couldn't confirm your access just now, so Vicis Works shows and changes nothing. Try again in a minute.",
+    'There is no PLANT project in Jira yet. A Jira admin can set it up on the Shift Board.',
+  ]) assert.equal(userMessage(`Error: ${said}`), said);
+  assert.equal(boardIsBehind('A newer handover is ready. Reload the board to read and sign it.'), true);
+});
+
 test('voice says who has the turn, and gives back only what was taken (#261)', () => {
   assert.deepEqual(turnSaid({ accountId: 'me', alreadyTaken: false }, 'me'), { ok: true, message: 'You have the turn.' });
   assert.deepEqual(turnSaid({ accountId: 'me', alreadyTaken: true }, 'me'), { ok: true, message: 'You have the turn.' });

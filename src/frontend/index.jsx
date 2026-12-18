@@ -276,6 +276,7 @@ function friendly(action, err) {
 
 
 function ageText(issue) {
+  if (issue.afterShift) return 'raised after the shift'; // safety only (#258)
   if (issue.isNew ?? issue.shiftsOpen <= 1) return 'new this shift';
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
 }
@@ -293,7 +294,7 @@ function IssueRow({ issue, rank, showNext = false, showAge = true, quietText = '
     !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'),
     issue.line,
     cap(issue.machine),
-    showAge && issue.shiftsOpen != null ? ageText(issue) : null,
+    showAge && (issue.afterShift || issue.shiftsOpen != null) ? ageText(issue) : null,
     issue.assignee && `owner ${issue.assignee}`,
     issue.quiet && quietText.toLowerCase(),
     issue.done && 'fixed since handover',
@@ -1652,7 +1653,7 @@ const boardCard = xcss({
 });
 
 const cardDetail = (issue, live, showLine) =>
-  [showLine && issue.line, !URGENT.has(issue.category) && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
+  [showLine && issue.line, !URGENT.has(issue.category) && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), (issue.afterShift || issue.shiftsOpen != null) && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
     .filter(Boolean)
     .join(' · ');
 

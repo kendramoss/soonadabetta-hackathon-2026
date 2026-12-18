@@ -216,7 +216,7 @@ export async function leaveNote(accountId, { text, issueKey, access, drafted = f
   const shift = noteShift(now);
   // Checked before anything is posted, so a refused note never lands on the issue alone (#146).
   if (!drafted && (await plainNoteCount(shift.key)) >= MAX_NOTES) {
-    throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft the handover to put them into one note.`);
+    throw new Error(`This shift already has ${MAX_NOTES} notes. Use Draft handover to put them into one note.`);
   }
 
   const name = await getDisplayName(accountId);
