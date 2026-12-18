@@ -36,6 +36,8 @@ const latestOf = (text) => {
 
 /** The facts a draft may use: this shift's raised, fixed and still-open items, from the brief. */
 export function draftFacts(brief, { notes = [] } = {}) {
+  // The draft is about what this shift leaves: not a safety issue raised after it ended (#258).
+  const left = (list) => list.filter((i) => !i.afterShift);
   const quiet = new Set((brief.gaps ?? []).map((g) => g.key));
   // Only this shift's own update: an older note was already in the handover this shift received.
   const item = (i) => {
@@ -54,15 +56,15 @@ export function draftFacts(brief, { notes = [] } = {}) {
   };
   const mustKnowKeys = new Set((brief.mustKnow ?? []).map((i) => i.key));
   const newKeys = new Set((brief.newThisShift ?? []).map((i) => i.key));
-  const open = brief.open ?? brief.carryOvers ?? [];
+  const open = left(brief.open ?? brief.carryOvers ?? []);
   return {
     shift: brief.shift?.label ?? '',
     counts: {
       raised: brief.counts?.new ?? (brief.newThisShift ?? []).length,
       fixed: brief.counts?.resolved ?? (brief.resolvedThisShift ?? []).length,
-      stillOpen: brief.counts?.open ?? (brief.open ?? brief.carryOvers ?? []).length,
+      stillOpen: brief.counts?.open != null ? brief.counts.open - (brief.counts.afterShift ?? 0) : open.length,
     },
-    mustKnow: (brief.mustKnow ?? []).slice(0, MAX_ITEMS).map(item),
+    mustKnow: left(brief.mustKnow ?? []).slice(0, MAX_ITEMS).map(item),
     // Raised this shift and not already in Must know, so nothing is said twice.
     raised: (brief.newThisShift ?? [])
       .filter((i) => !mustKnowKeys.has(i.key))

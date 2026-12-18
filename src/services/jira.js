@@ -129,6 +129,10 @@ export async function showPhotos(issueKey) {
     if (!res.ok) throw new Error(`reading it answered ${res.status}`);
     const { fields } = await res.json();
     if (fields?.creator?.accountType !== 'app') return false;
+    // Another app's issue is somebody else's text too (#256).
+    const me = await api.asApp().requestJira(route`/rest/api/3/myself`, { headers });
+    if (!me.ok) throw new Error(`asking which app this is answered ${me.status}`);
+    if ((await me.json()).accountId !== fields.creator.accountId) return false;
     const description = withPhotos(fields.description, photoFiles(fields.attachment).map((a) => a.filename));
     if (!description) return false;
     const saved = await api.asApp().requestJira(route`/rest/api/2/issue/${issueKey}`, { method: 'PUT', headers, body: JSON.stringify({ fields: { description } }) });

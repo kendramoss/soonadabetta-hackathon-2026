@@ -113,6 +113,16 @@ export function getShiftByKey(key, cfg = CONFIG) {
   return instance(shift, Date.UTC(+y, +m - 1, +d), cfg);
 }
 
+/**
+ * Whether two records mean the same shift. A key alone doesn't say: after a change of shift pattern or
+ * time zone in Plant settings, "2026-12-18-A" has other hours (#262). One without times is not compared.
+ */
+export function sameShift(a, b) {
+  if (!a?.start || !a.end || !b?.start || !b.end) return true;
+  const ms = (t) => new Date(t).getTime();
+  return ms(a.start) === ms(b.start) && ms(a.end) === ms(b.end);
+}
+
 /** Resolve "latest" | "current" | "<shift key>" to a shift instance. */
 export function resolveShift(selector, now = new Date(), cfg = CONFIG) {
   const s = (selector ?? '').toString().trim().toLowerCase();

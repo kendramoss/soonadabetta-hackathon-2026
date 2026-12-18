@@ -3,7 +3,7 @@ import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brie
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
 import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
-import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
+import { getBrief, getNotes, getTurn, getPublishMark, markPageFailed, markPublished, saveBrief, setAsideOtherShift, setPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
 import { findSimilar, sameProblem, twoInCommon } from '../lib/similar.js';
@@ -50,6 +50,51 @@ async function urgentOpen(map) {
   return [...byLabel.issues, ...byType.issues];
 }
 
+/**
+ * What Jira has now that the stored handover may miss: every open safety item, and every open item
+ * changed since it was built (labelled or reopened, whatever its spelling or issue type). One search.
+ * { keys: the open safety items found, more: there was too much to read }.
+ */
+async function openSafetyNow(brief, now) {
+  let own = {};
+  try {
+    own = parseCategoryLabels(CONFIG.categoryLabels);
+  } catch {
+    own = {};
+  }
+  const labels = ['safety', ...Object.keys(own).filter((k) => own[k] === 'safety')];
+  const list = labels.map((n) => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  // Ten minutes extra, for changes Jira's search showed late.
+  const minutes = Math.max(0, Math.ceil((now.getTime() - new Date(brief.generatedAt).getTime()) / 60000) || 0) + 10;
+  const fresh = await newIssues(ISSUE_FIELDS, now);
+  const map = (r) => (fresh.skip(r) ? null : normaliseIssue(r));
+  const { issues, more } = await searchPages(
+    `project = "${CONFIG.projectKey}" AND statusCategory != Done AND (updated >= -${minutes}m OR labels in (${list})) ORDER BY updated DESC`,
+    { max: SEARCH_MAX, map },
+  );
+  const all = [...fresh.issues.map((r) => normaliseIssue(r)), ...issues.filter(Boolean)];
+  return { more, keys: all.filter((i) => !i.done && i.category === 'safety').map((i) => i.key) };
+}
+
+/**
+ * The latest handover, ready to sign (#262): built again when it is stale, or when Jira has an open
+ * safety item that is not on its Must know list. Throws when Jira can't say: nobody signs a list
+ * that may be missing a hazard. One already signed comes back as it is.
+ */
+export async function briefToSign(shift, { now = new Date() } = {}) {
+  const kept = await getBrief(shift.key);
+  if (kept?.acknowledgement) return kept;
+  const build = () => generateHandover(shift, { now, publish: false });
+  if (!kept || isStale(kept, now)) return build();
+  const { keys, more } = await openSafetyNow(kept, now);
+  const missing = (brief) => keys.filter((k) => !brief.mustKnow.some((i) => i.key === k));
+  if (!more && !missing(kept).length) return kept;
+  const brief = await build();
+  // Jira's two answers differ: a change it is still taking in. A minute later they agree.
+  if (missing(brief).length) throw new Error(`Safety items not on the new list yet: ${missing(brief).join(', ')}`);
+  return brief;
+}
+
 const HISTORY_DAYS = 120;
 
 // "Same kind of problem" for plant memory. A breakdown that stopped the line (line-down) and one
@@ -59,7 +104,13 @@ export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
 /** A plant search plus the issues Vicis Works just created, which the search can miss (#181, #183). */
 export async function searchWithNew(jql, { max, fresh } = {}) {
-  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newIssues(ISSUE_FIELDS)]);
+  // Looking back is still useful without the newest issues; a handover is not, so it passes `fresh` in.
+  const newest = () =>
+    newIssues(ISSUE_FIELDS).catch((err) => {
+      console.warn('New issues could not be read by ID, using the search only', err);
+      return { issues: [], skip: () => false };
+    });
+  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newest()]);
   return [...issues, ...raw.filter((r) => !skip(r))];
 }
 
@@ -116,7 +167,7 @@ export function memoryFor(issue, past, now) {
   return {
     count: before.length,
     days: HISTORY_DAYS,
-    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null, ...(last.people ? { people: last.people } : {}) },
+    last: { key: last.key, url: last.url, summary: last.summary, openedAt: last.openedAt, fix: last.lastComment, by: last.assignee ?? null, ...(last.noteBy ? { noteBy: last.noteBy } : {}), ...(last.people ? { people: last.people } : {}) },
   };
 }
 
@@ -216,40 +267,85 @@ async function readHandover(shift, { now = new Date() } = {}) {
   return takePeople(await attachMachineHistory(brief, siteUrl, now, fresh));
 }
 
-/** Fetch, build, store (and optionally publish) the brief for one shift. */
-/** Stored handover for a shift, refreshed (board only, not Confluence) when older than staleMs. */
+/** Stored longer ago than this, a handover nobody has signed yet is built again. A signed one never is (#254). */
 export const STALE_MS = 15 * 60 * 1000;
-export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS } = {}) {
-  const brief = await getOrCreateBrief(shift, { now });
-  if (now.getTime() - new Date(brief.generatedAt).getTime() <= staleMs) return brief;
+export const isStale = (brief, now) => !brief.acknowledgement && now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
+
+/** Whether this is the last shift that ended: the only one whose handover is still being given. */
+export const isLatest = (shift, now) => shift.end.getTime() === getPreviousShift(now).end.getTime();
+
+/**
+ * A shift's handover for someone reading it. The latest finished shift's is built when there is none,
+ * and again when it is stale, but reading never publishes: no Confluence page, no comments (#253).
+ * An older one comes back as it was stored, or null when there is none.
+ */
+export async function freshBrief(shift, { now = new Date() } = {}) {
+  const brief = await getBrief(shift.key);
+  if (!isLatest(shift, now) || (brief && !isStale(brief, now))) return brief;
   return generateHandover(shift, { now, publish: false });
 }
 
 /**
- * Build and store one shift's handover. With publish (the first build after a shift ends, whoever or
- * whatever triggers it: the 5-minute job, the first board view, Vicis, an admin rebuild) it also writes
- * the Confluence record and posts the automatic repeat-failure comments.
+ * Build and store one shift's handover. With publish (only the 5-minute job, an admin's Check Jira
+ * again and the demo setup) it also writes the Confluence record and posts the automatic
+ * repeat-failure comments. Once the turn is taken the handover is frozen (#254): it is not built again,
+ * and publishing uses it as it was signed.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
+  const signed = (brief) => (publish ? publishSigned(shift, brief, now) : brief);
+  // The turn first: a tiny read, so a handover that is still open is loaded only once (#170).
+  const before = (await getTurn(shift.key)) && (await getBrief(shift.key));
+  if (before?.acknowledgement) return signed(before);
   const { value: brief, people } = await readHandover(shift, { now });
+  // Read after Jira, which takes seconds: it may have been signed or published meanwhile, and that stays.
+  const kept = await getBrief(shift.key);
+  if (kept?.acknowledgement) return signed(kept);
   if (publish) {
-    brief.confluenceUrl = await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) });
-    brief.publishedAt = now.toISOString();
+    Object.assign(brief, await publishPage({ ...brief, notes: await getNotes(shift.key) }, kept, now));
+    // Signed while Confluence was saving: the page is written once more, from what they signed.
+    const since = (await getTurn(shift.key)) && (await getBrief(shift.key));
+    if (since?.acknowledgement) return signed(since);
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
-    const kept = await getBrief(shift.key);
     brief.confluenceUrl = kept?.confluenceUrl ?? null;
     brief.publishedAt = kept?.publishedAt ?? null;
   }
+  if (!kept) await setAsideOtherShift(shift);
   await saveBrief(brief, people);
-  if (publish) await markPublished(shift.key);
-  if (publish) await flagRepeats(brief);
+  // Signed in the moment before that save: the list goes back to exactly what they signed.
+  const turn = await getTurn(shift.key);
+  if (turn?.keys && brief.mustKnow.some((i) => !turn.keys.includes(i.key))) {
+    await saveBrief({ ...brief, mustKnow: brief.mustKnow.filter((i) => turn.keys.includes(i.key)) }, people);
+  }
+  if (publish) await afterPublishing(shift, brief, now);
   return getBrief(shift.key);
 }
 
-/** Return the stored brief for a shift, generating it first if it doesn't exist yet. */
-export async function getOrCreateBrief(shift, opts = {}) {
-  return (await getBrief(shift.key)) ?? generateHandover(shift, opts);
+/**
+ * Save the Confluence page. { confluenceUrl, publishedAt }: published only when the page was saved, or
+ * when saving to Confluence is off (#259). A failure keeps what an earlier save left.
+ */
+async function publishPage(brief, kept, now) {
+  const { saved, url } = await publishHandoverPage(brief);
+  return {
+    confluenceUrl: url ?? kept?.confluenceUrl ?? null,
+    publishedAt: saved || !CONFIG.publishToConfluence ? now.toISOString() : kept?.publishedAt ?? null,
+  };
+}
+
+/** Tell the 5-minute job it is done, or when to try the page again; then the comments, each posted once. */
+async function afterPublishing(shift, brief, now) {
+  if (brief.publishedAt) await markPublished(shift);
+  else await markPageFailed(shift, now);
+  await flagRepeats(brief);
+}
+
+/** Publish a signed handover: the page comes from what was signed, with the notes left for it. */
+async function publishSigned(shift, brief, now) {
+  const page = await publishPage(brief, brief, now);
+  if (page.publishedAt !== brief.publishedAt || page.confluenceUrl !== brief.confluenceUrl) await setPublished(brief.shift.key, page);
+  await afterPublishing(shift, { ...brief, ...page }, now);
+  return getBrief(brief.shift.key);
 }
 
 /**
@@ -265,12 +361,14 @@ export async function flagRepeats(brief) {
     if (await kvs.get(key)) continue;
     const { count, days, last } = issue.seenBefore;
     const times = count + 1;
+    // Kept before posting, so a try that runs again never posts twice; taken off if Jira refuses it.
     const text = `${AUTO_PREFIX} this is the ${times === 2 ? '2nd' : times === 3 ? '3rd' : `${times}th`} time ${machineName(issue.machine)} has had this in ${days} days. Last time (${last.key}, ${last.summary})${last.fix ? `: ${last.fix}` : '.'}`;
     try {
-      await addComment(issue.key, text.slice(0, 1000));
       await kvs.set(key, new Date().toISOString());
+      await addComment(issue.key, text.slice(0, 1000));
       posted.push(issue.key);
     } catch (err) {
+      await kvs.delete(key);
       console.warn('Repeat-failure comment failed', issue.key, err);
     }
   }
@@ -284,7 +382,7 @@ export const isPublished = (brief) => !!(brief?.publishedAt || brief?.confluence
  * Called every 5 minutes: build and publish the handover of a shift that has just ended, so it is
  * ready before the next supervisor opens the board (#103). Storage is checked first, so most runs
  * make no Jira call at all. A handover the board had to build itself (without its Confluence page)
- * is published here a few minutes later.
+ * is published here a few minutes later, and a page Confluence refused is tried again here (#259).
  */
 export async function runScheduledHandover(now = new Date()) {
   const shift = getPreviousShift(now);
@@ -292,13 +390,15 @@ export async function runScheduledHandover(now = new Date()) {
   if (sinceEnd > CONFIG.generateWindowHours * 60 * 60 * 1000) return { skipped: 'outside window', shift: shift.key };
   // The small mark first: loading the whole handover every 5 minutes used up Forge's free reads (#170).
   const already = { skipped: 'already generated', shift: shift.key };
-  if (await wasPublished(shift.key)) return already;
-  if (isPublished(await getBrief(shift.key))) {
-    await markPublished(shift.key);
+  const mark = await getPublishMark(shift);
+  if (mark && !mark.next) return already;
+  if (mark && new Date(mark.next) > now) return { skipped: 'waiting to try the page again', shift: shift.key };
+  if (!mark && isPublished(await getBrief(shift.key))) {
+    await markPublished(shift);
     return already;
   }
   // A site that hasn't set up its plant project yet: nothing to do, and nothing to log as an error.
   if (!(await projectExists(CONFIG.projectKey))) return { skipped: 'no project', project: CONFIG.projectKey };
   const brief = await generateHandover(shift, { now });
-  return { generated: brief.shift.key };
+  return { generated: brief.shift.key, ...(isPublished(brief) ? {} : { page: 'not saved' }) };
 }

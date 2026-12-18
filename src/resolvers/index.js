@@ -5,13 +5,13 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { formatLocal, getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
+import { freshBrief, generateHandover, isStale, issueMemory, previewHandover } from '../services/handover.js';
 import { mustKnowKeys, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
 import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
 import { rememberNew } from '../services/fresh.js';
 import { demoStatus, setupConfluence, setupIssue, setupProject } from '../services/demo.js';
-import { AccessError, UNCHECKED, checkAccess, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
+import { AccessError, UNCHECKED, checkAccess, refusal, requireAdmin, requireBrowse, requireCreate } from '../services/permissions.js';
 import { plantLines, createPlantIssue, getDisplayName, getSiteUrl, showPhotos } from '../services/jira.js';
 import { itemFields, validateItem } from '../lib/templates.js';
 import { hasSavedSettings, loadSettings, saveSettings } from '../services/settings.js';
@@ -75,6 +75,12 @@ define('getBoard', async ({ context }) => {
   // Jira couldn't say who may see the plant: show nothing, and the board offers Try again (#195).
   if (!access.checked) throw new AccessError(UNCHECKED);
   if (access.browse === false) return { ...base, noAccess: true, projectKey: CONFIG.projectKey };
+  // No project: offer the demo setup, and never a handover stored earlier (#252).
+  if (access.browse !== true) {
+    const status = await demoStatus().catch(() => null);
+    if (status && !status.projectExists) return { ...base, needsSetup: true, ...status };
+    throw new AccessError(UNCHECKED);
+  }
 
   let brief = stored;
   if (!brief) {
@@ -84,13 +90,13 @@ define('getBoard', async ({ context }) => {
       // them to start reading (#103).
       brief = await generateHandover(shift, { now, publish: false });
     } catch (err) {
-      // A fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
+      // The project was just deleted, or a fresh site (a new customer's) has no plant project yet: offer the demo setup instead of an error.
       const status = await demoStatus().catch(() => null);
       if (status && !status.projectExists) return { ...base, needsSetup: true, ...status };
       throw err;
     }
   }
-  const stale = now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
+  const stale = isStale(brief, now);
   // Only an empty board needs the demo status up front; Settings asks for it when opened (#103).
   const setup = isEmpty(brief) ? await demoStatus().catch(() => null) : null;
   // Early in a shift, notes join the handover just given; otherwise the next one.
@@ -111,7 +117,9 @@ define('getBoard', async ({ context }) => {
 
 /** Sign-off history (#124): who signed each handover in the last 30 days. Jira admins only. */
 define('signoffs', async ({ context }) => {
-  await requireAdmin(context.accountId);
+  // It names the plant's issues, so an admin needs access to the project too.
+  const refused = refusal(await requireAdmin(context.accountId));
+  if (refused) throw new AccessError(refused);
   const signoffs = await getSignoffs();
   return { signoffs, csv: signoffsCsv(signoffs, (iso) => formatLocal(iso).replace(/^\w+ /, '')) };
 });
@@ -141,7 +149,7 @@ define('refreshBoard', async ({ payload, context }) => {
  * story lands on the admin's own last shift.
  */
 define('demoSetup', async ({ payload, context }) => {
-  await requireAdmin(context.accountId);
+  const access = await requireAdmin(context.accountId);
   const { step, shiftKey, index, timeZone, issueIds } = payload ?? {};
   if (step === 'project') {
     if (timeZone && !(await hasSavedSettings())) {
@@ -174,7 +182,7 @@ define('demoSetup', async ({ payload, context }) => {
     await setNotes(shift.key, notes);
     // Published last, so the Confluence page has the notes too.
     await generateHandover(shift, { now });
-    return { brief: await getBrief(shift.key), clock: clock(now) };
+    return { brief: access.browse === true ? await getBrief(shift.key) : null, clock: clock(now) };
   }
   throw new Error(`Unknown setup step ${step}`);
 });
@@ -221,14 +229,7 @@ define('acknowledge', async ({ payload, context }) => {
   // reads against, so nothing is recorded: the read-and-sign check is never skipped (#114).
   const shiftKey = payload?.shiftKey;
   if (!shiftKey) throw new Error('Open the handover on the Shift Board, tick each Must know item, then take the turn.');
-  const brief = await getBrief(shiftKey);
-  if (!brief) throw new Error('Unknown shift');
-  if (!brief.acknowledgement) {
-    const reads = new Set(await getReads(shiftKey, context.accountId));
-    const unread = (brief.mustKnow ?? []).map((i) => i.key).filter((k) => !reads.has(k));
-    if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
-  }
-  return takeTurn(context.accountId, { shiftKey, brief });
+  return takeTurn(context.accountId, { shiftKey, needTicks: true });
 });
 
 /** "Happened before" on the Jira issue itself (issue glance). */
@@ -324,10 +325,11 @@ define('showPhotos', async ({ payload, context }) => {
 define('saveSettings', async ({ payload, context }) => {
   await requireAdmin(context.accountId);
   const settings = await saveSettings(payload ?? {});
-  // Rebuild now, so a new project, time zone or line list shows at once rather than from cache.
+  // Rebuild now, so a new project, time zone or line list shows at once rather than from cache. The
+  // board loads it with getBoard, which checks access to the project that is set now.
   const now = new Date();
-  const brief = await generateHandover(getPreviousShift(now), { now, publish: false }).catch(() => null);
-  return { settings, brief, clock: clock(now) };
+  await generateHandover(getPreviousShift(now), { now, publish: false }).catch(() => null);
+  return { settings, clock: clock(now) };
 });
 
 export const handler = resolver.getDefinitions();
