@@ -112,6 +112,7 @@ function jira(call) {
 
 function wiki({ path, method, body }) {
   if (site.wiki) return { status: site.wiki };
+  if (site.lookup && path.startsWith('/wiki/api/v2/pages?')) return { status: site.lookup };
   if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
   const url = (p) => ({ ...p, _links: { base: 'https://x/wiki', webui: `/pages/${p.id}` } });
   if (method === 'GET') {

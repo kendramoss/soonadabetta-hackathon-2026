@@ -5,7 +5,7 @@ import ResolverModule from '@forge/resolver';
 const Resolver = ResolverModule.default ?? ResolverModule;
 import { CONFIG, currentSettings } from '../lib/config.js';
 import { formatLocal, getNextShift, getPreviousShift, getShiftAt, getShiftByKey, shiftLabel, zoneLabel } from '../lib/shifts.js';
-import { STALE_MS, freshBrief, generateHandover, issueMemory, previewHandover } from '../services/handover.js';
+import { freshBrief, generateHandover, isStale, issueMemory, previewHandover } from '../services/handover.js';
 import { mustKnowKeys, clearAcknowledgement, getBrief, getNotes, getReads, getSignoffs, setNotes, setRead } from '../services/store.js';
 import { signoffsCsv } from '../lib/signoffs.js';
 import { demoNotes } from '../lib/demoStory.js';
@@ -96,7 +96,7 @@ define('getBoard', async ({ context }) => {
       throw err;
     }
   }
-  const stale = now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
+  const stale = isStale(brief, now);
   // Only an empty board needs the demo status up front; Settings asks for it when opened (#103).
   const setup = isEmpty(brief) ? await demoStatus().catch(() => null) : null;
   // Early in a shift, notes join the handover just given; otherwise the next one.

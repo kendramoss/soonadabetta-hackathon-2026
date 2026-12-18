@@ -1,7 +1,7 @@
 // Rovo actions. The same functions back the Rovo agent and the MCP tools.
 import { CONFIG } from '../lib/config.js';
 import { NO_LINE, normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
-import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
+import { formatLocal, getPreviousShift, resolveShift, shiftLabel } from '../lib/shifts.js';
 import { freshBrief, previewHandover, searchWithNew, similarPast } from '../services/handover.js';
 import { getSiteUrl } from '../services/jira.js';
 import { addShown } from '../services/store.js';
@@ -33,6 +33,7 @@ export async function shiftBrief(payload = {}, accountId = null) {
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
+  if (!brief) return { error: `No handover is stored for the ${shiftLabel(shift)}.` };
   // The person's agent now has the Must know list, so their confirmations can count (#223).
   if (!inProgress && !brief.acknowledgement) {
     await addShown(shift.key, accountId, (brief.mustKnow ?? []).map((i) => i.key)).catch((err) => console.warn('Noting the sent list failed', err?.message ?? err));

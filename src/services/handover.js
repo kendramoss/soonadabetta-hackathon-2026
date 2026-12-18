@@ -216,24 +216,33 @@ async function readHandover(shift, { now = new Date() } = {}) {
   return takePeople(await attachMachineHistory(brief, siteUrl, now, fresh));
 }
 
-/** Fetch, build, store (and optionally publish) the brief for one shift. */
-/** Stored handover for a shift, refreshed (board only, not Confluence) when older than staleMs. */
+/** Stored longer ago than this, a handover that may still change is built again. */
 export const STALE_MS = 15 * 60 * 1000;
-export async function freshBrief(shift, { now = new Date(), staleMs = STALE_MS } = {}) {
-  const brief = await getOrCreateBrief(shift, { now });
-  if (now.getTime() - new Date(brief.generatedAt).getTime() <= staleMs) return brief;
+export const isStale = (brief, now) => now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
+
+/** Whether this is the last shift that ended: the only one whose handover is still being given. */
+export const isLatest = (shift, now) => shift.end.getTime() === getPreviousShift(now).end.getTime();
+
+/**
+ * A shift's handover for someone reading it. The latest finished shift's is built when there is none,
+ * and again when it is stale, but reading never publishes: no Confluence page, no comments (#253).
+ * An older one comes back as it was stored, or null when there is none.
+ */
+export async function freshBrief(shift, { now = new Date() } = {}) {
+  const brief = await getBrief(shift.key);
+  if (!isLatest(shift, now) || (brief && !isStale(brief, now))) return brief;
   return generateHandover(shift, { now, publish: false });
 }
 
 /**
- * Build and store one shift's handover. With publish (the first build after a shift ends, whoever or
- * whatever triggers it: the 5-minute job, the first board view, Vicis, an admin rebuild) it also writes
- * the Confluence record and posts the automatic repeat-failure comments.
+ * Build and store one shift's handover. With publish (only the 5-minute job, an admin's Check Jira
+ * again and the demo setup) it also writes the Confluence record and posts the automatic
+ * repeat-failure comments.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
   const { value: brief, people } = await readHandover(shift, { now });
   if (publish) {
-    brief.confluenceUrl = await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) });
+    brief.confluenceUrl = (await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) })).url;
     brief.publishedAt = now.toISOString();
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
@@ -245,11 +254,6 @@ export async function generateHandover(shift, { now = new Date(), publish = true
   if (publish) await markPublished(shift.key);
   if (publish) await flagRepeats(brief);
   return getBrief(shift.key);
-}
-
-/** Return the stored brief for a shift, generating it first if it doesn't exist yet. */
-export async function getOrCreateBrief(shift, opts = {}) {
-  return (await getBrief(shift.key)) ?? generateHandover(shift, opts);
 }
 
 /**

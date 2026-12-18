@@ -3,7 +3,7 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
-import { getOrCreateBrief } from './handover.js';
+import { freshBrief } from './handover.js';
 import { getDisplayName } from './jira.js';
 import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
@@ -35,7 +35,7 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
     }
   }
   // A caller that has just read the brief passes it in, so it isn't read twice (#88).
-  const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await getOrCreateBrief(getPreviousShift(now), { now }));
+  const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await freshBrief(getPreviousShift(now), { now }));
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
   if (confirmedRead) {
