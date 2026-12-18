@@ -94,6 +94,8 @@ const readPane = xcss({ flexGrow: 1, minWidth: '0' });
 const partBase = { padding: 'space.200', borderRadius: '8px', backgroundColor: 'color.background.accent.blue.subtlest' };
 // Same width on every tab: without this, a wide left panel squeezes it (#112).
 const partPane = (w) => cached(`part${w}`, () => (w ? { ...partBase, width: `${w}px`, minWidth: `${w}px` } : { ...partBase, width: '100%' }));
+// The right panel when something sits above their part (#249): the same width, without the blue box.
+const sidePane = (w) => cached(`side${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
 
 const PanelLabel = ({ children }) => (
   <Text size="small" color="color.text.subtle">
@@ -105,12 +107,12 @@ const PanelLabel = ({ children }) => (
  * One tab's body: reading on the left (photos, then `read`, then `more`), the person's own part on
  * the right. Where two panels don't fit it is one column, and their part has one place on every tab:
  * right under the photos, or at the top where there are none. Without `act` the left side has the full
- * width.
+ * width. `above` sits over their part in the right panel (#249); it is only given where two panels fit.
  *
  * The left side keeps its place in both, so an open photo, a search or half-filled settings stay as
  * they are while the window is resized. Only the part moves; its forms use useKept.
  */
-function TwoPanel({ photos = null, read, more = null, actLabel, act }) {
+function TwoPanel({ photos = null, read = null, more = null, above = null, actLabel, act }) {
   const { twoPanels, part: width } = useLayout();
   const part = act ? (
     <Box xcss={partPane(width)}>
@@ -130,7 +132,16 @@ function TwoPanel({ photos = null, read, more = null, actLabel, act }) {
           {more}
         </Stack>
       </Box>
-      {twoPanels ? part : null}
+      {twoPanels && above ? (
+        <Box xcss={sidePane(width)}>
+          <Stack space="space.300">
+            {above}
+            {part}
+          </Stack>
+        </Box>
+      ) : twoPanels ? (
+        part
+      ) : null}
     </Inline>
   );
 }
@@ -1320,12 +1331,10 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
   );
 }
 
-const dotRead = xcss({ width: '8px', height: '8px', borderRadius: '4px', backgroundColor: 'color.background.success.bold' });
-
 /**
  * Must know on a computer (#249): one card at a time, so several don't make the page scroll a long way.
- * Its place and the arrows sit above the card, so they don't jump as cards of other heights come in; a
- * dot per card is green once read, blue for the one on show. A tick (here, by voice or on another
+ * It sits in the right panel, above Take the turn. Its place and the arrows (< 2 of 5 >) are above the
+ * card, so they don't jump as cards of other heights come in. A tick (here, by voice or on another
  * screen) shows the card green for a moment, then the next unread one. Next works without a tick, to
  * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so "Next:" in Your
  * part can name the same card.
@@ -1371,30 +1380,18 @@ function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
   return (
     <Stack space="space.100">
       {items.length > 1 ? (
-        <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
-          <Text color="color.text.subtle">{`${at + 1} of ${items.length}`}</Text>
-          <Inline space="space.050" alignBlock="center" shouldWrap>
-            <Pressable xcss={dotButton} onClick={() => step(-1)}>
-              <Inline alignInline="center" alignBlock="center">
-                <Icon glyph="chevron-left" label="Previous card" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
-              </Inline>
-            </Pressable>
-            {items.map((i, k) => (
-              <Pressable key={i.key} xcss={dotButton} onClick={() => go(i.key)}>
-                <Inline alignInline="center" alignBlock="center">
-                  <Box xcss={k === at ? dotOn : reads.has(i.key) ? dotRead : dotOff} />
-                </Inline>
-                <Box xcss={unseen}>
-                  <Text>{[i.key, reads.has(i.key) ? 'read' : 'not read yet', k === at ? 'showing now' : null].filter(Boolean).join(', ')}</Text>
-                </Box>
-              </Pressable>
-            ))}
-            <Pressable xcss={dotButton} onClick={() => step(1)}>
-              <Inline alignInline="center" alignBlock="center">
-                <Icon glyph="chevron-right" label="Next card" color={at < items.length - 1 ? 'color.icon' : 'color.icon.disabled'} />
-              </Inline>
-            </Pressable>
-          </Inline>
+        <Inline space="space.050" alignBlock="center">
+          <Pressable xcss={dotButton} onClick={() => step(-1)}>
+            <Inline alignInline="center" alignBlock="center">
+              <Icon glyph="chevron-left" label="Previous card" color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
+            </Inline>
+          </Pressable>
+          <Text>{`${at + 1} of ${items.length}`}</Text>
+          <Pressable xcss={dotButton} onClick={() => step(1)}>
+            <Inline alignInline="center" alignBlock="center">
+              <Icon glyph="chevron-right" label="Next card" color={at < items.length - 1 ? 'color.icon' : 'color.icon.disabled'} />
+            </Inline>
+          </Pressable>
         </Inline>
       ) : null}
       <MustKnowItem key={shown.key} issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
@@ -2522,6 +2519,36 @@ function App({ onAskVicis, onSpeak }) {
     setAdding({ line, n: Date.now() });
   };
 
+  // Must know goes in the right panel, above Take the turn (#249). With nothing else to read on the left
+  // (no photos, comments or fixes), it stays there, so half the page isn't empty.
+  const leftHasMore = !!brief.notes?.length || !!closed.length || [...openItems, ...closed].some((i) => i.photos?.length);
+  const cardsRight = twoPanels && leftHasMore;
+  const mustKnowPart = (
+    <Stack space="space.150">
+      <Heading size="medium">Must know</Heading>
+      {mustKnow.length && twoPanels ? (
+        // On a computer, one card at a time (#249); on a phone, the list that scrolls.
+        <MustKnowCards items={mustKnow} reads={myReads} cardKey={cardKey} onCard={setCardKey} onToggle={taken ? null : toggleRead} />
+      ) : mustKnow.length ? (
+        mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
+      ) : (
+        <Text>Nothing open. A quiet shift.</Text>
+      )}
+      {/* Below the photos, the person's part is out of sight, so the same button follows the last tick (#208). */}
+      {!cardsRight && !taken && mustKnow.length && readCount >= mustKnow.length ? (
+        <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
+          Take the turn
+        </LoadingButton>
+      ) : null}
+      {!cardsRight && taken && mustKnow.length ? (
+        <Text>
+          <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
+        </Text>
+      ) : null}
+      {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
+    </Stack>
+  );
+
   const tabs = [
     {
       id: 'start',
@@ -2532,31 +2559,8 @@ function App({ onAskVicis, onSpeak }) {
         <TwoPanel
           actLabel="Your part"
           photos={<PhotoSection issues={[...openItems, ...closed]} />}
-          read={
-              <Stack space="space.150">
-                <Heading size="medium">Must know</Heading>
-                {mustKnow.length && twoPanels ? (
-                  // On a computer, one card at a time (#249); on a phone, the list that scrolls.
-                  <MustKnowCards items={mustKnow} reads={myReads} cardKey={cardKey} onCard={setCardKey} onToggle={taken ? null : toggleRead} />
-                ) : mustKnow.length ? (
-                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
-                ) : (
-                  <Text>Nothing open. A quiet shift.</Text>
-                )}
-                {/* The person's part is out of sight down here, so the same button follows the last tick (#208). */}
-                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
-                  <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
-                    Take the turn
-                  </LoadingButton>
-                ) : null}
-                {taken && mustKnow.length ? (
-                  <Text>
-                    <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
-                  </Text>
-                ) : null}
-                {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
-              </Stack>
-          }
+          above={cardsRight ? mustKnowPart : null}
+          read={cardsRight ? null : mustKnowPart}
           more={
             <>
               <HandoverNotes

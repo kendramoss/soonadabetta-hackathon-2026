@@ -123,7 +123,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 
 1. On **Start of shift**, find the leak under Must know (*open 3 shifts* once it has been carried twice).
 2. Tick **I've read** on each Must know card. The bar on the right fills, and each tick adds what to do about that item.
-3. Click **Take the turn**, on the right or under the last card. The board records who took over and when; a turn taken by mistake can be given back by the same person.
+3. Click **Take the turn**, under the cards. The board records who took over and when; a turn taken by mistake can be given back by the same person.
 
 ![The board after taking the turn: who took over and when, with a button to give it back](docs/screenshots/take-the-turn.png)
 
