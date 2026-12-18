@@ -1,0 +1,13 @@
+# Devpost updates
+
+Seven short updates for the Vicis Works Devpost page, one feature or decision each, in the style of Secure Notes for Jira (Codegeist 2025). Post one or two a day until 22 Dec, once the project page exists. Each one is in its own tab below, ready to copy.
+
+1. 1\. Every handover is signed, and now there's a record
+2. 2\. Checks inside your own Jira workflow
+3. 3\. You decide what's Must know
+4. 4\. One note format, any language
+5. 5\. AI writes, rules decide
+6. 6\. Open source, on Atlassian
+7. 7\. The handover for any agent (Best MCP App)
+
+Before posting, check the numbers on the day (tests, tools, languages) and add the screenshot or GIF named under each update. Tracked in GitHub issue #162.

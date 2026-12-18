@@ -1,0 +1,9 @@
+# The handover for any agent (Best MCP App)
+
+**Eight tools over MCP.** Any MCP agent can read the shift brief, carry-overs and line history, leave a note, format a note or write up a report.
+
+**Same rule for agents.** An agent can take the turn only when the person has confirmed each Must know item.
+
+**Open skill file.** `skills/vicis-works/SKILL.md` tells any agent how to use Vicis well.
+
+*GIF: Claude or Rovo briefing a supervisor, then asking them to confirm before taking the turn.*

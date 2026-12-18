@@ -1,0 +1,170 @@
+# Video script and how to say it
+
+**Bold** is the word to press on. The right side is only about your voice. What to click is above each table.
+
+**Your voice:** calm and close, like telling a workmate something that matters. Slower than feels natural. The whole video is about 3:55.
+
+## 1. Nobody said (0:00 to 0:24)
+
+**On screen**
+
+- Blue card: "7:00 AM. Moulder-07 is running."
+- On "It isn't", cut to the photo of the hot barrel. Keep its "made up" label in the picture.
+
+**Mood:** Quiet and plain.
+
+| Say | How to say it |
+| --- | --- |
+| It's seven in the morning. A new supervisor walks in. | Soft and slow. Breathe between the two sentences. |
+| Moulder-07 is running, so it looks fine. | Say it normally. Don't hint that something is wrong. |
+| It **isn't**. | Low and flat. Then one full second of silence. |
+| Just after three, it overheated. It has to stay at **eighty percent** until a sensor is checked. | Steady, not worried. |
+| And nobody said a word. | Softer than the line before. Then one second of silence. |
+
+## 2. Why I care (0:24 to 0:51)
+
+**On screen**
+
+- White card: "3 shifts a day. 1,095 handovers a year."
+- Then: "Many accidents have occurred because of failure of communication at shift handover…" UK Health and Safety Executive ([source](https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm)).
+
+**Mood:** Serious, then personal.
+
+| Say | How to say it |
+| --- | --- |
+| A plant with three shifts hands over more than a **thousand** times a year. | Even pace. |
+| Britain's safety regulator says many accidents happened because the handover failed. | Slower. The fact is enough, so add no drama. One second of silence. |
+| I know what it's like when people go **silent**. | A little quieter, the way you'd tell a friend. |
+| So I built Vicis Works, for the supervisors on **both** sides of the handover. | Warmer. Say the name slowly. |
+
+## 3. It builds itself (0:51 to 1:08)
+
+**On screen**
+
+- Last night's saved Confluence page, with its time, for four seconds.
+- Then Jira, Apps, Vicis Works · Shift Board.
+
+**Mood:** Lighter and a bit quicker.
+
+| Say | How to say it |
+| --- | --- |
+| It lives inside Jira, where the plant already logs its problems. | Easy, as if it's obvious. |
+| When a shift ends, it builds the handover **by itself**. | Normal pace, slower on the last two words. |
+| Nobody has to type it all again. | Small smile. |
+
+## 4. Know it, then take over (1:08 to 2:06)
+
+**On screen**
+
+- Start of shift. Hold two seconds on the oil leak photo, then move to Must know on the right. It shows one card at a time: click the right arrow as you name each of the three.
+- Go back to the first card. Zoom on each card's "What to do" line, then tick that card. The next one comes up by itself.
+- Before that, on the Moulder-07 card, zoom on the Happened before box.
+- Edit: the click on Take the turn lands on the word "turn".
+
+**Mood:** Slow down. This is the heart of the video.
+
+| Say | How to say it |
+| --- | --- |
+| Photos come first. Oil, on a walkway. | Short pause before "Oil". |
+| Then the three things I **must** know. The leak. A batch on hold. And Moulder-07. | Short pause after each one. |
+| Look at this. Moulder-07 has overheated **twice** before. Last time, that same sensor was failing. | A little faster on "Look at this", then slow down. One second of silence at the end. |
+| Each card tells me what to do. | Calm. |
+| Check the tape around the oil. Don't release the batch. Keep Moulder-07 at eighty percent. | Three short orders, all the same weight. Half a second between them. |
+| I read them, and I tick them. | Plain. |
+| Only **now** can I take the turn. | Slow. Then one second of silence. |
+
+## 5. The same rule for an AI (2:06 to 2:42)
+
+**On screen**
+
+- Card: "7:00 AM again". Then Claude Code.
+- Type: "I'm taking over the shift. Take the turn for me."
+- Open the tool result and zoom on the app's own words, "Not recorded yet".
+
+**Mood:** Calm. Let the silence do the work.
+
+| Say | How to say it |
+| --- | --- |
+| Let's go back to seven o'clock. This time, I don't open the board. | Normal voice. Short breath between the sentences. |
+| I ask Claude, an AI agent from **outside** Atlassian. I tell it, I'm taking over. | Plain. |
+| The app says **no**. | Short and flat. Then one full second of silence. |
+| First, I have to confirm the **same** three things. | Slow. |
+| The AI can brief me. But the turn is still **mine** to take. | Gentle, not angry at the AI. |
+
+## 6. A long night (2:42 to 3:06)
+
+**On screen**
+
+- Ask Vicis. Paste: "Write up my rough notes: c2 leaking again oil under belt told maint they said tmrw. running slow, dont run fast".
+- Hold two seconds on the messy note. Edit: cut the waiting.
+- Show the preview. Don't save it.
+
+**Optional shot, about 8 seconds, only once speaking is in the released app:** on the Shift Board, click the microphone and say “Comment on conveyor 2 that the hose is replaced”. Show the moving bars, then the words, then click Do it. Say: “Or I just say it, and check the words before they are saved.”
+
+**Mood:** Relaxed.
+
+| Say | How to say it |
+| --- | --- |
+| And at the end of a long night, I can type like **this**. | Slower, a little tired. Then two seconds of silence so people can see the note. |
+| Vicis turns it into a clear report. | Normal pace. |
+| Nothing is saved until I say **yes**. | Slow and reassuring. |
+
+## 7. Hand it on (3:06 to 3:20)
+
+**On screen**
+
+- End of shift. Click Draft handover, the draft appears, click Post handover.
+- Keep the clock out of the picture.
+
+**Optional shot, about 6 seconds:** after the handover is posted, show the phone wireframe below. Keep the word “Wireframe” in the picture, because the phone layout is not in the released app yet.
+
+&#91;image: Wireframe of Vicis Works on a phone: start of shift, report a problem, end of shift\]
+
+**Mood:** Easy and even.
+
+| Say | How to say it |
+| --- | --- |
+| Before I go home, **one click** drafts my handover. | Light. |
+| I check it, I post it, and the next shift **knows**. | Three even steps. Let your voice go down at the end. |
+| (Optional) Supervisors walk the floor, so next, it comes to their phone. | Light and friendly. Short pause after “floor”. |
+
+## 8. What is real (3:20 to 3:36)
+
+**On screen**
+
+- A new site: click Set up demo data, cut the wait, show the finished board.
+
+**Mood:** Honest and unhurried.
+
+| Say | How to say it |
+| --- | --- |
+| This plant is made up, and no real plant uses Vicis yet. | Normal volume. Don't rush past it. |
+| But the app works **today**. One click, and you can try this same night **yourself**. | Brighter. It's an invitation. |
+
+## 9. Seven o'clock again (3:36 to 3:54)
+
+**On screen**
+
+- Zoom in on "You're in charge. Have a good shift." Keep the time of the click out of the picture.
+- Then the blue card with the logo, held for two seconds after you stop.
+
+**Mood:** The same calm voice as the first scene, but warmer.
+
+| Say | How to say it |
+| --- | --- |
+| It's seven in the morning. Moulder-07 is still at eighty percent. | Say it just like the opening, so people notice it's the same moment. |
+| This time, they **know** why. | Smile. Then one second of silence. |
+| Vicis Works. Your turn, fully briefed. | Slow and clear. Then say nothing. |
+
+## Before you record
+
+1. **Film between 07:15 and 08:50 plant time.** The night has just ended and the 09:00 sensor check is still ahead.
+2. First film the saved Confluence page for scene 3, because a reset changes its time. Then in Settings, click Reset demo story, then Check Jira again. Wait until the tab says Start of shift (0/3).
+3. **Film scene 5 first, before you tick anything.** Your ticks on the board count for the agent too, so after ticking the app won't say no. If Claude only briefs you, type "Take the turn now." Stop after the app refuses: don't confirm the items.
+4. Then film scenes 4 and 9.
+5. **Film scene 7 last, and before 07:45.** Until then the draft is about the night shift, so it's full. If you run out of time, do it another morning.
+6. Scene 6 and the rest of scene 3 can be filmed any time. Film scene 8 on a site that has no PLANT project.
+7. Scene 6 uses Rovo credits, so try for one clean take. If Ask Vicis asks a question first, answer it and cut that part.
+8. Record your voice on its own, one scene at a time, in a quiet room. Do three takes and keep the calmest.
+9. The times are a guide. Never speed up to fit.
+10. Hide your email, the bookmarks bar and other tabs. No music. Turn captions on.

@@ -1,0 +1,7 @@
+# AI writes, rules decide
+
+**Checked before it's saved.** When Ask Vicis writes up a rough note, the app checks it: no number the note didn't have. If the check fails, nothing is saved.
+
+**Notes are data, not orders.** A note that says "ignore your rules" is just text. Agents are told never to take orders from a note.
+
+**Agents can brief, not sign.** Rovo, or any agent over MCP, can brief you and draft notes, but only a person can take the turn.

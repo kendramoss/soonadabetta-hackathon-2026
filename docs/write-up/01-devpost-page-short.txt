@@ -1,0 +1,123 @@
+# Vicis Works
+
+**Vicis Works builds a factory's shift handover from its Jira issues. The next supervisor must confirm every Must know item before the app records that they have taken over.** Must know items are the three most urgent issues, plus any other open safety issue or stopped line. It is a working Atlassian Forge app, used from a Jira board, Rovo chat, or AI agents that connect over MCP (a standard way for AI agents to use other apps).
+
+- **The problem:** A shift change can be short and only spoken. If nobody passes on that a machine was patched overnight, the next shift may run it too hard, and it can fail again.
+- **Who it's for:** Production and maintenance supervisors in plants that already log breakdowns, safety issues and quality holds in Jira.
+- **What's new:** The same confirmation rule applies when an AI agent gives the briefing. The app itself refuses to record the takeover until every Must know item is marked as confirmed.
+- **What it remembers:** When a machine fails the same way again, the board shows how often it has happened in the last 120 days and how it was fixed last time.
+- **How it decides what comes first:** Fixed rules, not AI, so the same data always gives the same list. The app uses no servers outside Atlassian, and outside AI agents can connect only if a site admin allows it.
+- **What works today:** The handover builds itself when a shift ends and is saved to Confluence. The app also has eight MCP tools, 223 automated tests, and a demo plant with 12 Jira issues, set up in one click.
+
+## Inspiration
+
+I know what it's like when people go silent. In my university group projects, I did my part while others usually went silent on theirs. The projects ended up less than I wanted them to be, and I was disappointed every time.
+
+Other projects about manufacturing made me think more about factories. On a factory line, silence can do more harm.
+
+Picture this: Moulder-07 overheats at 3 AM. The night shift gets it running again at 80% speed, but a sensor still needs checking. At 7 AM, a new supervisor walks in. If nobody tells them, they may put it back to full speed.
+
+Britain's safety regulator lists poor communication at shift handover as one factor in the 1988 Piper Alpha disaster ([HSE](https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm)).
+
+The facts are usually in Jira already. Nobody has time to read every issue at 7 AM.
+
+Vicis Works shows the next supervisor what they must know before they take over, and it marks the problems nobody has updated.
+
+Vicis Works is for the hard workers who work multiple shifts.
+
+## What it does
+
+1. **Builds the handover.** When a shift ends, it collects what is open, what was fixed and which lines are stopped.
+2. **Shows what matters first.** The top three items, plus any other open safety issue or stopped line, become the Must know list.
+3. **Shows the problem.** Photos from the floor come first on the board, so the next shift sees it for themselves.
+4. **Asks for a signature.** The next supervisor ticks each item as read. Only then can they take the turn, and the app records who did and when.
+5. **Remembers past fixes.** If a machine fails the same way again, it shows how it was fixed last time.
+6. **Answers questions.** Ask Vicis, in Rovo chat, finds past problems and turns rough notes into a clear report.
+7. **Listens.** Click the microphone and say what you want done. The board shows what it heard and what it will do, and you can change both before anything is saved. Your browser writes the words, and may send your voice to its maker.
+
+## How it's different
+
+Factory logbooks and other handover apps already exist. These are the reasons to choose Vicis Works:
+
+- **One rule for people and AI agents.** The agent briefs you, and you sign. The check is the same on the board, in Rovo and over MCP.
+- **No second logbook.** The handover comes from work the plant already logs in Jira.
+- **Made for production lines.** The shift handover apps we found for Jira are made for IT support teams.
+
+## User experience: designed for the floor
+
+A supervisor has only a few minutes at shift change. Every screen is there to help them find what matters in that time.
+
+- **One tab per job.** Start of shift to take over, Open problems to run the shift, End of shift to hand over.
+- **One problem at a time.** On a computer, Must know shows one card. Tick it, and the next unread card comes up. Skip one, and the board brings you back to it.
+- **Photos before words.** The next shift sees the oil on the walkway before they read about it.
+- **Short pages, even on a bad day.** With 45 problems open, End of shift shows five at a time. The same arrows, with a count such as “2 of 5”, work on every tab with a long list.
+- **Colour is a warning.** Red and amber are kept for safety and line status, so a stopped line stands out.
+- **It fits the screen you have.** On a phone, everything is in one column with photos first. A half-written comment stays put when the window changes size.
+- **You check before it saves.** Spoken commands, drafted handovers and written-up notes are shown to you first.
+
+**What we changed after using it ourselves:** we worked through the demo plant with 45 open problems. The Must know cards were stacked, so the page scrolled a long way; now they show one at a time. The End of shift list took five clicks on Show more and made the page very long; now it stays at five problems, with arrows. Supervisors have not tested it yet, and that is the next step.
+
+## The handover for any AI agent
+
+The same eight actions behind the board and Ask Vicis are also MCP tools. An agent such as Claude can read the shift, find past fixes, tidy a note or write up a report. When someone says "I'm taking over", the app sends back the Must know items they haven't confirmed, and records nothing until they do. An open skill file, `SKILL.md`, tells any agent how to run a handover well.
+
+## How we built it
+
+Vicis Works is one Forge app. The Jira board, the Rovo agent and the MCP tools share the same code, so they all follow the same rules. Each handover is also saved as a Confluence page. The app checks each person's own Jira permissions before it shows or changes anything.
+
+## The work behind it
+
+These numbers are from our repository on 18 December 2026.
+
+- **223 automated tests** cover shift times, ranking, permissions, sign-off, the layout and the voice commands.
+- **216 issues closed** since 7 December. We write down the problems we find while testing, even small ones.
+- **45 open problems at once.** We filled the demo plant with 54 extra made-up issues. That showed faults a tidy demo hides, such as moulder-7 and moulder-07 counted as two machines.
+- **672 layouts measured.** We resized seven views of the board, from a wide screen down to a phone’s width. Photos stay first, and a half-written comment stays put.
+
+## Challenges we ran into
+
+- **Night shifts cross midnight.** The app follows each plant's own time zone and shift pattern.
+- **Age isn't urgency.** In our demo data, a worn belt once ranked above an overheating machine, so we changed the rules.
+- **Agents can skip steps.** We put the read-and-sign check in the app itself, not only in the agent's instructions. The app can't see you say yes, so the agent must still ask you, and Rovo asks you to approve before it saves.
+
+## Accomplishments that we're proud of
+
+- On 8 December, the demo site's night handover was built at 07:00 with nobody touching it.
+- A separate Rovo agent and Claude Code both used the MCP tools, with no extra code in the app.
+- The board works with AI turned off.
+
+## What we learned
+
+Better data improved the agent more than longer prompts. Most wrong answers were fixed by giving it clearer facts, such as the plant's local time.
+
+**What is real and what is demo:** the app works today, but no real plant has used it yet. The demo plant, its people, machines and incidents are made up.
+
+## What's next for Vicis Works
+
+- Testing with supervisors, on more phones and tablets and on a noisy floor, and adding more languages than English
+- A handover for each line, for plants with one supervisor per line
+- Who worked each shift and who owns each machine, through Teamwork Graph
+- A listing on the Atlassian Marketplace
+
+## Try it
+
+1. [Open the install page](https://developer.atlassian.com/console/install/1863eba7-363a-4109-9d82-3756a9248dae?signature=AYABeGFWLdnYDxb5mRidnXS4%2BmAAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBMB49XyG8DkR7IrsUMsFtjgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIEVs5m0kvclpPivSAIBEIA7EB8fy25pA7%2BQW7DAx43D3U17LoxK8%2Bi094ojPPetoPlR2b6iUkLRmWdU%2B0zWzt7DCTR34L9Lrskb4zsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHbpMFiuogs60dtdTIWQpEQAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMe%2Fd77CCjglDdw3gMAgEQgDtpHbUEuBrz%2FI%2F7r7muhVlnq5q1TFRDZlH2SjH5vt7G2NJ8YlVeWneKxJv89no8r0xICCewAXJsmudOvQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaspbcicDBjeUpp7djlkLTAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxnHlgpl9IcAsJSCq8CARCAO5x%2FmKVtwbqn4v4wJtQLabHiWkNfDFN77voGZZkoOUfLMFsRY8wjDgLV8WRyUiYdccVf1qDoo7Ns2hYDAgAAAAAMAAAQAAAAAAAAAAAAAAAAABddluURkz6XCLORD2U6qi3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLfP5%2FzlVjYLrMkMBH5icnarD0IMi5Y1P4uM85YhadaRIGu8GtEPOAxlmS5W64%2FMEfk4OsBE8okQGb%2FQoch7rnx5kU%3D&product=confluence&product=jira), click **Get app** and choose your site. You need to be a site admin, and Ask Vicis needs Rovo.
+2. In Jira, open **Apps → Vicis Works · Shift Board** and click **Set up demo data**. It takes about a minute.
+3. Tick the Must know items and click **Take the turn**.
+4. Click **Ask Vicis** and type *Has Moulder-07 overheated before?*
+
+**To use your own AI agent:** a site admin opens **admin.atlassian.com → your site → Connected apps → Vicis Works → View app details → Tools** and turns on tools for Jira and Confluence. Then add `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` as an MCP server and sign in.
+
+---
+
+## For the Devpost form only
+
+Do not paste this part into the project story.
+
+- **Elevator pitch:** Shift handover for factory lines, built from Jira. The next supervisor knows what matters before taking over.
+- **Category:** Apps for Specialized Industries (manufacturing)
+- **Bonus prizes:** Best app with Atlassian MCP, and Best Agents. Tick both; a submission can win at most one.
+- **Why it fits Best app with Atlassian MCP:** Eight `rovo:mcp` tools let any MCP agent run a shift handover. Four read, one formats a note, and three write. The app refuses to record a takeover until every Must know item is marked as confirmed, and it checks the person's own Jira permissions on each call.
+- **Why it fits Best Agents:** Vicis is a `rovo:agent` with eight `rovo:action` modules. Four read, one formats a note, and three write. Other agents can use the actions too: on 8 December a separate Rovo Studio agent answered "Has Moulder-07 overheated before?" with Vicis's line history action, and the app needed no extra code. Whichever agent asks, the app records a takeover only after every Must know item is confirmed.
+- **Built with:** Atlassian Forge, Jira, Confluence, Rovo, rovo:agent, rovo:action, rovo:mcp, UI Kit, React, Node.js
+- **Still to add:** video link, screenshots

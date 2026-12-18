@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vicis Works architecture</title>
+<meta name="claude:search" content="A reference page for Vicis Works, a shift handover app for factory floors built on Atlassian Forge. It shows how supervisors use it across a shift change as a swimlane flow, then the software architecture from Jira screens and agents through the Forge functions to Jira, Forge storage and Confluence, the main rules, limits and how code moves. Clean white page with blue and green diagrams.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d131c);--ink:light-dark(#14213a,#e6ebf3);--mute:light-dark(#55627a,#9aa6ba);--rule:light-dark(#e1e6ee,#243044);--panel:light-dark(#f4f8fd,#121b28);--blue:light-dark(#2f6fe0,#7fb0ff);--bluet:light-dark(#eaf2ff,#16233a);--green:light-dark(#1b8a5a,#5fdba3);--greent:light-dark(#e3f8ee,#11291f);--teal:light-dark(#1d8a99,#5cc9d6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Figtree,Inter,system-ui,sans-serif;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,50px);font-weight:800}
+h2{font-size:clamp(25px,3vw,34px);font-weight:700;margin-bottom:.4rem}
+h3{font-size:19px;font-weight:700;margin:0 0 .4rem}
+p{margin:.4rem 0}
+a{color:var(--blue)}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,52px) max(5vw,16px)}
+.band+.band{border-top:1px solid var(--rule)}
+.lede{color:var(--mute);max-width:66ch;font-size:17px}
+.top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:20px 32px;align-items:center}
+.mark{width:64px;height:64px}
+.figs{display:grid;grid-template-columns:repeat(3,auto);gap:4px 30px}
+.fig-n{font-family:Figtree,sans-serif;font-weight:800;font-size:clamp(28px,3.4vw,40px);line-height:1;color:var(--blue)}
+.fig-n.g{color:var(--green)}
+.fig-l{color:var(--mute);font-size:14px}
+nav.toc{display:flex;flex-wrap:wrap;gap:4px 18px;padding:8px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg);font-weight:600;font-size:15px}
+nav.toc a{color:var(--ink);text-decoration:none;min-height:40px;display:inline-flex;align-items:center}
+nav.toc a:hover,nav.toc a:focus-visible{color:var(--blue)}
+@media(min-width:900px){nav.toc{position:sticky;top:0;z-index:5}}
+figure{margin:18px 0 0}
+figcaption{color:var(--mute);font-size:15px;max-width:80ch;margin-top:10px}
+.dia{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;background:var(--panel);padding:8px}
+.dia svg{display:block;width:100%;min-width:920px;height:auto}
+.hint{display:none;color:var(--mute);font-size:14px}
+@media(max-width:960px){.hint{display:block}}
+svg text{font-family:Inter,system-ui,sans-serif;fill:var(--ink)}
+svg .t{font-size:14px;font-weight:600}
+svg .s{font-size:12px;fill:var(--mute)}
+svg .lane{font-size:13px;font-weight:600;fill:var(--mute)}
+svg .al{font-size:12px;font-weight:600;fill:var(--blue);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+svg .al.g{fill:var(--green)}
+svg .zone{fill:var(--bg);fill-opacity:.6;stroke:var(--rule)}
+svg .box{fill:var(--bg);stroke:var(--rule);stroke-width:1.5}
+svg .box.b{stroke:var(--blue);stroke-width:2}
+svg .box.g{stroke:var(--green);stroke-width:2}
+svg .box.no{fill:none;stroke:var(--mute);stroke-dasharray:5 4}
+svg .guard{fill:var(--bluet);stroke:var(--blue);stroke-width:1.5}
+svg .ln{stroke:var(--ink);stroke-width:1.6;fill:none}
+svg .ln.b{stroke:var(--blue)}
+svg .ln.g{stroke:var(--green)}
+svg .ln.no{stroke:var(--mute);stroke-dasharray:5 4}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.rules{list-style:none;margin:10px 0 0;padding:0}
+.rules li{padding:10px 0 10px 26px;border-top:1px solid var(--rule);position:relative}
+.rules li::before{content:"";position:absolute;left:3px;top:17px;width:11px;height:11px;border-radius:3px;transform:rotate(45deg);background:var(--green)}
+.rules.b li::before{background:var(--blue)}
+.ref{color:var(--mute);font-size:14px;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:14px;color:var(--mute);font-weight:600;padding:8px;border-bottom:1px solid var(--rule)}
+td{padding:8px;border-bottom:1px solid var(--rule);vertical-align:top}
+td:first-child{font-weight:600}
+.bar{display:flex;align-items:center;gap:10px}
+.bar i{flex:1;height:8px;border-radius:4px;background:var(--rule);position:relative;overflow:hidden;min-width:80px}
+.bar i b{position:absolute;inset:0 auto 0 0;background:var(--green)}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.chip{border:1px solid var(--rule);border-radius:6px;padding:6px 10px;font-weight:600;font-size:15px;background:var(--bg)}
+.chip.b{border-color:var(--blue);color:var(--blue)}
+.chip.g{border-color:var(--green);color:var(--green)}
+.arr{color:var(--mute)}
+.next{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:12px;margin-top:16px}
+.ncard{border:1px solid var(--blue);background:var(--bluet);border-radius:8px;padding:14px 16px}
+.ncard b{display:block;margin-bottom:2px}
+.ncard span{color:var(--mute);font-size:15px}
+.foot{color:var(--mute);font-size:14px}
+@media(max-width:760px){.top{grid-template-columns:auto minmax(0,1fr)}.figs{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 14px}.two{grid-template-columns:1fr}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:400;color:var(--mute)}}
+</style>
+</head>
+<body>
+<header class="band">
+  <div class="wrap top">
+    <svg class="mark" viewBox="0 0 24 24" role="img" aria-label="Vicis Works logo: two stacked rounded diamonds"><defs><clipPath id="vm-top"><rect x="6.63" y="3.23" width="10.75" height="10.75" rx="2.5" transform="rotate(45 12 8.6)"/></clipPath></defs>
+      <rect x="6.63" y="3.23" width="10.75" height="10.75" rx="2.5" fill="#5b9bff" transform="rotate(45 12 8.6)"/>
+      <rect x="6.63" y="10.03" width="10.75" height="10.75" rx="2.5" fill="#3ccf8e" transform="rotate(45 12 15.4)"/>
+      <g clip-path="url(#vm-top)"><rect x="6.63" y="10.03" width="10.75" height="10.75" rx="2.5" fill="#2aa6b8" transform="rotate(45 12 15.4)"/></g>
+    </svg>
+    <div>
+      <h1>Vicis Works: how it works</h1>
+      <p class="lede">Shift handover for the factory floor, built on Atlassian Forge. The handover is built from the plant's Jira work, and the incoming supervisor ticks what they must know, then takes the turn. This page shows <b>main</b> on 16 Dec 2026, which is what production runs.</p>
+    </div>
+    <div class="figs" aria-label="Key figures">
+      <div><div class="fig-n">8</div><div class="fig-l">agent and MCP tools</div></div>
+      <div><div class="fig-n g">168</div><div class="fig-l">tests passing</div></div>
+      <div><div class="fig-n">0</div><div class="fig-l">servers of our own</div></div>
+    </div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <a href="#flow">For the user</a><a href="#arch">Architecture</a><a href="#rules">Rules it keeps</a><a href="#limits">Limits</a><a href="#code">How code moves</a><a href="#next">What's next</a>
+</nav>
+
+<section class="band" id="flow">
+  <div class="wrap">
+    <h2>One supervisor hands over, the next reads, signs and takes the turn</h2>
+    <p class="lede">Everything drawn here works today on the development site. The work itself stays in Jira; Vicis turns it into a handover at every shift change.</p>
+    <figure>
+      <p class="hint">Scroll the diagram sideways to see all of it.</p>
+      <div class="dia">
+<svg viewBox="0 0 1160 560" role="img" aria-label="User flow in four lanes. The outgoing supervisor works in Jira, leaves comments and can draft the handover. When the shift ends Vicis builds the handover with fixed rules and saves it to Forge storage and a Confluence page. The incoming supervisor opens the Shift Board, ticks each Must know item and takes the turn, which is recorded in the sign-off history and lets safety items close. In Rovo or any MCP client, Ask Vicis briefs, finds past fixes, writes up rough notes and can take the turn under the same read-and-sign rule.">
+<defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+<rect x="8" y="12" width="1144" height="120" rx="8" class="zone"/>
+<rect x="8" y="148" width="1144" height="120" rx="8" class="zone"/>
+<rect x="8" y="284" width="1144" height="120" rx="8" class="zone"/>
+<rect x="8" y="420" width="1144" height="128" rx="8" class="zone"/>
+<text class="lane" x="22" y="34">Outgoing supervisor</text>
+<text class="lane" x="22" y="170">Vicis, automatic</text>
+<text class="lane" x="22" y="306">Incoming supervisor</text>
+<text class="lane" x="22" y="442">Rovo or any MCP client</text>
+
+<rect class="box" x="130" y="52" width="130" height="58" rx="8"/><text class="t" x="195" y="76" text-anchor="middle">Work in Jira</text><text class="s" x="195" y="94" text-anchor="middle">issues, comments</text>
+<rect class="box" x="290" y="52" width="130" height="58" rx="8"/><text class="t" x="355" y="76" text-anchor="middle">Leave comments</text><text class="s" x="355" y="94" text-anchor="middle">board or Ask Vicis</text>
+<rect class="box" x="450" y="52" width="130" height="58" rx="8"/><text class="t" x="515" y="76" text-anchor="middle">Draft handover</text><text class="s" x="515" y="94" text-anchor="middle">you check, then post</text>
+
+<rect class="box" x="130" y="188" width="130" height="58" rx="8"/><text class="t" x="195" y="212" text-anchor="middle">Happened before?</text><text class="s" x="195" y="230" text-anchor="middle">past fix on the issue</text>
+<rect class="box" x="610" y="188" width="130" height="58" rx="8"/><text class="t" x="675" y="212" text-anchor="middle">Shift ends</text><text class="s" x="675" y="230" text-anchor="middle">checked every 5 min</text>
+<rect class="box b" x="770" y="188" width="130" height="58" rx="8"/><text class="t" x="835" y="212" text-anchor="middle">Build handover</text><text class="s" x="835" y="230" text-anchor="middle">fixed rules, no AI</text>
+<rect class="box" x="930" y="188" width="130" height="58" rx="8"/><text class="t" x="995" y="212" text-anchor="middle">Save the record</text><text class="s" x="995" y="230" text-anchor="middle">storage + Confluence</text>
+
+<rect class="box" x="610" y="324" width="130" height="58" rx="8"/><text class="t" x="675" y="348" text-anchor="middle">Open the board</text><text class="s" x="675" y="366" text-anchor="middle">photos first</text>
+<rect class="box" x="770" y="324" width="130" height="58" rx="8"/><text class="t" x="835" y="348" text-anchor="middle">Tick Must know</text><text class="s" x="835" y="366" text-anchor="middle">each shows what to do</text>
+<rect class="box g" x="930" y="324" width="130" height="58" rx="8"/><text class="t" x="995" y="348" text-anchor="middle">Take the turn</text><text class="s" x="995" y="366" text-anchor="middle">signed and recorded</text>
+
+<rect class="box" x="290" y="462" width="130" height="58" rx="8"/><text class="t" x="355" y="486" text-anchor="middle">Ask Vicis</text><text class="s" x="355" y="504" text-anchor="middle">plain words</text>
+<rect class="box" x="450" y="462" width="130" height="58" rx="8"/><text class="t" x="515" y="486" text-anchor="middle">Brief and history</text><text class="s" x="515" y="504" text-anchor="middle">"brief me in Malay"</text>
+<rect class="box" x="610" y="462" width="130" height="58" rx="8"/><text class="t" x="675" y="486" text-anchor="middle">Write up notes</text><text class="s" x="675" y="504" text-anchor="middle">preview, then Jira</text>
+<rect class="box g" x="930" y="462" width="130" height="58" rx="8"/><text class="t" x="995" y="486" text-anchor="middle">Take the turn</text><text class="s" x="995" y="504" text-anchor="middle">confirms each item</text>
+
+<path class="ln" d="M260 81H288" marker-end="url(#a1)"/><path class="ln" d="M420 81H448" marker-end="url(#a1)"/>
+<path class="ln" d="M195 110V186" marker-end="url(#a1)"/><text class="al" x="205" y="152">on each issue</text>
+<path class="ln b" d="M580 81H595V217H608" marker-end="url(#a1)"/><text class="al" x="602" y="140">comments go with</text><text class="al" x="602" y="156">the handover</text>
+<path class="ln" d="M740 217H768" marker-end="url(#a1)"/><path class="ln" d="M900 217H928" marker-end="url(#a1)"/>
+<path class="ln b" d="M835 246V280H675V322" marker-end="url(#a1)"/><text class="al" x="740" y="274">handover ready</text>
+<path class="ln" d="M740 353H768" marker-end="url(#a1)"/><path class="ln g" d="M900 353H928" marker-end="url(#a1)"/><text class="al g" x="914" y="318" text-anchor="middle">all ticked</text>
+<path class="ln g" d="M1060 353H1110V217H1062" marker-end="url(#a1)"/><text class="al g" x="1066" y="272">sign-off</text><text class="al g" x="1066" y="288">history</text>
+<path class="ln" d="M420 491H448" marker-end="url(#a1)"/><path class="ln" d="M580 491H608" marker-end="url(#a1)"/>
+<path class="ln no" d="M740 491H928" marker-end="url(#a1)"/><text class="al" x="834" y="482" text-anchor="middle">when they say "I'm taking over"</text>
+<path class="ln g" d="M995 462V384" marker-end="url(#a1)"/><text class="al g" x="1005" y="428">same rule</text>
+</svg>
+      </div>
+      <figcaption>On Start of shift, photos come first, then the Must know cards. Each tick adds what to do about that item, copied from its Jira description (or its latest comment), never written by AI. Must know is chosen by fixed rules (safety always, plus the settings an admin picks), never by AI, so the same Jira work always gives the same list. Taking the turn writes a sign-off entry that stays as it was signed; only a person's name can change later, if they rename or close their Atlassian account. A safety item in a handover can't close in Jira until that handover is signed, and a breakdown can't close without a comment on how it was fixed.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="arch">
+  <div class="wrap">
+    <h2>Everything runs on Atlassian: Forge functions between Jira screens and Jira data</h2>
+    <p class="lede">No server of our own and no outside service. Vicis reads and writes as the app, so every call first checks the person's own Jira permissions.</p>
+    <figure>
+      <p class="hint">Scroll the diagram sideways to see all of it.</p>
+      <div class="dia">
+<svg viewBox="0 0 1160 470" role="img" aria-label="Architecture in three columns. Where people are: the Shift Board page and the Happened before glance in Jira call the board resolver; Rovo chat and any MCP client call the eight actions. Inside Forge every call checks who is asking and whether they can browse the plant project, and writes fail closed. The resolver and actions use the handover builder and note rules; a scheduler builds handovers at shift end and reports stored account IDs to Atlassian every week; two workflow checks guard closing issues. They read and write Jira as the app, keep handovers, notes, reads and sign-offs in Forge storage, and publish handover pages to Confluence. The built-in AI, which would use the Forge LLM, is switched off on every site.">
+<defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+<rect x="10" y="12" width="300" height="446" rx="10" class="zone"/>
+<rect x="350" y="12" width="460" height="446" rx="10" class="zone"/>
+<rect x="850" y="12" width="300" height="446" rx="10" class="zone"/>
+<text class="lane" x="28" y="40">Where people are</text>
+<text class="lane" x="368" y="40">Vicis Works on Forge</text>
+<text class="lane" x="868" y="40">Atlassian data</text>
+
+<rect class="box b" x="28" y="66" width="264" height="58" rx="8"/><text class="t" x="44" y="90">Shift Board</text><text class="s" x="44" y="108">Jira page, UI Kit: 4 tabs</text>
+<rect class="box" x="28" y="144" width="264" height="58" rx="8"/><text class="t" x="44" y="168">Happened before?</text><text class="s" x="44" y="186">glance on each Jira issue</text>
+<rect class="box" x="28" y="262" width="264" height="58" rx="8"/><text class="t" x="44" y="286">Rovo chat: Ask Vicis</text><text class="s" x="44" y="304">the Vicis agent</text>
+<rect class="box" x="28" y="340" width="264" height="58" rx="8"/><text class="t" x="44" y="364">Claude or any MCP client</text><text class="s" x="44" y="382">an admin turns the tools on</text>
+
+<rect class="guard" x="368" y="56" width="424" height="40" rx="8"/><text class="t" x="384" y="81">Every call</text><text class="s" x="466" y="81">checks who asks and their Jira access</text>
+<rect class="box" x="368" y="112" width="204" height="58" rx="8"/><text class="t" x="384" y="136">Board resolver</text><text class="s" x="384" y="154">board and glance calls</text>
+<rect class="box b" x="368" y="190" width="204" height="58" rx="8"/><text class="t" x="384" y="214">Handover builder</text><text class="s" x="384" y="232">rank, Must know, gaps</text>
+<rect class="box" x="368" y="268" width="204" height="58" rx="8"/><text class="t" x="384" y="292">8 actions</text><text class="s" x="384" y="310">Rovo actions = MCP tools</text>
+<rect class="box" x="588" y="112" width="204" height="58" rx="8"/><text class="t" x="604" y="136">Note rules</text><text class="s" x="604" y="154">one format, in English</text>
+<rect class="box" x="588" y="190" width="204" height="58" rx="8"/><text class="t" x="604" y="214">Scheduler</text><text class="s" x="604" y="232">handovers, privacy report</text>
+<rect class="box" x="588" y="268" width="204" height="58" rx="8"/><text class="t" x="604" y="292">Workflow checks</text><text class="s" x="604" y="310">fix comment, signed to close</text>
+<rect class="box no" x="368" y="346" width="424" height="58" rx="8"/><text class="t" x="384" y="370">Built-in AI: switched off</text><text class="s" x="384" y="388">fixed rules tidy and draft; Ask Vicis translates in Rovo</text>
+
+<rect class="box b" x="868" y="112" width="264" height="58" rx="8"/><text class="t" x="884" y="136">Jira</text><text class="s" x="884" y="154">issues, comments, photos, permissions</text>
+<rect class="box g" x="868" y="190" width="264" height="58" rx="8"/><text class="t" x="884" y="214">Forge storage</text><text class="s" x="884" y="232">handovers, notes, reads, sign-offs</text>
+<rect class="box" x="868" y="268" width="264" height="58" rx="8"/><text class="t" x="884" y="292">Confluence</text><text class="s" x="884" y="310">handover pages, known fixes</text>
+<rect class="box no" x="868" y="346" width="264" height="58" rx="8"/><text class="t" x="884" y="370">Forge LLM</text><text class="s" x="884" y="388">not used: it has no free amount</text>
+
+<path class="ln" d="M292 95H330V141H366" marker-end="url(#a2)"/><path class="ln" d="M292 173H330V141"/>
+<path class="ln" d="M292 291H366" marker-end="url(#a2)"/><path class="ln" d="M292 369H330V291"/>
+<path class="ln" d="M470 170V188" marker-end="url(#a2)"/><path class="ln" d="M470 268V250" marker-end="url(#a2)"/>
+<path class="ln" d="M588 219H574" marker-end="url(#a2)"/>
+<path class="ln b" d="M810 141H866" marker-end="url(#a2)"/><text class="al" x="838" y="131" text-anchor="middle">as the app</text>
+<path class="ln g" d="M810 219H866" marker-end="url(#a2)"/><text class="al g" x="838" y="209" text-anchor="middle">≤240 KiB</text>
+<path class="ln" d="M810 297H866" marker-end="url(#a2)"/><text class="al" x="838" y="287" text-anchor="middle">publish</text>
+<path class="ln no" d="M792 375H866" marker-end="url(#a2)"/>
+</svg>
+      </div>
+      <figcaption>The account always comes from Forge's own invocation context, never from what a caller sends. If Jira can't answer the permission check (an outage or a rate limit), the app shows nothing and changes nothing, and asks the person to try again in a minute. <span class="ref">#195</span> The Shift Board, the glance and the agent all share the same handover builder, so the board, Rovo and an MCP client give the same answer. Photos load and upload through the person's own Jira session, not through the app.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="rules">
+  <div class="wrap two">
+    <div>
+      <h2>Rules it keeps for the floor</h2>
+      <ul class="rules">
+        <li><b>Read and sign.</b> The turn is only taken once every Must know item is ticked, on the board or confirmed to an agent.</li>
+        <li><b>Same answer every time.</b> Must know and the ranking come from fixed rules an admin can see and change in Settings.</li>
+        <li><b>The English in Jira is the record.</b> Translations are a reading aid; notes are saved in one format, in English.</li>
+        <li><b>Write only when asked.</b> Agents preview write-ups and drafts, and post only after the person says yes.</li>
+        <li><b>Nothing is lost quietly.</b> A 21st comment in a shift is refused with a message; a handover too big to store is trimmed with a notice. <span class="ref">#165 #115</span></li><li><b>People can leave.</b> When an Atlassian account is closed, its name and ID come off the stored records within about a week. The records stay. <span class="ref">#176</span></li>
+      </ul>
+    </div>
+    <div>
+      <h2>Who can do what</h2>
+      <ul class="rules b">
+        <li><b>Anyone who can browse the plant project</b> sees the handover, ticks items, leaves comments and takes the turn.</li>
+        <li><b>Comment permission</b> is needed to post a comment on a Jira issue; <b>create permission</b> to add an item or a write-up.</li>
+        <li><b>Jira admins only:</b> Plant settings, Must know rules, demo data and the sign-off history.</li>
+        <li><b>Only the person who took the turn</b> can give it back, and giving back is recorded too.</li>
+        <li><b>Access is per project, not per issue.</b> Issue security levels inside the project aren't checked yet. <span class="ref">#116</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="limits">
+  <div class="wrap">
+    <h2>Platform limits: run time and API calls have room, stored size is the tight one</h2>
+    <p class="lede">From Atlassian's Forge limits, read 12 Dec, against what the demo site uses (13 issues). Bars show how much of each limit is used today, where it has been measured.</p>
+    <table class="stack">
+      <thead><tr><th>Resource</th><th>Limit</th><th>Used today</th><th>Share used</th></tr></thead>
+      <tbody id="lim"></tbody>
+    </table>
+    <p class="foot">Each handover reads and ranks the 1,000 latest updated items and carries up to 300, Must know always included. Past that, it says how many are left out. Forge's free amount is the limit to watch: 0.1 GB of storage reads and 0.1 GB of writes a month, across every site. <span class="ref">#168 #170</span></p>
+  </div>
+</section>
+
+<section class="band" id="code">
+  <div class="wrap">
+    <h2>How code moves</h2>
+    <div class="flow" aria-label="Branch and deploy flow">
+      <span class="chip">Change</span><span class="arr">→</span><span class="chip">168 tests + forge lint</span><span class="arr">→</span><span class="chip b">develop</span><span class="arr">→</span><span class="chip">forge deploy development</span><span class="arr">→</span><span class="chip">pull request</span><span class="arr">→</span><span class="chip b">main</span><span class="arr">→</span><span class="chip g">forge deploy production</span><span class="arr">→</span><span class="chip">install link</span>
+    </div>
+    <p class="foot">develop is the default branch and every push goes there. Development is installed on the demo site (one-atlas-tpii, with Rovo). Production is installed on the fresh-site test site (kendrating). The public landing page is a separate repo on GitHub Pages: kendramoss.github.io/vicis-works.</p>
+  </div>
+</section>
+
+<section class="band" id="next">
+  <div class="wrap">
+    <h2>What's changing next</h2>
+    <div class="next"><div class="ncard"><b>Waiting for a production release <a href="https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/232">#232</a></b><span>On the demo site now: speaking to the board, a Photos panel on each issue, a photo viewer with zoom, and a layout for phones. The browser's own speech service writes the words and may send the sound to the browser's maker. 216 tests.</span></div>
+      <div class="ncard"><b>Screenshots and video <a href="https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/33">#33</a></b><span>Two board screenshots to retake, two still to take, and the demo video, under 5 minutes, on YouTube.</span></div>
+      <div class="ncard"><b>Outside test <a href="https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/159">#159</a></b><span>Three to five people who have never seen Vicis open it cold and say what is unclear.</span></div>
+      <div class="ncard"><b>Submit on Devpost</b><span>By 22 Dec, 12:00 PT (23 Dec, 04:00 MYT). The entry can't be changed after that.</span></div>
+    </div>
+  </div>
+</section>
+
+<footer class="band foot">
+  <div class="wrap">Repo: <a href="https://github.com/kendramoss/soonadabetta-hackathon-2026">kendramoss/soonadabetta-hackathon-2026</a> (private), main at d027d4d, development 9.83.0, production 6.6.0. Ask Claude to refresh this page after big changes.</div>
+</footer>
+
+<script>
+{
+const LIMITS = [
+  ["Run time per handover build", "55 s", "3.1 s", 3.1 / 55],
+  ["Memory per call", "512 MB", "not measured", null],
+  ["Jira API points", "65,000 an hour, shared by every site", "1 per handover build", 0.001],
+  ["Stored handover", "240 KiB each", "not measured; trimmed with a notice past the limit", null],
+  ["Plain notes per shift", "20", "0 to 2 on the demo", 0.1],
+];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+document.getElementById("lim").innerHTML = LIMITS.map(([r, l, u, f]) =>
+  `<tr><td data-l="Resource">${esc(r)}</td><td data-l="Limit">${esc(l)}</td><td data-l="Used today">${esc(u)}</td><td data-l="Share used">${f == null ? "not measured" : `<span class="bar"><i><b style="width:${Math.max(f * 100, 1)}%"></b></i><span>${f < 0.01 ? "&lt;1" : Math.round(f * 100)}%</span></span>`}</td></tr>`).join("");
+}
+</script>
+</body>
+</html>

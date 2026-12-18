@@ -1,0 +1,11 @@
+# Checks inside your own Jira workflow
+
+Your team closes issues in Jira the same way as always. Vicis now looks out for two things that matter at the Done step, and only speaks up when one is missing. A Jira admin turns each on.
+
+**How it was fixed.** A breakdown or line-down issue can't close without a comment on how it was fixed. That comment is what Vicis shows the next time the same machine fails the same way.
+
+**Handover signed.** A safety issue that's in the latest handover can't close until that handover has been read and signed.
+
+**Never in the way.** If Vicis can't reach Jira, the check lets the transition through.
+
+*Screenshot: Jira refusing to close PLANT-230, with Vicis's one-line message.*

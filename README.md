@@ -20,6 +20,18 @@
 | Contest page and rules | [Codegeist 2026](https://codegeist2026.devpost.com), [rules](https://codegeist2026.devpost.com/rules) |
 | Thumbnail and screenshots | On the PC: `~/vicis-works-site/brand/thumbnail.png` and `~/vicis-works-site/screenshots` |
 
+**Saved copies of the write-up** (text files, 18 Dec 2026, in case the links above stop opening)
+
+| What | File |
+|---|---|
+| Devpost page, the text to paste | [01-devpost-page-short.txt](docs/write-up/01-devpost-page-short.txt) |
+| Video script and how to say it | [02-video-script.txt](docs/write-up/02-video-script.txt) |
+| Your story | [03-your-story-guide.txt](docs/write-up/03-your-story-guide.txt) |
+| Long version | [04-long-version.txt](docs/write-up/04-long-version.txt) |
+| Update 1: every handover is signed | [07-update-1-every-handover-is-signed.txt](docs/write-up/07-update-1-every-handover-is-signed.txt) |
+| Updates 2 to 7, and the list of updates | [docs/write-up](docs/write-up) |
+| Architecture page (download it, then open it in a browser) | [architecture/index.html](docs/write-up/architecture/index.html) |
+
 **Your tasks, in order**
 
 1. [x] Accept or reject the suggestions in the short version (pitch) and the long version (video script) ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
@@ -32,7 +44,7 @@
 8. [ ] Decide: make this repo public, or take "Open source" out of update 6 ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 4)
 9. [ ] Post the Devpost updates you want to use ([#34](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/34))
 10. [ ] Sun 20 Dec: go through the final check ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198))
-11. [ ] Remove this block ([#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214))
+11. [ ] Remove this block and the `docs/write-up` folder ([#214](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/214))
 12. [ ] Tue 22 Dec, evening: fill in the Devpost form, submit, and screenshot the confirmation ([#198](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/198), section 6)
 
 <!-- SUBMISSION-TODO:END -->

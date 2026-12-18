@@ -1,0 +1,11 @@
+# You decide what's Must know
+
+Every plant is different, so the Must know rules are now in Plant settings, with no code.
+
+**Top items.** How many of the highest-ranked items go in (default 3).
+
+**Always in.** Which kinds always go in. Safety always does; line down is on by default.
+
+**Open too long.** Any item open for more than a set number of shifts joins the list.
+
+**Same answer every time.** These are fixed rules, never AI, so the list can be trusted and explained.

@@ -1,0 +1,11 @@
+# Every handover is signed, and now there's a record
+
+The next supervisor ticks each item as they take over, so nothing important slips through. Now every sign-off is also kept.
+
+**Sign-off history.** Jira admins see who signed each handover in the last 30 days, when, from the board or from an AI agent, and which items they confirmed.
+
+**Written once.** Nobody can edit a sign-off. Giving the turn back adds a new entry; it doesn't erase the old one.
+
+**Copy to a spreadsheet.** One click shows it as CSV to paste into Excel or Google Sheets.
+
+*Screenshot: Settings > Sign-off history.*

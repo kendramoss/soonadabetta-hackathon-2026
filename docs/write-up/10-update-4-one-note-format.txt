@@ -1,0 +1,9 @@
+# One note format, any language
+
+Supervisors note in a hurry, and not always in English.
+
+**Tidy my comment.** Turns a rough comment into the plant's standard format: what, where, and its status.
+
+**Read in your language.** Ask Vicis gives you the handover in your language, in Rovo chat. The English note stays the record.
+
+**Works without AI.** On the board, fixed rules tidy the comments and draft the handover. Ask Vicis, or the plant's own agent, adds AI on top.

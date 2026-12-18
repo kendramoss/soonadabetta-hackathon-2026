@@ -1,0 +1,47 @@
+# Your story
+
+Five questions, your answers so far, and where each one goes. Change anything that doesn't sound like you. Only write what is true.
+
+## 1. When did someone forget to tell you something important?
+
+**Your answer:** In my university group projects, I worked on my own part while other people usually went silent on theirs.
+
+**Goes in:** Inspiration, first paragraph. Updates 1 and 2.
+
+**Add if you can:** one real moment. Which project was it, and what did you find out too late?
+
+## 2. What went wrong because of it?
+
+**Your answer:** It didn't hurt my results in the long run, but my projects ended up lesser than I wanted them to be. I hoped for more and was disappointed every time.
+
+**Goes in:** Inspiration, first paragraph.
+
+## 3. What made you think of factories?
+
+**Your answer:** Other projects on manufacturing made me think of them more. There are so many things happening, and so many things that could go wrong. It's as if tools made for them are not available, and I wonder why.
+
+**Goes in:** Inspiration, second paragraph. Updates 3 and 7.
+
+## 4. What surprised you when you looked into it?
+
+**Your answer:** Same as answer 3.
+
+**Add if you can:** one thing you learned while building Vicis Works that you didn't know before.
+
+## 5. Who do you hope this helps?
+
+**Your answer:** The hard workers who work multiple shifts.
+
+**Goes in:** Inspiration, last paragraph. Update 4.
+
+## How it reads in the write-up
+
+> I know what it's like when people go silent. In my university group projects, I did my part while others usually went silent on theirs. The projects ended up less than I wanted them to be, and I was disappointed every time.
+>
+> Other projects about manufacturing made me think more about factories. On a factory line, silence can do more harm.
+>
+> Vicis Works is for the hard workers who work multiple shifts.&#32;
+
+This is the version with your cuts. The last paragraph has room for one closing line in your own words.
+
+This text is already in Inspiration, in the *Devpost page (short)* tab.
