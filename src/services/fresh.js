@@ -44,27 +44,23 @@ export async function rememberNew(ids, { story = false, now = new Date() } = {})
 /**
  * { issues, skip }: the remembered issues as Jira has them now, and which search results to leave
  * out: their possibly outdated copies, and issues of an earlier demo story that were deleted.
+ * Throws when Jira can't read them: the search alone may be missing a hazard (#262).
  */
 export async function newIssues(fields, now = new Date()) {
   const none = { issues: [], skip: () => false };
-  try {
-    const { results } = await kvs.query().where('key', WhereConditions.beginsWith(prefix())).limit(50).getMany();
-    const recent = results
-      .map((r) => r.value)
-      .filter((v) => now.getTime() - new Date(v.at).getTime() < KEEP_MS)
-      .sort((a, b) => b.at.localeCompare(a.at));
-    if (!recent.length) return none;
-    const ids = [...new Set(recent.flatMap((v) => v.ids))].slice(0, MAX_IDS);
-    const issues = await readByIds(ids, fields);
-    const read = new Set(issues.map((i) => String(i.id)));
-    const story = recent.find((v) => v.story);
-    const skip = (raw) =>
-      read.has(String(raw.id)) || (!!story && !!raw.fields?.labels?.includes(SEED_LABEL) && !story.ids.includes(Number(raw.id)));
-    return { issues, skip };
-  } catch (err) {
-    console.warn('New issues could not be read by ID, using the search only', err);
-    return none;
-  }
+  const { results } = await kvs.query().where('key', WhereConditions.beginsWith(prefix())).limit(50).getMany();
+  const recent = results
+    .map((r) => r.value)
+    .filter((v) => now.getTime() - new Date(v.at).getTime() < KEEP_MS)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  if (!recent.length) return none;
+  const ids = [...new Set(recent.flatMap((v) => v.ids))].slice(0, MAX_IDS);
+  const issues = await readByIds(ids, fields);
+  const read = new Set(issues.map((i) => String(i.id)));
+  const story = recent.find((v) => v.story);
+  const skip = (raw) =>
+    read.has(String(raw.id)) || (!!story && !!raw.fields?.labels?.includes(SEED_LABEL) && !story.ids.includes(Number(raw.id)));
+  return { issues, skip };
 }
 
 /** Keys of the demo issues still in Jira, from what the app remembers rather than a search. */

@@ -50,6 +50,52 @@ async function urgentOpen(map) {
   return [...byLabel.issues, ...byType.issues];
 }
 
+/**
+ * What Jira has now that the stored handover may miss: every open safety item, and every open item
+ * changed since it was built (labelled or reopened, whatever its spelling or issue type). One search.
+ * { keys: the open safety items found, more: there was too much to read }.
+ */
+async function openSafetyNow(brief, now) {
+  let own = {};
+  try {
+    own = parseCategoryLabels(CONFIG.categoryLabels);
+  } catch {
+    own = {};
+  }
+  const labels = ['safety', ...Object.keys(own).filter((k) => own[k] === 'safety')];
+  const list = labels.map((n) => `"${n.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(', ');
+  // Ten minutes extra, for changes Jira's search showed late.
+  const minutes = Math.max(0, Math.ceil((now.getTime() - new Date(brief.generatedAt).getTime()) / 60000) || 0) + 10;
+  const fresh = await newIssues(ISSUE_FIELDS, now);
+  const map = (r) => (fresh.skip(r) ? null : normaliseIssue(r));
+  const { issues, more } = await searchPages(
+    `project = "${CONFIG.projectKey}" AND statusCategory != Done AND (updated >= -${minutes}m OR labels in (${list})) ORDER BY updated DESC`,
+    { max: SEARCH_MAX, map },
+  );
+  const end = new Date(brief.shift.end ?? now).getTime();
+  const all = [...fresh.issues.map((r) => normaliseIssue(r)), ...issues.filter(Boolean)];
+  return { more, keys: all.filter((i) => !i.done && i.category === 'safety' && !(new Date(i.openedAt).getTime() >= end)).map((i) => i.key) };
+}
+
+/**
+ * The latest handover, ready to sign (#262): built again when it is stale, or when Jira has an open
+ * safety item that is not on its Must know list. Throws when Jira can't say: nobody signs a list
+ * that may be missing a hazard. One already signed comes back as it is.
+ */
+export async function briefToSign(shift, { now = new Date() } = {}) {
+  const kept = await getBrief(shift.key);
+  if (kept?.acknowledgement) return kept;
+  const build = () => generateHandover(shift, { now, publish: false });
+  if (!kept || isStale(kept, now)) return build();
+  const { keys, more } = await openSafetyNow(kept, now);
+  const missing = (brief) => keys.filter((k) => !brief.mustKnow.some((i) => i.key === k));
+  if (!more && !missing(kept).length) return kept;
+  const brief = await build();
+  // Jira's two answers differ: a change it is still taking in. A minute later they agree.
+  if (missing(brief).length) throw new Error(`Safety items not on the new list yet: ${missing(brief).join(', ')}`);
+  return brief;
+}
+
 const HISTORY_DAYS = 120;
 
 // "Same kind of problem" for plant memory. A breakdown that stopped the line (line-down) and one
@@ -59,7 +105,13 @@ export const sameKind = (a, b) => (KIND[a] ?? a) === (KIND[b] ?? b);
 
 /** A plant search plus the issues Vicis Works just created, which the search can miss (#181, #183). */
 export async function searchWithNew(jql, { max, fresh } = {}) {
-  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newIssues(ISSUE_FIELDS)]);
+  // Looking back is still useful without the newest issues; a handover is not, so it passes `fresh` in.
+  const newest = () =>
+    newIssues(ISSUE_FIELDS).catch((err) => {
+      console.warn('New issues could not be read by ID, using the search only', err);
+      return { issues: [], skip: () => false };
+    });
+  const [raw, { issues, skip }] = await Promise.all([searchIssues(jql, { max }), fresh ?? newest()]);
   return [...issues, ...raw.filter((r) => !skip(r))];
 }
 

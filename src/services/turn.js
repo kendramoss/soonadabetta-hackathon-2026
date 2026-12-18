@@ -3,9 +3,9 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
-import { freshBrief } from './handover.js';
+import { briefToSign } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getReads, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -18,13 +18,33 @@ const MAX_NOTE = 500;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 
 /**
+ * The handover this person is about to sign, up to date (#262). An earlier one comes back only if it
+ * was signed, to say by whom: a tab left open overnight must not sign yesterday's.
+ */
+async function handoverToSign(shiftKey, now) {
+  const latest = getPreviousShift(now);
+  if (shiftKey && shiftKey !== latest.key) {
+    const brief = await getBrief(shiftKey);
+    if (brief && !brief.acknowledgement) throw new Error('A newer handover is ready. Reload the board to read and sign it.');
+    return brief;
+  }
+  try {
+    return await briefToSign(latest, { now });
+  } catch (err) {
+    console.error('Checking the handover before signing failed', err);
+    throw new Error("Jira can't be checked for new safety issues right now, so the turn was not taken. Try again in a minute.");
+  }
+}
+
+/**
  * "Take the turn" on the latest handover. Idempotent: the first person to take it keeps it.
+ * With needTicks (the board), every Must know item must be ticked as read, or nothing is recorded.
  * With confirmedRead (Rovo and MCP), the same read-and-sign rule as the board applies: every
  * Must know item must be confirmed as read first, or nothing is recorded and the unread items
  * come back as needsRead for the agent to show. A confirmation counts only for an item the app has
  * already sent this person, here or in get-shift-brief (#223): `tooEarly` says some were not.
  */
-export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRead, via = 'board', now = new Date() } = {}) {
+export async function takeTurn(accountId, { shiftKey, needTicks = false, confirmedRead, via = 'board', now = new Date() } = {}) {
   if (!accountId) throw new Error('No signed-in user to take the turn.');
   if (!shiftKey) {
     // Asked within half an hour of a shift change: they mean the handover about to be built.
@@ -34,12 +54,16 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
       throw new Error(`The handover for the ${shiftLabel(current)} is built at ${formatLocal(current.end).split(', ')[1]}. Take the turn after that.`);
     }
   }
-  // A caller that has just read the brief passes it in, so it isn't read twice (#88).
-  const brief = given ?? (shiftKey ? await getBrief(shiftKey) : await freshBrief(getPreviousShift(now), { now }));
+  const brief = await handoverToSign(shiftKey, now);
   if (!brief) throw new Error('Unknown shift');
   if (brief.acknowledgement) return { ...brief.acknowledgement, shift: brief.shift.label, alreadyTaken: true };
+  const mustKnow = brief.mustKnow ?? [];
+  if (needTicks) {
+    const ticked = new Set(await getReads(brief.shift.key, accountId));
+    const unread = mustKnow.map((i) => i.key).filter((k) => !ticked.has(k));
+    if (unread.length) throw new Error(`Tick each Must know item as read first: ${unread.join(', ')}.`);
+  }
   if (confirmedRead) {
-    const mustKnow = brief.mustKnow ?? [];
     const keys = new Set(mustKnow.map((i) => i.key));
     const shown = new Set(confirmedRead.length ? await getShown(brief.shift.key, accountId) : []);
     const reads = new Set(await addReads(brief.shift.key, accountId, confirmedRead.filter((k) => keys.has(k) && shown.has(k))));
@@ -69,7 +93,7 @@ export async function takeTurn(accountId, { shiftKey, brief: given, confirmedRea
       displayName: ack.displayName,
       at: ack.at,
       via,
-      confirmed: (brief.mustKnow ?? []).map((i) => ({ key: i.key, summary: i.summary, category: i.category ?? null })),
+      confirmed: mustKnow.map((i) => ({ key: i.key, summary: i.summary, category: i.category ?? null })),
     }).catch((err) => console.error('Sign-off history: not written', err?.message ?? err));
   }
   return { ...ack, shift: brief.shift.label, alreadyTaken: !saved };

@@ -1,5 +1,6 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
+import { getShiftByKey } from '../lib/shifts.js';
 import { packBrief, unpackBrief } from '../lib/storedBrief.js';
 import { rememberPeople } from './privacy.js';
 
@@ -7,6 +8,8 @@ import { rememberPeople } from './privacy.js';
 // handovers, notes or turn records.
 const briefKey = (shiftKey) => `brief:${CONFIG.projectKey}:${shiftKey}`;
 const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
+// { key, end } of the handover that ended last. Before #262 only its key was kept, under `latest:`.
+const newestKey = () => `newest:${CONFIG.projectKey}`;
 const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 /** `people` is { accountId: name } for the names in the brief, so they can be erased later (#176). */
@@ -16,9 +19,19 @@ export async function saveBrief(brief, people = {}) {
   const stored = packBrief({ ...brief, people });
   if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
   await kvs.set(briefKey(brief.shift.key), stored);
-  const latest = await kvs.get(latestKey());
-  // Only move "latest" forward, so regenerating an old shift doesn't hide the newest one.
-  if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
+  await moveNewest(brief.shift);
+}
+
+/**
+ * Only move "latest" forward, so building an old shift again doesn't hide the newest one. By the time
+ * the shifts ended, not their keys: a shift that starts after midnight has the latest date but not
+ * always the latest letter. After a change of shifts, a pointer to one that no longer exists gives way.
+ */
+async function moveNewest({ key, end }) {
+  const newest = await kvs.get(newestKey());
+  const still = newest?.end && getShiftByKey(newest.key)?.end.toISOString() === newest.end;
+  if (still && newest.end >= end) return;
+  await kvs.set(newestKey(), { key, end: end ?? null });
 }
 
 // A tiny mark that a shift's handover was published, for the 5-minute job (#170). Only needed while
@@ -131,7 +144,7 @@ export async function mustKnowKeys(shiftKey) {
 }
 
 export async function getLatestBrief() {
-  const key = await kvs.get(latestKey());
+  const key = (await kvs.get(newestKey()))?.key ?? (await kvs.get(latestKey()));
   return key ? getBrief(key) : null;
 }
 
