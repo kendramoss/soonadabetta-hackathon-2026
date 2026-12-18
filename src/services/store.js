@@ -49,6 +49,15 @@ export async function getBrief(shiftKey) {
   return { ...brief, acknowledgement: acknowledgement ?? null, notes };
 }
 
+/** Who holds the turn on a shift, or null: a tiny read, without the handover. */
+export const getTurn = async (shiftKey) => (await kvs.get(ackKey(shiftKey))) ?? null;
+
+/** Note on a stored handover that its Confluence page was saved. Nothing else about it changes. */
+export async function setPublished(shiftKey, { confluenceUrl, publishedAt }) {
+  const stored = await kvs.get(briefKey(shiftKey));
+  if (stored) await kvs.set(briefKey(shiftKey), { ...stored, confluenceUrl, publishedAt });
+}
+
 // Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
 // Each note has its own key, so two notes saved at the same moment can't overwrite each other (#91).
 // Keys sort by time, so a prefix query returns them oldest first.
@@ -129,6 +138,32 @@ export async function setNotes(shiftKey, notes) {
   }
 }
 
+const sameTurn = (a, b) => !!a && !!b && (a.id ?? a.at) === (b.id ?? b.at) && a.accountId === b.accountId;
+
+/**
+ * Remove this exact turn, and never one taken after it (#262). Forge can't delete on a condition, so
+ * whoever removes a turn first writes a mark only one caller can write; the other leaves the turn
+ * alone. Returns whether this call removed it.
+ */
+export async function removeTurn(shiftKey, ack) {
+  const mark = `turngone:${CONFIG.projectKey}:${shiftKey}:${ack.id ?? ack.at ?? 'old'}`;
+  const ttl = { value: 1, unit: 'DAYS' };
+  const at = new Date().toISOString();
+  try {
+    await kvs.set(mark, at, { keyPolicy: 'FAIL_IF_EXISTS', ttl });
+  } catch (err) {
+    const marked = await kvs.get(mark);
+    if (!marked) throw err;
+    // Another call is at it, or stopped halfway: no call lives longer than a minute.
+    if (Date.now() - new Date(marked).getTime() < 60 * 1000) return false;
+    await kvs.set(mark, at, { ttl });
+  }
+  if (!sameTurn(await getTurn(shiftKey), ack)) return false;
+  await kvs.delete(ackKey(shiftKey));
+  return true;
+}
+
+/** The demo reset's: whoever holds the turn. */
 export async function clearAcknowledgement(shiftKey) {
   await kvs.delete(ackKey(shiftKey));
 }

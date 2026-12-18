@@ -1,12 +1,13 @@
 // The two sides of a handover, shared by the Shift Board and Vicis's write actions:
 // the outgoing supervisor leaves notes for the next shift; the incoming one takes the turn.
+import { randomUUID } from 'node:crypto';
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
 import { laterMark } from '../lib/brief.js';
 import { formatLocal, getPreviousShift, getShiftAt, shiftLabel } from '../lib/shifts.js';
 import { briefToSign } from './handover.js';
 import { getDisplayName } from './jira.js';
-import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getReads, getShown, removeNote, removeOwnNotes, clearAcknowledgement, getBrief, saveAcknowledgement } from './store.js';
+import { MAX_NOTES, plainNoteCount, addNote, addReads, addShown, addSignoff, getReads, getShown, removeNote, removeOwnNotes, mustKnowKeys, removeTurn, getBrief, saveAcknowledgement } from './store.js';
 import { requireComment } from './permissions.js';
 import { MAX_DRAFT } from '../lib/draft.js';
 import { standardNote } from './notes.js';
@@ -80,11 +81,23 @@ export async function takeTurn(accountId, { shiftKey, needTicks = false, confirm
     }
   }
   const { ack, saved } = await saveAcknowledgement(brief.shift.key, {
+    id: randomUUID(),
+    // What was signed: the shift by its real times, and each Must know item confirmed.
+    start: brief.shift.start ?? null,
+    end: brief.shift.end ?? null,
+    keys: mustKnow.map((i) => i.key),
     accountId,
     displayName: (await getDisplayName(accountId)) ?? 'Incoming supervisor',
     at: now.toISOString(),
   });
   if (saved) {
+    // Someone's refresh can add an item between the check above and the save. That item was not
+    // signed for: take the turn back and ask again.
+    const signed = new Set(ack.keys);
+    if (((await mustKnowKeys(brief.shift.key)) ?? []).some((k) => !signed.has(k))) {
+      await removeTurn(brief.shift.key, ack);
+      return takeTurn(accountId, { shiftKey, needTicks, confirmedRead, via, now });
+    }
     // The sign-off history (#124). A failure here must not undo a turn already taken.
     await addSignoff({
       event: 'signed',
@@ -108,7 +121,7 @@ export async function giveBackTurn(accountId, { shiftKey, now = new Date() } = {
   if (brief.acknowledgement.accountId !== accountId) {
     throw new Error(`Only ${brief.acknowledgement.displayName} can give back the turn they took.`);
   }
-  await clearAcknowledgement(key);
+  if (!(await removeTurn(key, brief.acknowledgement))) return { undone: false, message: 'This turn was already given back.' };
   // Giving back is part of the record too: the earlier sign-off stays in the history.
   await addSignoff({
     event: 'given back',

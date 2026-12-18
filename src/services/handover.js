@@ -3,7 +3,7 @@ import { AUTO_PREFIX, buildBrief, limitBrief, normaliseIssue } from '../lib/brie
 import { kvs } from '@forge/kvs';
 import { getPreviousShift } from '../lib/shifts.js';
 import { ISSUE_FIELDS, addComment, countIssues, getSiteUrl, issueTypeNames, projectExists, readIssue, searchIssues, searchPages } from './jira.js';
-import { getBrief, getNotes, markPublished, saveBrief, wasPublished } from './store.js';
+import { getBrief, getNotes, getTurn, markPublished, saveBrief, setPublished, wasPublished } from './store.js';
 import { publishHandoverPage } from './confluence.js';
 import { newIssues } from './fresh.js';
 import { findSimilar, sameProblem, twoInCommon } from '../lib/similar.js';
@@ -267,9 +267,9 @@ async function readHandover(shift, { now = new Date() } = {}) {
   return takePeople(await attachMachineHistory(brief, siteUrl, now, fresh));
 }
 
-/** Stored longer ago than this, a handover that may still change is built again. */
+/** Stored longer ago than this, a handover nobody has signed yet is built again. A signed one never is (#254). */
 export const STALE_MS = 15 * 60 * 1000;
-export const isStale = (brief, now) => now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
+export const isStale = (brief, now) => !brief.acknowledgement && now.getTime() - new Date(brief.generatedAt).getTime() > STALE_MS;
 
 /** Whether this is the last shift that ended: the only one whose handover is still being given. */
 export const isLatest = (shift, now) => shift.end.getTime() === getPreviousShift(now).end.getTime();
@@ -288,23 +288,41 @@ export async function freshBrief(shift, { now = new Date() } = {}) {
 /**
  * Build and store one shift's handover. With publish (only the 5-minute job, an admin's Check Jira
  * again and the demo setup) it also writes the Confluence record and posts the automatic
- * repeat-failure comments.
+ * repeat-failure comments. Once the turn is taken the handover is frozen (#254): it is not built again,
+ * and publishing uses it as it was signed.
  */
 export async function generateHandover(shift, { now = new Date(), publish = true } = {}) {
+  const kept = await getBrief(shift.key);
+  if (kept?.acknowledgement) return publish ? publishSigned(kept, now) : kept;
   const { value: brief, people } = await readHandover(shift, { now });
+  // Signed while Jira was being read: what they signed stays.
+  if (await getTurn(shift.key)) return generateHandover(shift, { now, publish });
   if (publish) {
     brief.confluenceUrl = (await publishHandoverPage({ ...brief, notes: await getNotes(shift.key) })).url;
     brief.publishedAt = now.toISOString();
   } else {
     // A refresh keeps the page published when the shift ended: the record stays as handed over.
-    const kept = await getBrief(shift.key);
     brief.confluenceUrl = kept?.confluenceUrl ?? null;
     brief.publishedAt = kept?.publishedAt ?? null;
   }
   await saveBrief(brief, people);
+  // Signed in the moment before that save: the list goes back to exactly what they signed.
+  const turn = await getTurn(shift.key);
+  if (turn?.keys && brief.mustKnow.some((i) => !turn.keys.includes(i.key))) {
+    await saveBrief({ ...brief, mustKnow: brief.mustKnow.filter((i) => turn.keys.includes(i.key)) }, people);
+  }
   if (publish) await markPublished(shift.key);
   if (publish) await flagRepeats(brief);
   return getBrief(shift.key);
+}
+
+/** Publish a signed handover: the page comes from what was signed, with the notes left for it. */
+async function publishSigned(brief, now) {
+  const { url } = await publishHandoverPage(brief);
+  await setPublished(brief.shift.key, { confluenceUrl: url ?? brief.confluenceUrl ?? null, publishedAt: now.toISOString() });
+  await markPublished(brief.shift.key);
+  await flagRepeats(brief);
+  return getBrief(brief.shift.key);
 }
 
 /**
