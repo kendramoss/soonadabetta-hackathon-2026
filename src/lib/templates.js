@@ -8,6 +8,7 @@ export const TEMPLATES = [
   {
     id: 'safety',
     name: 'Safety',
+    short: 'A hazard to people',
     hint: 'A hazard to people: a spill, a missing guard, a near miss.',
     label: 'safety',
     priority: 'High',
@@ -22,13 +23,14 @@ export const TEMPLATES = [
   {
     id: 'line-down',
     name: 'Line down',
+    short: 'A line has stopped',
     hint: 'A line has stopped and is not making product.',
     label: 'line-down',
     priority: 'Highest',
     machineRequired: true,
     fields: [
       { id: 'what', label: 'What stopped, and when?', required: true, placeholder: 'Moulder-07 tripped on zone 3 alarm at 03:10' },
-      { id: 'cause', label: 'Cause, if known', required: false, placeholder: 'Cooling water filter half blocked' },
+      { id: 'cause', label: 'Cause, if known', required: false, placeholder: 'Barrel cooling fan filter half blocked' },
       { id: 'done', label: 'What has been tried?', required: true, placeholder: 'Filter cleaned, waiting for maintenance' },
       { ...NEXT, label: 'What is needed to restart?', placeholder: 'Check thermocouple TC-3, then QA first-off approval' },
     ],
@@ -36,6 +38,7 @@ export const TEMPLATES = [
   {
     id: 'quality-hold',
     name: 'Quality hold',
+    short: 'Product held for a check',
     hint: 'Product is held back until quality checks it.',
     label: 'quality-hold',
     priority: 'High',
@@ -50,6 +53,7 @@ export const TEMPLATES = [
   {
     id: 'breakdown',
     name: 'Breakdown',
+    short: 'A machine fault',
     hint: 'A machine fault. The line may still be running.',
     label: 'breakdown',
     priority: 'High',
@@ -62,21 +66,22 @@ export const TEMPLATES = [
         required: true,
         choices: ['Running normally', 'Running at reduced speed', 'Stopped'],
       },
-      { id: 'done', label: 'What has been done so far?', required: true, placeholder: 'Cleaned the cooling water filter, restarted at 80%' },
+      { id: 'done', label: 'What has been done so far?', required: true, placeholder: 'Cleaned the barrel cooling fan filter, restarted at 80%' },
       { ...NEXT, label: 'What must the next shift do?', placeholder: 'Keep at 80% until TC-3 is checked by 09:00' },
     ],
   },
   {
     id: 'task',
     name: 'Other task',
+    short: 'Anything else to follow up',
     hint: 'Anything else the next shift needs to follow up: materials, a changeover, a vendor visit.',
     label: null,
     priority: 'Medium',
     machineRequired: false,
     fields: [
-      { id: 'what', label: 'What needs doing?', required: true, placeholder: 'Top up resin dryer 2 with PP granules' },
+      { id: 'what', label: 'What needs doing?', required: true, placeholder: 'Top up resin dryer 2 with ABS granules' },
       { id: 'why', label: 'Why does it matter?', required: false, placeholder: 'About 3 hours of material left' },
-      { ...NEXT, label: 'Who does it, and by when?', placeholder: 'Stores, before mid-shift' },
+      { ...NEXT, label: 'Who does it, and by when?', placeholder: 'Stores, in the first hour' },
     ],
   },
 ];

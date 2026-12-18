@@ -24,7 +24,7 @@
 
     <rect x="628" y="140" width="250" height="190" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="2"/>
     <text x="650" y="178" font-size="15" font-weight="700" fill="#0c66e4">3 · Shift ends</text>
-    <text x="650" y="212" font-weight="700">Vicis builds the handover</text>
+    <text x="650" y="212" font-weight="700">The handover is built</text>
     <text x="650" y="244" fill="#4a5563">Ranked by plain rules:</text>
     <text x="650" y="268" fill="#4a5563">safety, lines down, quality,</text>
     <text x="650" y="292" fill="#4a5563">then breakdowns</text>
@@ -44,8 +44,8 @@
   <g font-size="17" fill="#1b2430">
     <rect x="48" y="420" width="262" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
     <text x="68" y="456" font-weight="700">Shift Board in Jira</text>
-    <text x="68" y="484" fill="#4a5563">Start of shift, Lines,</text>
-    <text x="68" y="508" fill="#4a5563">End of shift</text>
+    <text x="68" y="484" fill="#4a5563">Start and End of shift,</text>
+    <text x="68" y="508" fill="#4a5563">Open problems</text>
 
     <rect x="330" y="420" width="262" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
     <text x="350" y="456" font-weight="700">Vicis in Rovo chat</text>
@@ -60,7 +60,7 @@
     <rect x="894" y="420" width="258" height="120" rx="10" fill="#ffffff" stroke="#5b7fb5" stroke-width="2"/>
     <text x="914" y="456" font-weight="700">Confluence record</text>
     <text x="914" y="484" fill="#4a5563">One page per handover,</text>
-    <text x="914" y="508" fill="#4a5563">kept as handed over</text>
+    <text x="914" y="508" fill="#4a5563">saved after shift end</text>
   </g>
   <text x="48" y="596" font-size="16" fill="#4a5563">Plant memory runs through all four: when a machine fails the same way again, last time's fix comes with it.</text>
 </svg>

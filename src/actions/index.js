@@ -1,9 +1,10 @@
 // Rovo actions. The same functions back the Rovo agent and the MCP tools.
 import { CONFIG } from '../lib/config.js';
-import { normaliseIssue, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
-import { formatLocal, getPreviousShift, resolveShift } from '../lib/shifts.js';
+import { NO_LINE, normaliseIssue, laterMark, summariseForAgent, leftOutNote, CATEGORY_LABEL } from '../lib/brief.js';
+import { formatLocal, getPreviousShift, resolveShift, shiftLabel } from '../lib/shifts.js';
 import { freshBrief, previewHandover, searchWithNew, similarPast } from '../services/handover.js';
 import { getSiteUrl } from '../services/jira.js';
+import { addShown } from '../services/store.js';
 import { findPlantMemory } from '../services/confluence.js';
 import { matchMachines, resolveLine } from '../lib/match.js';
 
@@ -21,7 +22,7 @@ const clean = (s) => (typeof s === 'string' ? s.trim() : '');
 // JQL string literal: escape backslashes and quotes.
 const jqlString = (s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 
-export async function shiftBrief(payload = {}) {
+export async function shiftBrief(payload = {}, accountId = null) {
   const now = new Date();
   const shift = resolveShift(clean(payload.shift), now);
   if (!shift) {
@@ -32,6 +33,11 @@ export async function shiftBrief(payload = {}) {
   // so the scheduler still builds the real handover when the shift ends.
   const inProgress = shift.end.getTime() > now.getTime();
   const brief = inProgress ? await previewHandover(shift, { now }) : await freshBrief(shift, { now });
+  if (!brief) return { error: `No handover is stored for the ${shiftLabel(shift)}.` };
+  // The person's agent now has the Must know list, so their confirmations can count (#223).
+  if (!inProgress && !brief.acknowledgement) {
+    await addShown(shift.key, accountId, (brief.mustKnow ?? []).map((i) => i.key)).catch((err) => console.warn('Noting the sent list failed', err?.message ?? err));
+  }
   // Who took the turn (and when), so the agent can say whether the incoming supervisor has signed on.
   const ack = brief.acknowledgement;
   const turn = inProgress
@@ -42,9 +48,12 @@ export async function shiftBrief(payload = {}) {
   return { ...summariseForAgent(brief), turn, inProgress, now: formatLocal(now) };
 }
 
-const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== 'Unassigned');
+const knownLines = (issues) => [...new Set([...CONFIG.lines, ...issues.map((i) => i.line)])].filter((l) => l && l !== NO_LINE);
 
-/** Everything still open at the last handover, longest-open first. Optional line filter. */
+/** Items in one get-carry-overs answer. Safety and line-down are always in, even past this. */
+const MAX_CARRY = 15;
+
+/** What is still open at the last handover, longest-open first. Optional line filter. */
 export async function carryOvers(payload = {}) {
   const brief = await freshBrief(getPreviousShift());
   // Briefs stored before `open` existed only kept carry-overs.
@@ -61,14 +70,23 @@ export async function carryOvers(payload = {}) {
   const items = all
     .filter((i) => !line || i.line === line)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || (b.score ?? 0) - (a.score ?? 0));
+  // A line's own list comes whole; the whole plant's is the longest open, with how many each line has (#225).
+  const urgent = (i) => i.category === 'safety' || i.category === 'line-down';
+  let room = line ? Infinity : MAX_CARRY - items.filter(urgent).length;
+  const shown = items.filter((i) => urgent(i) || room-- > 0);
+  const perLine = {};
+  for (const i of items) perLine[i.line] = (perLine[i.line] ?? 0) + 1;
   return {
     shift: brief.shift.label,
     now: formatLocal(new Date()),
     line,
     total: items.length,
+    ...(shown.length < items.length
+      ? { openPerLine: perLine, partial: `openItems has ${shown.length} of ${items.length}: every safety and line-down item, and the ones open longest. Say so, and call again with a line for all of that line's.` }
+      : {}),
     ...(leftOutNote(brief) ? { leftOut: leftOutNote(brief) } : {}),
     carriedOver: items.filter((i) => i.isNew === false || i.shiftsOpen > 1).length,
-    openItems: items.map((i) => ({
+    openItems: shown.map((i) => ({
       key: i.key,
       summary: i.summary,
       category: CATEGORY_LABEL[i.category],
@@ -76,6 +94,7 @@ export async function carryOvers(payload = {}) {
       machine: i.machine,
       shiftsOpen: i.shiftsOpen,
       carriedOver: i.isNew === false || i.shiftsOpen > 1,
+      ...laterMark(i),
       happened: ago(i.openedAt),
       assignee: i.assignee,
       latestNote: i.lastComment,

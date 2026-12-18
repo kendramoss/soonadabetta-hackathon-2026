@@ -33,12 +33,13 @@ test('draftFacts: Must know first, each item once, only this shift\'s updates', 
 test('ruleDraft: every item cited by key, in plain lines, under the limit', () => {
   const text = ruleDraft(draftFacts(brief));
   for (const k of ['PLANT-50', 'PLANT-51', 'PLANT-58', 'PLANT-55']) assert.match(text, new RegExp(k));
-  assert.match(text, /^Night shift \(Wed 9 Dec, 23:00–07:00\): 2 raised, 1 fixed, 3 still open\.\n/);
-  assert.match(text, /\n- Fixed: PLANT-58 Dryer 2 alarm\. Raised and fixed this shift\.$/);
-  assert.match(text, /\n- Open: PLANT-55 Replace worn belt guard \(Line 2\)\. No update this shift\./);
-  assert.match(text, /\n- Safety: PLANT-50 [^\n]*\n- Quality hold: PLANT-51/, 'Must know first, safety on top');
+  assert.match(text, /^Handover from the night shift \(Wed 9 Dec, 23:00–07:00\)\.\n3 problems are still open\. 2 raised this shift, 1 fixed\.\n/);
+  assert.match(text, /\nFixed this shift:\n- Dryer 2 alarm \(PLANT-58\)\.$/);
+  assert.match(text, /\nOther open problems:\n- Replace worn belt guard \(Line 2, PLANT-55\)\.\n/);
+  assert.match(text, /\nSafety:\n- Hydraulic oil leak on Line 1 walkway \(Conveyor-2, PLANT-50\)[^\n]*\n\nQuality hold:\n- /, 'safety on top; Line 1 is in the title, so not said twice');
+  assert.match(text, /\nNo update this shift: PLANT-55\.\n/, 'names the ones nobody touched');
   assert.doesNotMatch(text, /Still open/, 'no "still open" on each line');
-  assert.match(text, /PLANT-50 .*Latest: Taped off, absorbent down\./);
+  assert.match(text, /PLANT-50\).* Latest: Taped off, absorbent down\./);
   assert.ok(text.length <= MAX_DRAFT);
 });
 
@@ -65,6 +66,20 @@ test('fitDraft: cuts long drafts at a line break', () => {
 test('ruleDraft: the person\'s own notes go last, word for word, and their keys may be cited (#131)', async () => {
   const { factKeys } = await import('../src/lib/draft.js');
   const f = draftFacts(brief, { notes: [{ text: 'Call stores about PLANT-90.', accountId: 'a' }] });
-  assert.match(ruleDraft(f), /\n- Note: Call stores about PLANT-90\.$/);
+  assert.match(ruleDraft(f), /\nMy comments:\n- Call stores about PLANT-90\.$/);
   assert.ok(factKeys(f).has('PLANT-90'));
+});
+
+test('ruleDraft: a busy plant keeps every Must know item, gives next steps and says how many are left out (#228)', () => {
+  const it = (n, category, over = {}) => ({ key: `PLANT-${n}`, summary: `Problem number ${n} on a machine with quite a long name`, category, line: 'Line 4', machine: 'moulder-11', quiet: true, next: 'Maintenance to look at it before the mould change.', ...over });
+  const must = [it(1, 'safety'), it(2, 'line-down', { line: 'No line', machine: null })];
+  const open = [...must, ...Array.from({ length: 43 }, (_, n) => it(n + 3, 'breakdown'))];
+  const text = ruleDraft(draftFacts({ shift: { label: 'Day shift' }, mustKnow: must, open, newThisShift: [], resolvedThisShift: [], counts: { new: 0, resolved: 0, open: 45 } }));
+  assert.ok(text.length <= MAX_DRAFT && !text.endsWith('…'), 'whole lines only');
+  assert.match(text, /\(PLANT-2\)\. Next: Maintenance to look at it before the mould change\./, 'next step; "No line" is not written');
+  const listed = text.match(/PLANT-\d+/g).length;
+  assert.match(text, new RegExp(`\\nNobody updated these in Jira this shift\\. ${45 - listed} more problems are open: see the Open problems tab\\.$`));
+  const long = `${'Check the tape. '.repeat(11)}Then keep the walkway closed until it is fixed.`;
+  assert.match(ruleDraft(draftFacts({ shift: {}, mustKnow: [{ ...must[0], next: `${long.slice(0, 199)}…` }], open: [], counts: {} })), /Next: (Check the tape\. ?)+\n/, 'never half an instruction');
+  assert.ok(!ruleDraft(draftFacts({ shift: {}, mustKnow: [{ ...must[0], nextOld: true }], open: [], counts: {} })).includes('Next:'), 'an old next step is not repeated');
 });

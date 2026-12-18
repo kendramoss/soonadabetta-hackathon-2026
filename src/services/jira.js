@@ -1,5 +1,7 @@
 import apiModule, { route } from '@forge/api';
 import { CONFIG } from '../lib/config.js';
+import { photoFiles } from '../lib/brief.js';
+import { withPhotos } from '../lib/reportPhotos.js';
 import { rememberNew } from './fresh.js';
 
 // CommonJS interop: see src/resolvers/index.js.
@@ -115,6 +117,33 @@ export async function getDisplayName(accountId) {
   return null;
 }
 
+/**
+ * Show a report's photos in its description, as the app. Only for issues the app raised: nobody
+ * else's text is changed. Never fails the report: the photos are attached either way.
+ */
+export async function showPhotos(issueKey) {
+  if (!new RegExp(`^${CONFIG.projectKey}-\\d+$`).test(String(issueKey))) return false;
+  const headers = { Accept: 'application/json', 'Content-Type': 'application/json' };
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/2/issue/${issueKey}?fields=description,attachment,creator`, { headers });
+    if (!res.ok) throw new Error(`reading it answered ${res.status}`);
+    const { fields } = await res.json();
+    if (fields?.creator?.accountType !== 'app') return false;
+    // Another app's issue is somebody else's text too (#256).
+    const me = await api.asApp().requestJira(route`/rest/api/3/myself`, { headers });
+    if (!me.ok) throw new Error(`asking which app this is answered ${me.status}`);
+    if ((await me.json()).accountId !== fields.creator.accountId) return false;
+    const description = withPhotos(fields.description, photoFiles(fields.attachment).map((a) => a.filename));
+    if (!description) return false;
+    const saved = await api.asApp().requestJira(route`/rest/api/2/issue/${issueKey}`, { method: 'PUT', headers, body: JSON.stringify({ fields: { description } }) });
+    if (!saved.ok) throw new Error(`saving it answered ${saved.status}: ${(await saved.text()).slice(0, 200)}`);
+    return true;
+  } catch (err) {
+    console.warn(`Photos not shown in the text of ${issueKey}`, err);
+    return false;
+  }
+}
+
 /** Add a plain-text comment to an issue, as the app. */
 export async function addComment(issueKey, text) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
@@ -125,7 +154,29 @@ export async function addComment(issueKey, text) {
   if (!res.ok) throw new Error(`Comment on ${issueKey} failed (${res.status})`);
 }
 
+/**
+ * The lines an item can be raised on: the ones in Plant settings, and any other line the project
+ * already has in Jira, so a line nobody added to the settings can still be reported on (#225).
+ */
+export async function plantLines(asked) {
+  if (CONFIG.lines.includes(String(asked ?? '').trim())) return CONFIG.lines;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}/components`, { headers: { Accept: 'application/json' } });
+    if (res.ok) return [...new Set([...CONFIG.lines, ...(await res.json()).map((c) => c.name)])];
+  } catch (err) {
+    console.warn('Reading the lines in Jira failed', err);
+  }
+  return CONFIG.lines;
+}
+
 /** Whether the plant's Jira project exists (the scheduler skips sites that haven't set it up). */
+/** The names of the plant project's issue types. */
+export async function issueTypeNames() {
+  const res = await api.asApp().requestJira(route`/rest/api/3/project/${CONFIG.projectKey}`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Reading the issue types failed (${res.status})`);
+  return ((await res.json()).issueTypes ?? []).map((t) => t.name).filter(Boolean);
+}
+
 export async function projectExists(projectKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: { Accept: 'application/json' } });
   return res.ok;

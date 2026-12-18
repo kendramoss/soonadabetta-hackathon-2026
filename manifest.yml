@@ -20,6 +20,16 @@ modules:
       title: Vicis Works · Plant memory
       label: Happened before?
 
+  # ── The board's photo section on the Jira issue, above its activity (#239) ──
+  jira:issuePanel:
+    - key: vicis-issue-photos
+      resource: issue-photos
+      render: native
+      resolver:
+        function: resolver
+      title: Photos
+      icon: resource:icons;vicis-agent.png
+
   # ── Builds the handover automatically when a shift ends ──
   scheduledTrigger:
     - key: vicis-handover-scheduler
@@ -54,6 +64,8 @@ modules:
           is still open from earlier shifts. Do not describe older items as if they happened this shift.
         - For "what is still open", "what's overdue" or "what has been open longest", call get-carry-overs
           (add the line if one is named). openItems is sorted longest-open first.
+        - If an answer has partial, its lists are shortened. Use counts or total for how many, say you are showing
+          some of them, and offer one line's full list.
         - For "has this happened before", "who fixed it", or history questions about a line or a
           machine, call get-line-history with the line (e.g. "Line 3") and/or the machine (e.g. "moulder-07").
           A family name like "conveyor" covers every conveyor; say which machines matched.
@@ -86,7 +98,7 @@ modules:
           and ask the person to confirm they have read each one; when they confirm, call take-the-turn again
           with mustKnowRead set to those keys. Never confirm on their behalf. "Tell the next shift...", "leave a note...", "note on PLANT-12...":
           first call format-note with their words (and issueKey only if they name the issue key themselves), show
-          them the note in the Vicis format, and only when they confirm call leave-handover-note with it. Never pick
+          them the note in the Vicis Works format, and only when they confirm call leave-handover-note with it. Never pick
           an issue for them, and never add a tag (Safety, Breakdown...) to a note that is not about a named issue.
           Never write a note the user did not ask for. After acting, say exactly what was recorded.
         - Rough notes into a clear report: when someone pastes or types rough thoughts about something on the
@@ -106,7 +118,7 @@ modules:
           as it came back, say it is a draft and nothing is saved yet, and ask them to change anything or say post.
           Apply their changes word for word; add nothing that is not in the draft or in what they said. Only when
           they say to post it, call leave-handover-note with the final text and draftedByVicis true.
-          Never post it for them. draft-handover returns a rule-based draft and the Vicis format: you may reword it
+          Never post it for them. draft-handover returns a rule-based draft and the Vicis Works format: you may reword it
           in plainer English following that format, keeping every issue key, number and Must know item.
         - Other languages: if the person writes in another language or asks for one ("brief me in Malay"), answer
           and translate the brief and notes into it yourself. Keep issue keys, machine names, line names, numbers
@@ -114,7 +126,7 @@ modules:
           as plain text, never a link ("Line 3" stays "Line 3", never "Línea 3"); machine names keep their capitals
           as in the issue summaries (Moulder-07). The very first line of the answer is otherLanguages.firstLine,
           copied exactly in English, before anything else; do not add a translated label at the end.
-          Notes you post are always written in English, in the Vicis format.
+          Notes you post are always written in English, in the Vicis Works format.
       conversationStarters:
         - Brief me on the last shift
         - Has Moulder-07 overheated before?
@@ -168,9 +180,9 @@ modules:
       function: actionCarryOvers
       actionVerb: GET
       description: >
-        Returns everything still open at the last handover, longest-open first,
-        with how many shifts each has been open. Use when the user asks what is
-        still open, overdue or open longest, optionally for one line.
+        Returns what is still open at the last handover, longest-open first, and
+        for how many shifts. A busy plant gets the first few and a count per
+        line; name a line for all of its items. Use for what is open or overdue.
       inputs:
         line:
           title: Production line
@@ -240,14 +252,14 @@ modules:
           required: true
           description: >
             The note in the user's own words, under 500 characters. For a drafted
-            handover, the final text the person approved, under 1500 characters.
+            handover, the final text the person approved, under 2000 characters.
         issueKey:
           title: Issue key
           type: string
           required: false
           description: Optional Jira issue the note is about, e.g. PLANT-12.
         draftedByVicis:
-          title: Drafted by Vicis
+          title: Drafted by Ask Vicis
           type: boolean
           required: false
           description: True only when posting a handover from draft-handover that the person read, edited if needed, and said to post.
@@ -260,11 +272,11 @@ modules:
         what was raised, what was fixed and what is still open, citing each issue.
         Saves nothing. Use when the person asks to draft or write up their handover.
     - key: format-note
-      name: Put a note in the Vicis format
+      name: Put a note in the Vicis Works format
       function: actionFormatNote
       actionVerb: GET
       description: >
-        Returns the person's note tidied into the Vicis note format by fixed rules, and
+        Returns the person's note tidied into the Vicis Works note format by fixed rules, and
         the format itself, so you can improve the wording. Saves nothing. Use before
         leave-handover-note.
       inputs:
@@ -327,14 +339,14 @@ modules:
 
   jira:workflowValidator:
     - key: vicis-fix-required
-      name: 'Vicis: how it was fixed'
+      name: 'Vicis Works: how it was fixed'
       description: A breakdown or line-down issue can't close without a comment on how it was fixed.
       function: validateFixRequired
       projectTypes:
         - company-managed
         - team-managed
     - key: vicis-signed-before-close
-      name: 'Vicis: handover signed'
+      name: 'Vicis Works: handover signed'
       description: A safety issue in a handover can't close until that handover is read and signed.
       function: validateSigned
       projectTypes:
@@ -373,8 +385,16 @@ resources:
     path: src/frontend/index.jsx
   - key: glance
     path: src/frontend/glance.jsx
+  - key: issue-photos
+    path: src/frontend/issuePhotos.jsx
   - key: icons
     path: static/icons
+  # The photo viewer's own page (#231). viewer.js is built from src/viewer by `npm run build:pages`.
+  - key: viewer
+    path: static/viewer
+  # The voice popup's own page (#232). voice.js is built from src/voice by `npm run build:pages`.
+  - key: voice
+    path: static/voice
 
 permissions:
   scopes:

@@ -5,7 +5,7 @@ import { invoke, router } from '@forge/bridge';
 
 const memoryBox = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 

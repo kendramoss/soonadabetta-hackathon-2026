@@ -1,0 +1,20 @@
+/* The photo viewer's own page: see src/viewer/viewer.js. */
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #1c2b41; overscroll-behavior: none; }
+#stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+#stage:focus-visible { box-shadow: inset 0 0 0 2px #579dff; }
+#stage.zoomed { overflow: auto; cursor: grab; }
+#stage.zoomed.held { cursor: grabbing; }
+#photo { position: absolute; max-width: none; pointer-events: none; -webkit-touch-callout: none; }
+#photo[hidden], button[hidden] { display: none; }
+#note { position: absolute; inset: 45% 60px auto; margin: 0; color: #fff; font: 14px/20px system-ui, sans-serif; text-align: center; pointer-events: none; }
+button { position: absolute; top: calc(50% - 22px); width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: rgba(9, 30, 66, 0.6); cursor: pointer; }
+button:hover { background: rgba(9, 30, 66, 0.85); }
+button:focus-visible { outline: 2px solid #579dff; outline-offset: 2px; }
+button::before { content: ''; display: block; width: 10px; height: 10px; margin: auto; border: solid #fff; border-width: 2px 2px 0 0; }
+#prev { left: 8px; }
+#prev::before { transform: translateX(2px) rotate(-135deg); }
+#next { right: 8px; }
+#next::before { transform: translateX(-2px) rotate(45deg); }
+/* Zoomed in, the arrows would cover what someone is looking at. */
+.zoomed ~ button { display: none; }

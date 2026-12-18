@@ -3,7 +3,8 @@
 import { CONFIG } from '../lib/config.js';
 import { itemFields, TemplateError, validateItem } from '../lib/templates.js';
 import { checkRough, knownTemplate, numbersNotInNote, parseAnswers, previewOf } from '../lib/report.js';
-import { createPlantIssue, getDisplayName, getSiteUrl } from './jira.js';
+import { createPlantIssue, getDisplayName, getSiteUrl, plantLines } from './jira.js';
+import { openLike } from './handover.js';
 import { requireCreate } from './permissions.js';
 
 /**
@@ -23,7 +24,7 @@ export async function writeUpReport(accountId, payload = {}) {
       priority: payload.priority,
       answers,
     },
-    { lines: CONFIG.lines },
+    { lines: await plantLines(payload.line) },
   );
   const added = numbersNotInNote(roughNote, item);
   if (added.length) {
@@ -34,11 +35,14 @@ export async function writeUpReport(accountId, payload = {}) {
   }
 
   if (payload.confirmed !== true && String(payload.confirmed).toLowerCase() !== 'true') {
+    const alreadyOpen = item.machine ? await openLike(item) : [];
     return {
       saved: false,
       message:
+        (alreadyOpen.length ? `After the write-up, add one line: ${alreadyOpen.map((i) => i.key).join(', ')} may already cover this, so they can comment there instead. ` : '') +
         'Not saved yet. Show the person this write-up and their original note, and ask them to confirm or correct it. ' +
         'Then call again with the same inputs and confirmed set to true.',
+      ...(alreadyOpen.length ? { alreadyOpen } : {}),
       preview: previewOf(item),
       roughNote,
     };

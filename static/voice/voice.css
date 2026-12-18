@@ -1,0 +1,61 @@
+/* The voice popup's own page: see src/voice/voice.js. Colours are Jira's. */
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; color: #292a2e; font: 14px/20px 'Atlassian Sans', ui-sans-serif, -apple-system, 'Segoe UI', system-ui, sans-serif; }
+main { padding: 2px 2px 12px; }
+button, textarea, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid #1868db; outline-offset: 1px; }
+[hidden] { display: none !important; }
+h2 { margin: 0 0 12px; font-size: 20px; line-height: 24px; font-weight: 600; }
+h2:focus { outline: none; }
+p { margin: 0; }
+.quiet { color: #505258; }
+.small { font-size: 12px; line-height: 16px; }
+.hear { padding: 20px 16px 16px; border-radius: 8px; background: #e9f2fe; text-align: center; }
+canvas { display: block; width: 100%; height: 88px; }
+.state { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 8px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.dot { width: 10px; height: 10px; border-radius: 5px; background: #8c8f97; }
+.dot.yes { background: #22a06b; }
+.live { min-height: 56px; margin: 16px 0 8px; font-size: 18px; line-height: 28px; overflow-wrap: anywhere; }
+.live i { font-style: normal; color: #6b6e76; }
+.egs { margin: 4px 0 12px; padding: 0; list-style: none; color: #505258; }
+.egs li { padding: 3px 0; }
+.foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+.btn { min-height: 32px; padding: 6px 12px; border: 1px solid #b7b9be; border-radius: 4px; background: #fff; font-weight: 500; }
+.btn:hover { background: #f0f1f2; }
+.btn.main { border-color: #1868db; background: #1868db; color: #fff; }
+.btn.main:hover { background: #1558bc; }
+.btn:disabled { border-color: #f0f1f2; background: #f0f1f2; color: #6b6e76; cursor: not-allowed; }
+label, .label { display: block; margin: 0 0 4px; color: #505258; font-size: 12px; line-height: 16px; font-weight: 600; }
+textarea, input[type='text'], select { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid #8c8f97; border-radius: 4px; background: #fff; }
+textarea { display: block; resize: none; overflow: hidden; }
+.heard { margin-bottom: 16px; }
+.heard textarea { min-height: 64px; font-size: 16px; line-height: 24px; }
+.act { margin-top: 8px; padding: 12px; border: 1px solid #dddee1; border-radius: 8px; }
+.top { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; cursor: pointer; margin: 0; color: inherit; font-size: 14px; line-height: 20px; }
+.top input { width: 18px; height: 18px; margin: 1px 0; accent-color: #1868db; flex: none; }
+.top span { font-weight: 400; color: #505258; }
+.body { display: grid; gap: 10px; margin: 8px 0 0 28px; }
+.act.off .body { display: none; }
+.need { padding: 6px 10px; border-radius: 4px; background: #e7f9ff; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.say { position: relative; }
+.say textarea { padding-right: 46px; }
+.mic { position: absolute; right: 3px; top: 3px; display: grid; place-items: center; width: 36px; height: 30px; padding: 0; border: 0; border-radius: 4px; background: none; color: #1868db; }
+.mic:hover { background: #e9f2fe; }
+.mic svg { width: 18px; height: 18px; }
+.mic.on { background: #1868db; color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px rgba(24, 104, 219, 0.25); } }
+.did { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 12px; border: 1px solid #dddee1; border-radius: 8px; }
+.did.ok { border-color: #baf3db; background: #effff6; }
+.did.bad { border-color: #8fb8f6; background: #e9f2fe; }
+.mark { flex: none; width: 18px; font-weight: 700; color: #216e4e; text-align: center; }
+.spin { flex: none; width: 16px; height: 16px; margin: 2px 1px; border: 2px solid #cfe1fd; border-top-color: #1868db; border-radius: 50%; animation: turn 0.9s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+@media (max-width: 480px) {
+  .btn { flex: 1; min-height: 44px; }
+  .mic { width: 42px; height: 38px; }
+  textarea, input[type='text'], select { min-height: 44px; font-size: 16px; }
+  .two { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .mic.on, .spin { animation: none; } }

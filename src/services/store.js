@@ -1,39 +1,109 @@
 import { kvs, WhereConditions } from '@forge/kvs';
 import { CONFIG } from '../lib/config.js';
+import { goneKey, noteNames, putNoteNames, sameTurn, takeNoteNames } from '../lib/people.js';
+import { getShiftByKey, sameShift } from '../lib/shifts.js';
 import { packBrief, unpackBrief } from '../lib/storedBrief.js';
-import { rememberPeople } from './privacy.js';
+import { noteWriters, rememberPeople } from './privacy.js';
 
 // Keys carry the project, so changing the plant's project in settings never serves the old one's
 // handovers, notes or turn records.
 const briefKey = (shiftKey) => `brief:${CONFIG.projectKey}:${shiftKey}`;
 const ackKey = (shiftKey) => `ack:${CONFIG.projectKey}:${shiftKey}`;
+// { key, end } of the handover that ended last. Before #262 only its key was kept, under `latest:`.
+const newestKey = () => `newest:${CONFIG.projectKey}`;
 const latestKey = () => `latest:${CONFIG.projectKey}`;
 
 /** `people` is { accountId: name } for the names in the brief, so they can be erased later (#176). */
 export async function saveBrief(brief, people = {}) {
-  await rememberPeople(Object.keys(people), brief.generatedAt);
+  const names = noteNames(brief);
+  const { value, people: writers } = takeNoteNames(brief, names.length ? await noteWriters(names) : {});
+  await rememberPeople([...Object.keys(people), ...Object.keys(writers)], brief.generatedAt);
   // Stored compactly so a busy plant's handover still fits one storage value (#115).
-  const stored = packBrief({ ...brief, people });
+  const stored = packBrief({ ...value, people: { ...people, ...writers } });
   if (stored.storedTrim) console.warn(`Handover ${brief.shift.key} trimmed to fit storage`, JSON.stringify(stored.storedTrim));
   await kvs.set(briefKey(brief.shift.key), stored);
-  const latest = await kvs.get(latestKey());
-  // Only move "latest" forward, so regenerating an old shift doesn't hide the newest one.
-  if (!latest || latest < brief.shift.key) await kvs.set(latestKey(), brief.shift.key);
+  await moveNewest(brief.shift);
+}
+
+/**
+ * Only move "latest" forward, so building an old shift again doesn't hide the newest one. By the time
+ * the shifts ended, not their keys: a shift that starts after midnight has the latest date but not
+ * always the latest letter. After a change of shifts, a pointer to one that no longer exists gives way.
+ */
+async function moveNewest({ key, end }) {
+  const newest = await kvs.get(newestKey());
+  const still = newest?.end && getShiftByKey(newest.key)?.end.toISOString() === newest.end;
+  if (still && newest.end >= end) return;
+  await kvs.set(newestKey(), { key, end: end ?? null });
 }
 
 // A tiny mark that a shift's handover was published, for the 5-minute job (#170). Only needed while
-// that job still looks at the shift, so it expires by itself.
+// that job still looks at the shift, so it expires by itself. { start, end } say which shift it means;
+// when the page could not be saved it also has { tries, next }: how often, and when to try again (#259).
 const publishedKey = (shiftKey) => `published:${CONFIG.projectKey}:${shiftKey}`;
-export const wasPublished = async (shiftKey) => !!(await kvs.get(publishedKey(shiftKey)));
-export const markPublished = (shiftKey) => kvs.set(publishedKey(shiftKey), 1, { ttl: { value: 2, unit: 'DAYS' } });
+const timesOf = ({ start, end }) => ({ start: new Date(start).toISOString(), end: new Date(end).toISOString() });
+const setMark = (shift, more) => kvs.set(publishedKey(shift.key), { ...timesOf(shift), ...more }, { ttl: { value: 2, unit: 'DAYS' } });
 
+/** This shift's mark, or null. One from before #259 (just 1) doesn't say which shift it means, so it is null too. */
+export async function getPublishMark(shift) {
+  const mark = await kvs.get(publishedKey(shift.key));
+  const { start, end } = timesOf(shift);
+  return mark?.start === start && mark.end === end ? mark : null;
+}
+export const markPublished = (shift) => setMark(shift, {});
+
+/** Try the page again 5 minutes from now, then 10, 20, 40 and 80: each try reads the whole handover (#170). */
+export async function markPageFailed(shift, now) {
+  const tries = ((await getPublishMark(shift))?.tries ?? 0) + 1;
+  // Half a minute early, so a run that starts a little sooner than the last one still counts.
+  const next = new Date(now.getTime() + 5 * 60 * 1000 * 2 ** (tries - 1) - 30 * 1000).toISOString();
+  await setMark(shift, { tries, next });
+}
+
+/** The stored handover, or null when there is none for the hours this shift has now (#262). */
 export async function getBrief(shiftKey) {
   const stored = unpackBrief(await kvs.get(briefKey(shiftKey)));
-  if (!stored) return null;
+  if (!stored || !sameShift(stored.shift, getShiftByKey(shiftKey))) return null;
   // Account IDs are only for the privacy clean-up: the board and agents don't get them.
-  const { people: _people, ...brief } = stored;
-  const [acknowledgement, notes] = await Promise.all([kvs.get(ackKey(shiftKey)), getNotes(shiftKey)]);
-  return { ...brief, acknowledgement: acknowledgement ?? null, notes };
+  const { people: _people, ...brief } = putNoteNames(stored);
+  const [acknowledgement, notes] = await Promise.all([getTurn(shiftKey, brief.shift), getNotes(shiftKey)]);
+  return { ...brief, acknowledgement, notes };
+}
+
+/**
+ * A turn counts only for the shift it was taken on (#262). One from before its hours were kept with it
+ * can't be for a shift that ended after it was taken: nobody signs a shift that is still running.
+ */
+const turnOn = (ack, shift) =>
+  !!ack && (ack.end ? sameShift(ack, shift) : !(ack.at && shift?.end && new Date(ack.at) < new Date(shift.end)));
+
+/** Who holds the turn on a shift, or null: a tiny read, without the handover. */
+export async function getTurn(shiftKey, shift = getShiftByKey(shiftKey)) {
+  const ack = await kvs.get(ackKey(shiftKey));
+  return turnOn(ack, shift) ? ack : null;
+}
+
+/**
+ * Before a handover is stored under a key that holds another shift's (the hours changed in Plant
+ * settings): that one is kept aside, and its turn and read ticks don't pass to the new shift (#262).
+ */
+export async function setAsideOtherShift(shift) {
+  const other = await kvs.get(briefKey(shift.key));
+  if (!other || sameShift(other.shift, shift)) return;
+  await kvs.set(`${briefKey(shift.key)}:${other.shift.start}`, other);
+  const ack = await kvs.get(ackKey(shift.key));
+  if (ack && !(ack.end && sameShift(ack, shift))) await removeTurn(shift.key, ack);
+  // One per person who ticked or was sent the list: far fewer than 100.
+  for (const prefix of [readsKey(shift.key, ''), shownKey(shift.key, '')]) {
+    const { results } = await kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100).getMany();
+    await Promise.all(results.map((r) => kvs.delete(r.key)));
+  }
+}
+
+/** Note on a stored handover that its Confluence page was saved. Nothing else about it changes. */
+export async function setPublished(shiftKey, { confluenceUrl, publishedAt }) {
+  const stored = await kvs.get(briefKey(shiftKey));
+  if (stored) await kvs.set(briefKey(shiftKey), { ...stored, confluenceUrl, publishedAt });
 }
 
 // Handover notes: what the outgoing supervisor writes for the next shift, kept with their shift.
@@ -100,7 +170,7 @@ export async function removeOwnNotes(shiftKey, accountId, draftText, normalize =
 export async function removeNote(shiftKey, accountId, at) {
   const mine = (await noteEntries(shiftKey)).filter((e) => accountId && e.value?.accountId === accountId && e.value.at === at);
   if (!mine.length) return 'missing';
-  if (await kvs.get(ackKey(shiftKey))) return 'signed';
+  if (await getTurn(shiftKey)) return 'signed';
   await Promise.all(mine.map((e) => kvs.delete(e.key)));
   return 'removed';
 }
@@ -116,6 +186,30 @@ export async function setNotes(shiftKey, notes) {
   }
 }
 
+/**
+ * Remove this exact turn, and never one taken after it (#262). Forge can't delete on a condition, so
+ * whoever removes a turn first writes a mark only one caller can write; the other leaves the turn
+ * alone. Returns whether this call removed it.
+ */
+export async function removeTurn(shiftKey, ack) {
+  const mark = goneKey(ackKey(shiftKey), ack);
+  const ttl = { value: 1, unit: 'DAYS' };
+  const at = new Date().toISOString();
+  try {
+    await kvs.set(mark, at, { keyPolicy: 'FAIL_IF_EXISTS', ttl });
+  } catch (err) {
+    const marked = await kvs.get(mark);
+    if (!marked) throw err;
+    // Another call is at it, or stopped halfway: no call lives longer than a minute.
+    if (Date.now() - new Date(marked).getTime() < 60 * 1000) return false;
+    await kvs.set(mark, at, { ttl });
+  }
+  if (!sameTurn(await kvs.get(ackKey(shiftKey)), ack)) return false;
+  await kvs.delete(ackKey(shiftKey));
+  return true;
+}
+
+/** The demo reset's: whoever holds the turn. */
 export async function clearAcknowledgement(shiftKey) {
   await kvs.delete(ackKey(shiftKey));
 }
@@ -126,12 +220,12 @@ export async function clearAcknowledgement(shiftKey) {
  */
 export async function mustKnowKeys(shiftKey) {
   const stored = await kvs.get(briefKey(shiftKey));
-  if (!stored) return null;
+  if (!stored || !sameShift(stored.shift, getShiftByKey(shiftKey))) return null;
   return stored.mustKnowKeys ?? (stored.mustKnow ?? []).map((i) => i.key);
 }
 
 export async function getLatestBrief() {
-  const key = await kvs.get(latestKey());
+  const key = (await kvs.get(newestKey()))?.key ?? (await kvs.get(latestKey()));
   return key ? getBrief(key) : null;
 }
 
@@ -150,6 +244,24 @@ export async function addReads(shiftKey, accountId, issueKeys) {
   if (!current.length) await rememberPeople([accountId]);
   if (next.length !== current.length) await kvs.set(readsKey(shiftKey, accountId), next);
   return next;
+}
+
+// Which Must know items the app has sent this person through an agent, per shift (#223). A
+// confirmation counts only for an item on this list, so an agent can't confirm what it never asked for.
+const shownKey = (shiftKey, accountId) => `shown:${CONFIG.projectKey}:${shiftKey}:${accountId}`;
+
+export async function getShown(shiftKey, accountId) {
+  if (!accountId) return [];
+  return (await kvs.get(shownKey(shiftKey, accountId))) ?? [];
+}
+
+export async function addShown(shiftKey, accountId, issueKeys) {
+  if (!accountId || !issueKeys.length) return;
+  const current = await getShown(shiftKey, accountId);
+  const next = [...new Set([...current, ...issueKeys])];
+  if (next.length === current.length) return;
+  if (!current.length) await rememberPeople([accountId]);
+  await kvs.set(shownKey(shiftKey, accountId), next);
 }
 
 export async function setRead(shiftKey, accountId, issueKey, read) {
@@ -173,8 +285,13 @@ export async function saveAcknowledgement(shiftKey, ack) {
   } catch (err) {
     // The failure is a conflict only if a turn is there now; anything else is a real error.
     const held = await kvs.get(ackKey(shiftKey));
-    if (held) return { ack: held, saved: false };
-    throw err;
+    // Ours: it was saved, and only the answer got lost (#262).
+    if (ack.id && held?.id === ack.id) return { ack, saved: true };
+    if (turnOn(held, ack.end ? ack : getShiftByKey(shiftKey))) return { ack: held, saved: false };
+    // A turn left from a shift with other hours: it makes way, once.
+    if (!held || !(await removeTurn(shiftKey, held))) throw err;
+    await kvs.set(ackKey(shiftKey), ack, { keyPolicy: 'FAIL_IF_EXISTS' });
+    return { ack, saved: true };
   }
 }
 

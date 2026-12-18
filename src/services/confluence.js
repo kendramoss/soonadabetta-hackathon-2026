@@ -4,7 +4,7 @@ import apiModule, { route } from '@forge/api';
 const api = apiModule.default ?? apiModule;
 import { CONFIG } from '../lib/config.js';
 import { CATEGORY_LABEL } from '../lib/brief.js';
-import { formatLocal } from '../lib/shifts.js';
+import { formatLocal, getShiftByKey } from '../lib/shifts.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -31,7 +31,7 @@ function table(issues) {
       (i) =>
         `<tr><td><p><a href="${esc(i.url)}">${esc(i.key)}</a></p></td><td><p>${esc(CATEGORY_LABEL[i.category])}</p></td><td><p>${esc(
           i.line,
-        )}</p></td><td><p>${esc(i.summary)}</p>${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
+        )}</p></td><td><p>${esc(i.summary)}</p>${i.afterShift ? quiet('Raised after the shift ended.') : ''}${i.seenBefore ? pastFix(i.seenBefore) : ''}</td>${
           notes ? `<td>${i.lastComment ? quiet(esc(i.lastComment)) : '<p />'}</td>` : ''
         }</tr>`,
     )
@@ -40,6 +40,18 @@ function table(issues) {
     notes ? '<th>Latest comment</th>' : ''
   }</tr>${rows}</tbody></table>`;
 }
+
+/**
+ * Which shift a page is for, in small text at its end: "Shift 2026-12-07-C, 2026-12-07 15:00 to
+ * 2026-12-07 23:00 UTC". The same date and letter can be another shift after a settings change, so
+ * the app checks this line before it writes over a page (#253).
+ */
+function shiftLine(shift) {
+  if (!shift?.start || !shift.end) return null;
+  const utc = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
+  return `Shift ${shift.key}, ${utc(shift.start)} to ${utc(shift.end)} UTC`;
+}
+const ANY_SHIFT_LINE = /Shift \d{4}-\d{2}-\d{2}-[A-Z], [\d :-]+ to [\d :-]+ UTC/;
 
 /** Confluence storage-format body for a handover page. */
 export function renderHandoverPage(brief) {
@@ -60,7 +72,7 @@ export function renderHandoverPage(brief) {
     `<h2>Must know</h2>${table(brief.mustKnow)}`,
     ...(brief.notes?.length
       ? [`<h2>From the outgoing supervisor</h2><ul>${brief.notes
-          .map((n) => `<li>${esc(n.text)} <em>(${esc(n.by)}${n.issueKey ? `, about ${esc(n.issueKey)}` : ''})</em></li>`)
+          .map((n) => `<li>${esc(n.text).replace(/\n/g, '<br />')} <em>(${esc(n.by)}${n.issueKey ? `, about ${esc(n.issueKey)}` : ''})</em></li>`)
           .join('')}</ul>`]
       : []),
     ...(brief.gaps?.length
@@ -68,6 +80,7 @@ export function renderHandoverPage(brief) {
       : []),
     `<h2>Carried over</h2>${table(brief.carryOvers)}`,
     `<h2>Fixed this shift</h2>${table(brief.resolvedThisShift)}`,
+    ...(shiftLine(brief.shift) ? [quiet(shiftLine(brief.shift))] : []),
   ].join('\n');
 }
 
@@ -104,8 +117,35 @@ async function findSpace() {
 async function findPageByTitle(spaceId, title) {
   const res = await api
     .asApp()
-    .requestConfluence(route`/wiki/api/v2/pages?space-id=${spaceId}&title=${title}&status=current`, { headers: json });
-  return res.ok ? ((await res.json()).results?.[0] ?? null) : null;
+    .requestConfluence(route`/wiki/api/v2/pages?space-id=${spaceId}&title=${title}&status=current&body-format=storage`, { headers: json });
+  // Not "there is none": without an answer, nothing is written.
+  if (!res.ok) throw new Error(`Looking for the page failed (${res.status}): ${await res.text()}`);
+  return (await res.json()).results?.[0] ?? null;
+}
+
+/**
+ * Whether a page is this shift's. A page from before the shift line existed counts when it was made
+ * after this shift ended: the app makes the page right after a shift, so one from another year is older.
+ */
+function isPageOf(page, shift) {
+  const text = page.body?.storage?.value ?? '';
+  if (ANY_SHIFT_LINE.test(text)) return text.includes(shiftLine(shift));
+  return new Date(page.createdAt ?? NaN).getTime() >= new Date(shift.end).getTime();
+}
+
+/** { page, title }: this shift's page, or a title no other shift's page has. */
+async function pageFor(spaceId, shift) {
+  // Page titles had no year before #253: "Handover: Night shift · Mon 7 Dec, 23:00–07:00".
+  const before = `Handover: ${shift.label}`;
+  const title = before.replace(/(\d{1,2} [A-Z][a-z]{2}),/, `$1 ${shift.key.slice(0, 4)},`);
+  for (const t of [title, `${title} (${new Date(shift.start).toISOString().slice(11, 16)} UTC)`]) {
+    const page = await findPageByTitle(spaceId, t);
+    if (page && isPageOf(page, shift)) return { page, title: t };
+    if (page) continue;
+    const old = await findPageByTitle(spaceId, before);
+    return { page: old && isPageOf(old, shift) ? old : null, title: t };
+  }
+  throw new Error(`Other pages already use the title "${title}"`);
 }
 
 const pageUrl = (page, base) => {
@@ -116,17 +156,19 @@ const pageUrl = (page, base) => {
 
 /**
  * Publish the brief as a Confluence page, updating it if this shift already has one
- * (so "Check Jira again" never hits Confluence's duplicate-title rule).
- * Never throws: Confluence is a nice-to-have.
+ * (so "Check Jira again" never hits Confluence's duplicate-title rule), never another shift's.
+ * Returns { saved, url }. Never throws: Confluence is a nice-to-have.
  */
 export async function publishHandoverPage(brief) {
-  if (!CONFIG.publishToConfluence) return null;
+  const notSaved = { saved: false, url: null };
+  if (!CONFIG.publishToConfluence) return notSaved;
   try {
     const space = await findSpace();
-    if (!space) return null;
-    const title = `Handover: ${brief.shift.label}`;
+    if (!space) return notSaved;
+    // Every stored handover has its times; one without gets them from its key.
+    const shift = brief.shift.start && brief.shift.end ? brief.shift : { ...getShiftByKey(brief.shift.key), ...brief.shift };
     const body = { representation: 'storage', value: renderHandoverPage(brief) };
-    const existing = await findPageByTitle(space.id, title);
+    const { page: existing, title } = await pageFor(space.id, shift);
 
     const res = existing
       ? await api.asApp().requestConfluence(route`/wiki/api/v2/pages/${existing.id}`, {
@@ -147,12 +189,12 @@ export async function publishHandoverPage(brief) {
         });
     if (!res.ok) {
       console.warn(`Confluence page not ${existing ? 'updated' : 'created'} (${res.status}): ${await res.text()}`);
-      return pageUrl(existing, null);
+      return { saved: false, url: pageUrl(existing, null) };
     }
-    return pageUrl(await res.json(), null);
+    return { saved: true, url: pageUrl(await res.json(), null) };
   } catch (err) {
     console.warn('Confluence publish failed', err);
-    return null;
+    return notSaved;
   }
 }
 

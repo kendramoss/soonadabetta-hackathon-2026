@@ -4,7 +4,9 @@ const VIA = { board: 'Shift Board', agent: 'Ask Vicis (Rovo or MCP)' };
 export const viaLabel = (via) => VIA[via] ?? via ?? '';
 
 const cell = (v) => {
-  const t = String(v ?? '');
+  const raw = String(v ?? '');
+  // A spreadsheet runs a cell that starts like this as a formula; with ' in front it shows it as text (#256).
+  const t = /^\s*[=+\-@]/.test(raw) ? `'${raw}` : raw;
   return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 };
 

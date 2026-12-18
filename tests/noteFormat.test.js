@@ -63,3 +63,7 @@ test('text people wrote is data, not orders, in every AI prompt (#144)', async (
   assert.deepEqual(checkTranslations(padded, [src]), [null]);
   assert.deepEqual(checkTranslations(JSON.stringify(['Semak PLANT-4 sebelum 10:00.']), [src]), ['Semak PLANT-4 sebelum 10:00.']);
 });
+
+test('abt and chkd are written out (#227)', () => {
+  assert.equal(tidyNote("maint chkd filter abt 4pm"), 'Maintenance checked filter about 16:00.');
+});

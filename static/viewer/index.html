@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Photo</title>
+    <link rel="stylesheet" href="./viewer.css" />
+  </head>
+  <body>
+    <div id="stage" tabindex="0" role="group" aria-label="Photo. Plus and minus zoom, 0 shows the whole photo.">
+      <div id="pad"></div>
+      <img id="photo" alt="" draggable="false" hidden />
+    </div>
+    <p id="note" role="status">Loading the photo…</p>
+    <button id="prev" type="button" aria-label="Previous photo" hidden></button>
+    <button id="next" type="button" aria-label="Next photo" hidden></button>
+    <script src="./viewer.js"></script>
+  </body>
+</html>

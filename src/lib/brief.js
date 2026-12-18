@@ -1,6 +1,6 @@
 // Pure handover logic: turns Jira issues into a deterministic shift brief.
 // No AI here on purpose, so the Shift Board never depends on a model being available.
-import { peopleOf } from './people.js';
+import { noteWriter, peopleOf } from './people.js';
 import { CONFIG, parseCategoryLabels } from './config.js';
 import { shiftLabel } from './shifts.js';
 import { nextStepOf } from './templates.js';
@@ -34,6 +34,9 @@ export function adfToText(node) {
   return node.type === 'paragraph' ? `${children}\n` : children;
 }
 
+/** Shown for an issue filed without a line. Not "Unassigned": that reads as nobody working on it. */
+export const NO_LINE = 'No line';
+
 /** Start of the comments Vicis Works posts by itself (see services/handover.js). */
 export const AUTO_PREFIX = 'Vicis Works (automatic):';
 
@@ -60,13 +63,15 @@ function categorise(labels, typeName) {
  * Normalise a raw Jira issue (REST v3 search result) into the shape the brief uses.
  * The optional `vicis` issue property lets seed data carry realistic timestamps,
  * since Jira does not let you back-date `created`.
+ * Comments only some roles or groups may see are left out, because everyone on the project reads the
+ * handover (#256); `restricted: true` keeps them, for a check that shows nobody their text.
  */
-export function normaliseIssue(raw, siteUrl = '') {
+export function normaliseIssue(raw, siteUrl = '', { restricted = false } = {}) {
   const f = raw.fields ?? {};
   const prop = raw.properties?.vicis ?? {};
   const labels = f.labels ?? [];
   const machineLabel = labels.find((l) => l.toLowerCase().startsWith('machine-'));
-  const allComments = f.comment?.comments ?? [];
+  const allComments = (f.comment?.comments ?? []).filter((c) => restricted || !c.visibility);
   // Vicis's own automatic comments (repeat-failure warnings) are not people's notes or fixes.
   const comments = allComments.filter((c) => !adfToText(c.body).startsWith(AUTO_PREFIX));
   // "How it was fixed" is the last real comment: not a bare status message ("Done", "Closed") or Jira Automation.
@@ -85,7 +90,7 @@ export function normaliseIssue(raw, siteUrl = '') {
     url: siteUrl ? `${siteUrl.replace(/\/$/, '')}/browse/${raw.key}` : `/browse/${raw.key}`,
     summary: f.summary ?? '',
     category: categorise(labels, f.issuetype?.name),
-    line: f.components?.[0]?.name ?? 'Unassigned',
+    line: f.components?.[0]?.name ?? NO_LINE,
     machine: machineLabel ? machineLabel.slice('machine-'.length) : null,
     status: f.status?.name ?? 'Unknown',
     done,
@@ -94,23 +99,30 @@ export function normaliseIssue(raw, siteUrl = '') {
     openedAt: prop.openedAt ?? f.created ?? null,
     lastActivityAt: activityTimes.reduce((a, t) => (!a || new Date(t) > new Date(a) ? t : a), null),
     activityTimes,
+    // Jira keeps only the latest change, so one made after the shift hides any made during it.
+    updatedAt: prop.occurredAt ? null : f.updated ?? null,
     resolvedAt: done ? prop.resolvedAt ?? f.resolutiondate ?? f.updated ?? null : null,
     // Capped so a busy plant's brief stays well inside Forge storage limits.
     lastComment: last ? clip(adfToText(last.body).trim(), 500) : null,
     lastCommentBy: last?.author?.displayName ?? null,
+    // A note someone left through the app: the app is the author in Jira, and the text starts with the name.
+    ...(last?.author?.accountType === 'app' && noteWriter(adfToText(last.body).trim()) ? { noteBy: noteWriter(adfToText(last.body).trim()) } : {}),
     // What the next shift must do, shown on the board as each Must know item is read.
     next: clip(nextStepOf(f.description) ?? '', 200) || null,
+    // Someone has commented since it was raised, so the step may be out of date: the board says so.
+    nextOld: realComments.length > 0,
     photos: photosOf(f.attachment),
     // Whose names are above: taken off and kept once per handover before it is stored (#176).
     people: peopleOf(f.assignee, last?.author, ...photoFiles(f.attachment).map((a) => a.author)),
   };
 }
 
-const photoFiles = (attachments) =>
+/** The picture attachments shown for an issue, newest first. */
+export const photoFiles = (attachments, max = MAX_PHOTOS) =>
   (attachments ?? [])
     .filter((a) => /^image\//i.test(a?.mimeType ?? '') && a.id)
     .sort((a, b) => String(b.created ?? '').localeCompare(String(a.created ?? '')))
-    .slice(0, MAX_PHOTOS);
+    .slice(0, max);
 
 /** The demo story's photo file names (src/lib/demoPhoto.js); kept here so the brief doesn't load the pictures. */
 export const DEMO_PHOTO_NAMES = [
@@ -121,18 +133,20 @@ export const DEMO_PHOTO_NAMES = [
   'moulder-07-alarm-demo.jpg',
   'moulder-07-filter-demo.jpg',
 ];
+/** Over this, cards show Jira's thumbnail (always 200 px wide) instead of downloading the photo (#233). */
+export const BIG_PHOTO = 400 * 1024;
 /** Max photos kept per issue: the board shows a few; the rest are on the Jira issue. */
 export const MAX_PHOTOS = 4;
 /**
  * Image attachments, newest first: only ids and names are kept. The board loads each picture
  * through the person's own Jira session, so Jira's permissions apply to it (#169).
  */
-export function photosOf(attachments) {
-  return photoFiles(attachments).map((a) => {
+export function photosOf(attachments, max = MAX_PHOTOS) {
+  return photoFiles(attachments, max).map((a) => {
     // Added by an app, so by Set up demo data (src/lib/demoPhoto.js): say "Demo photo", not the app's name
     // and the setup time, which would read as if it was taken after the shift it belongs to.
     const demo = a.author?.accountType === 'app' || DEMO_PHOTO_NAMES.includes(a.filename);
-    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo };
+    return { id: String(a.id), name: clip(String(a.filename ?? 'photo'), 60), by: demo ? null : (a.author?.displayName ?? null), at: demo ? null : (a.created ?? null), demo, ...(a.size > BIG_PHOTO ? { big: true } : {}) };
   });
 }
 
@@ -178,8 +192,11 @@ const WATCH = new Set(['safety', 'breakdown', 'quality-hold']);
 /** @param rankedOpen open issues, highest score first, so each line's headline is its top issue. */
 function lineStatuses(rankedOpen, cfg) {
   const names = [...new Set([...cfg.lines, ...rankedOpen.map((i) => i.line)])].filter(
-    (n) => n !== 'Unassigned' || rankedOpen.some((i) => i.line === 'Unassigned'),
+    (n) => n !== NO_LINE || rankedOpen.some((i) => i.line === NO_LINE),
   );
+  // Always in the same place: the plant's own order, then any other lines by name, "No line" last.
+  const place = (n) => (n === NO_LINE ? Infinity : cfg.lines.includes(n) ? cfg.lines.indexOf(n) : cfg.lines.length);
+  names.sort((a, b) => (place(a) === place(b) ? a.localeCompare(b, 'en', { numeric: true }) : place(a) - place(b)));
   return names.map((line) => {
     const issues = rankedOpen.filter((i) => i.line === line);
     const down = issues.filter((i) => i.category === 'line-down');
@@ -213,21 +230,31 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
         reason: reasonFor(i, start, end),
         shiftsOpen: shiftsOpen(i, end),
         isNew: !(ms(i.openedAt) < start),
-        // Gap check: carried in from an earlier shift and nobody touched it during this one.
-        quiet: !i.done && ms(i.openedAt) < start && !activeIn(i, start, end),
+        // Gap check: carried in from an earlier shift and nobody touched it during this one. Changed
+        // since the shift ended = we can't tell, so it isn't called out.
+        quiet: !i.done && ms(i.openedAt) < start && !activeIn(i, start, end) && !(ms(i.updatedAt) >= end),
       }))
       .sort((a, b) => b.score - a.score || ms(a.openedAt) - ms(b.openedAt));
 
-  const ranked = rank(openAtHandover);
+  // A safety issue raised since the shift ended is not part of its story, but whoever takes over now
+  // must know it too (#258): also open, also on Must know, and without an age that reads as that shift's.
+  const raisedLater = issues.filter((i) => i.category === 'safety' && !i.done && ms(i.openedAt) >= end);
+  const later = new Set(raisedLater.map((i) => i.key));
+  const atHandover = rank(openAtHandover);
+  const ranked = rank([...openAtHandover, ...raisedLater]).map((i) =>
+    later.has(i.key)
+      ? { ...i, afterShift: true, isNew: null, shiftsOpen: null, reason: [CATEGORY_LABEL.safety, i.machine, 'raised after the shift'].filter(Boolean).join(' · ') }
+      : i,
+  );
   // Must know (#127): the plant's top N, plus every open item in the always-categories, plus any
   // item open long enough. Safety is always in: the read-and-sign gate must never let a safety
   // issue through unread, whatever the settings say.
   const top = Number.isInteger(cfg.mustKnowTop) ? cfg.mustKnowTop : 3;
   const always = new Set(['safety', ...(cfg.mustKnowAlways ?? ['line-down'])]);
   const after = Number(cfg.mustKnowAfterShifts) || 0;
-  const mustKnow = ranked.filter(
-    (i, n) => n < top || always.has(i.category) || (after > 0 && i.shiftsOpen >= after),
-  );
+  // The top N come from what the shift left, so a later safety issue adds to the list and pushes nothing off it.
+  const must = new Set(atHandover.filter((i, n) => n < top || always.has(i.category) || (after > 0 && i.shiftsOpen >= after)).map((i) => i.key));
+  const mustKnow = ranked.filter((i) => must.has(i.key) || later.has(i.key));
   const carryOvers = ranked
     .filter((i) => ms(i.openedAt) < start)
     .sort((a, b) => b.shiftsOpen - a.shiftsOpen || b.score - a.score);
@@ -256,12 +283,14 @@ export function buildBrief({ issues, shift, now = new Date(), siteUrl = '', cfg 
     newThisShift,
     resolvedThisShift,
     counts: {
-      open: openAtHandover.length,
+      open: ranked.length,
       new: newThisShift.length,
       resolved: resolvedThisShift.length,
       carriedOver: carryOvers.length,
       quiet: ranked.filter((i) => i.quiet).length,
-      safety: openAtHandover.filter((i) => i.category === 'safety').length,
+      safety: ranked.filter((i) => i.category === 'safety').length,
+      // Counted in open and safety, but not left by this shift.
+      ...(later.size ? { afterShift: later.size } : {}),
     },
   };
 }
@@ -294,20 +323,40 @@ function limitNote(cut, unread, searched) {
   const items = unread === null ? 'Some open items are' : `${n} more open item${n === 1 ? ' is' : 's are'}`;
   return unread === 0
     ? `${items} not in this handover. Every Must know item is.`
-    : `${items} not in this handover. Vicis reads the ${searched.toLocaleString('en-US')} latest updated items, so check Jira for older ones.`;
+    : `${items} not in this handover. Vicis Works reads the ${searched.toLocaleString('en-US')} latest updated items, so check Jira for older ones.`;
 }
 
 /** Everything a reader should be told is missing from a handover, or null. */
 export const leftOutNote = (brief) =>
   [brief.limitNote, brief.storedTrim?.dropped ? trimNote(brief.storedTrim.dropped) : null].filter(Boolean).join(' ') || null;
 
-/** A compact version for Rovo actions, so the agent gets signal, not noise. */
 /** What to tell people when the stored handover left out its lowest-ranked open items (#115). */
 export const trimNote = (n) =>
   `${n} lower-ranked open item${n === 1 ? ' was' : 's were'} left out of this stored handover to fit storage. ` +
-  'The Lines tab on the Shift Board shows them.';
+  'The Open problems tab on the Shift Board shows them.';
 
+/** Carry-overs, gaps, and raised or fixed items an agent gets in one brief; the rest are counted (#225). */
+const AGENT_LIST = 10;
+
+/** For agents: a safety issue that came after the shift this handover is about (#258). */
+export const laterMark = (i) => (i.afterShift ? { raisedAfterShift: true } : {});
+
+/** A compact version for Rovo actions, so the agent gets signal, not noise. Must know is never cut. */
 export function summariseForAgent(brief) {
+  const must = new Set(brief.mustKnow.map((i) => i.key));
+  // Most urgent first: by age, old small tasks would push out this week's breakdowns and quality holds.
+  const others = brief.carryOvers.filter((i) => !must.has(i.key)).sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  const gaps = brief.gaps ?? [];
+  const raised = brief.newThisShift ?? [];
+  const short = (i) => ({ key: i.key, summary: i.summary, category: CATEGORY_LABEL[i.category], line: i.line, machine: i.machine, shiftsOpen: i.shiftsOpen, ...laterMark(i) });
+  const cut = (list, what) => (list.length > AGENT_LIST ? [`${what}: the first ${AGENT_LIST} of ${list.length}.`] : []);
+  const partial = [
+    ...(brief.carryOvers.length > others.length ? ['Must know items are also still open; carryOvers does not repeat them.'] : []),
+    ...(others.length > AGENT_LIST ? [`carryOvers: the ${AGENT_LIST} most urgent of ${others.length}. For the rest, call get-carry-overs with a line.`] : []),
+    ...cut(gaps, 'gaps'),
+    ...cut(raised, 'newThisShift'),
+    ...cut(brief.resolvedThisShift, 'resolvedThisShift'),
+  ];
   const slim = (i) => ({
     key: i.key,
     summary: i.summary,
@@ -317,6 +366,7 @@ export function summariseForAgent(brief) {
     status: i.status,
     assignee: i.assignee,
     shiftsOpen: i.shiftsOpen,
+    ...laterMark(i),
     latestNote: i.lastComment,
     url: i.url,
     ...(i.seenBefore ? { happenedBefore: i.seenBefore } : {}),
@@ -327,17 +377,19 @@ export function summariseForAgent(brief) {
     generatedAt: brief.generatedAt,
     lines: brief.lines,
     mustKnow: brief.mustKnow.map(slim),
-    openSafetyIssues: (brief.open ?? brief.mustKnow).filter((i) => i.category === 'safety').map(slim),
-    carryOvers: brief.carryOvers.map(slim),
+    openSafetyIssues: (brief.open ?? brief.mustKnow).filter((i) => i.category === 'safety').map(short),
+    carryOvers: others.slice(0, AGENT_LIST).map(slim),
     // Raised during this shift (open or already resolved). Empty means nothing new was logged.
-    newThisShift: (brief.newThisShift ?? []).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
-    resolvedThisShift: brief.resolvedThisShift.map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
+    newThisShift: raised.slice(0, AGENT_LIST).map((i) => ({ key: i.key, summary: i.summary, line: i.line, done: i.done })),
+    resolvedThisShift: brief.resolvedThisShift.slice(0, AGENT_LIST).map((i) => ({ key: i.key, summary: i.summary, line: i.line })),
+    // Always the full numbers, whatever the lists above leave out.
     counts: brief.counts,
+    ...(partial.length ? { partial } : {}),
     // A busy plant's stored handover may leave out its lowest-ranked items (#115): say so.
     ...(leftOutNote(brief) ? { leftOut: leftOutNote(brief) } : {}),
-    acknowledgement: brief.acknowledgement ?? null,
+    acknowledgement: brief.acknowledgement ? { displayName: brief.acknowledgement.displayName, at: brief.acknowledgement.at } : null,
     // Open items nobody updated during the shift: ask whether to leave a note on them.
-    gaps: brief.gaps ?? [],
+    gaps: gaps.slice(0, AGENT_LIST).map((g) => ({ key: g.key, summary: g.summary, shiftsOpen: g.shiftsOpen })),
     // Written by the outgoing supervisor for this handover (board or Vicis).
     handoverNotes: (brief.notes ?? []).map((n) => ({
       by: n.by,
@@ -363,9 +415,9 @@ export const TRANSLATED_FIRST_LINE = 'Translated by Ask Vicis. The English in Ji
  */
 function keptNames(brief) {
   const names = new Set();
-  for (const l of brief.lines ?? []) if (l?.line && l.line !== 'Unassigned') names.add(l.line);
+  for (const l of brief.lines ?? []) if (l?.line && l.line !== NO_LINE) names.add(l.line);
   for (const list of [brief.open ?? [], brief.mustKnow ?? [], brief.carryOvers ?? []]) {
-    for (const i of list) if (i.line && i.line !== 'Unassigned') names.add(i.line);
+    for (const i of list) if (i.line && i.line !== NO_LINE) names.add(i.line);
   }
   return [...names].sort();
 }

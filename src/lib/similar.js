@@ -2,7 +2,7 @@
 // "Conveyor-2 hydraulic leak" are the same problem: same machine (C2 is Conveyor-2) and the same
 // kind of words (oil, leak). This only suggests "looks like PLANT-23"; the fixed rules still decide
 // what is ranked first, and the person can ignore the suggestion.
-import { tokens } from './match.js';
+import { machineKey, tokens } from './match.js';
 import { machineName } from './noteFormat.js';
 
 // Words that mean the same thing on the floor. Each word maps to one idea.
@@ -14,7 +14,7 @@ const IDEAS = {
   wear: ['fray', 'frayed', 'fraying', 'worn', 'wear', 'torn', 'tear', 'crack', 'cracked'],
   belt: ['belt', 'belts'],
   sensor: ['sensor', 'sensors', 'probe', 'switch'],
-  stop: ['stop', 'stopped', 'down', 'halt', 'halted', 'trip', 'tripped', 'stall', 'stalled'],
+  stop: ['stop', 'stopped', 'down', 'halt', 'halted', 'trip', 'trips', 'tripping', 'tripped', 'stall', 'stalled'],
   noise: ['noise', 'noisy', 'rattle', 'rattling', 'squeal', 'squealing', 'vibration', 'vibrating', 'grinding'],
   calibration: ['calibration', 'calibrate', 'drift', 'drifting', 'misaligned', 'alignment', 'offset'],
   short: ['short', 'shots', 'underfill', 'incomplete'],
@@ -57,6 +57,64 @@ export function machinesIn(text, machines) {
     // Short form: first letter and number, "c 2" after tokens() splits "C2".
     return joined.includes(` ${t[0][0]} ${num} `);
   });
+}
+
+// Words in almost any problem's title: sharing one says nothing about the cause.
+const GENERIC = new Set(
+  'a an the and or of on in at to by for from with near after before is are was be not no will it its again one all alarm fault failed failure fail error problem issue broken working line machine stop stopped down halt halted running low high left right side new old check needs'.split(' '),
+);
+
+/**
+ * Whether two titles on the same machine describe the same problem (#225). "Slow ejector" and "sensor
+ * fault" are both breakdowns on Moulder-05, but one is no guide to the other. The machine's own name
+ * doesn't count ("Label-printer-2 offline" and "Faded print, Label-printer-2").
+ */
+export function sameProblem(a, b, machine) {
+  // The word lists are English: for a title in another script, the machine and kind have to do.
+  if (/[^\u0000-\u024f\u2000-\u206f]/.test(`${a}${b}`)) return true;
+  const own = new Set(tokens(machine));
+  const words = (t) => tokens(t).filter((w) => !own.has(w) && !GENERIC.has(w) && !/^\d+$/.test(w));
+  const mine = new Set(words(a));
+  const theirs = new Set(words(b));
+  const idea = (set) => new Set([...set].map((w) => IDEA_OF.get(w)).filter(Boolean));
+  const theirIdeas = idea(theirs);
+  if ([...idea(mine)].some((i) => theirIdeas.has(i))) return true;
+  const shared = [...mine].filter((w) => theirs.has(w)).length;
+  return shared >= 2 || (shared > 0 && shared / Math.min(mine.size, theirs.size) >= 0.5);
+}
+
+/**
+ * Whether two open issues look like one problem reported twice (#225). Stricter than sameProblem: same
+ * line, machine and kind, two things in common in the titles, and no different numbers ("zone 2" and
+ * "zone 3" are two problems). Safety and line-down are never paired: each one keeps its own card.
+ */
+export function sameReport(a, b) {
+  if (!a.machine || a.line !== b.line || a.category !== b.category || ['safety', 'line-down'].includes(a.category)) return false;
+  return twoInCommon(a, b);
+}
+
+/** Same machine, two things in common in the titles, and no different numbers. Also what a new report is checked against (#227). */
+export function twoInCommon(a, b) {
+  if (!a.machine || !b.machine || machineKey(a.machine) !== machineKey(b.machine)) return false;
+  const own = new Set(tokens(a.machine));
+  const parts = (t) => new Set(tokens(t).filter((w) => !own.has(w) && !GENERIC.has(w)).map((w) => IDEA_OF.get(w) ?? w));
+  const mine = parts(a.summary);
+  const theirs = parts(b.summary);
+  const shared = [...mine].filter((w) => theirs.has(w));
+  const number = (w) => /^\d+$/.test(w);
+  if ([...mine].some(number) && [...theirs].some(number) && !shared.some(number)) return false;
+  return shared.length >= 2 && shared.some((w) => !number(w));
+}
+
+/** The list with a likely second report of a problem inside the first one, as `also`. Nothing is dropped. */
+export function groupReports(items) {
+  const out = [];
+  for (const i of items) {
+    const at = out.findIndex((o) => sameReport(o, i));
+    if (at < 0) out.push(i);
+    else out[at] = { ...out[at], also: [...(out[at].also ?? []), i] };
+  }
+  return out;
 }
 
 const MAX_SIMILAR = 3;

@@ -16,8 +16,8 @@
   <g font-size="17">
     <rect x="48" y="290" width="340" height="132" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="1.5"/>
     <text x="68" y="324" font-weight="700" fill="#1b2430">Temperature alarm</text>
-    <text x="68" y="354" fill="#4a5563">Cooling tower pump had tripped.</text>
-    <text x="68" y="380" fill="#4a5563">Fix: reset the pump.</text>
+    <text x="68" y="354" fill="#4a5563">Zone 3 cooling fan had tripped.</text>
+    <text x="68" y="380" fill="#4a5563">Fix: reset the fan.</text>
 
     <rect x="408" y="290" width="380" height="132" rx="10" fill="#f3f5f7" stroke="#c9d1da" stroke-width="1.5"/>
     <text x="428" y="324" font-weight="700" fill="#1b2430">Overheating, zone 3</text>

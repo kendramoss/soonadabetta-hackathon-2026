@@ -3,7 +3,7 @@ import { handler as resolverHandler } from './resolvers/index.js';
 import { runScheduledHandover } from './services/handover.js';
 import { loadSettings } from './services/settings.js';
 import { runPrivacyReport } from './services/privacy.js';
-import { UNCHECKED, checkAccess } from './services/permissions.js';
+import { checkAccess, refusal } from './services/permissions.js';
 import { leaveNote, takeTurn } from './services/turn.js';
 import { writeUpReport } from './services/report.js';
 import { draftHandover } from './services/draft.js';
@@ -45,6 +45,13 @@ export async function privacyHandler(_event, context) {
 // Only the platform's own invocation context: never anything in the payload, which a caller fills in.
 const accountOf = (_payload, context) => context?.principal?.accountId ?? null;
 
+/** An agent needs names, never account IDs: they are left out of every answer, wherever they are (#256). */
+function withoutAccountIds(v) {
+  if (Array.isArray(v)) return v.map(withoutAccountIds);
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).filter(([k]) => k !== 'accountId' && k !== 'people').map(([k, x]) => [k, withoutAccountIds(x)]));
+}
+
 // Rovo actions receive the action inputs as the first argument.
 // Each call loads the site's Plant settings and checks that the person can see the plant project
 // (the app reads as itself, so it must not show a project to someone Jira would hide it from).
@@ -56,10 +63,11 @@ const safe = (fn, { write = false } = {}) => async (payload, context) => {
     // No caller, no data: the app reads as itself, so it must know whose permissions apply.
     if (!accountId) return { error: 'Vicis could not tell who is asking, so it shows nothing. Try again from Rovo chat.' };
     const access = await checkAccess(accountId);
-    // Fail closed, reading too (#195): an outage must not open the handover to anyone.
-    if (!access.checked) return { error: UNCHECKED };
-    if (access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
-    return await fn(payload ?? {}, accountId, access);
+    // Fail closed, reading too (#195, #252): only a clear yes from Jira opens the handover.
+    if (access.checked && access.browse === false) return { error: `This person doesn't have access to the ${CONFIG.projectKey} project in Jira.` };
+    const refused = refusal(access);
+    if (refused) return { error: refused };
+    return withoutAccountIds(await fn(payload ?? {}, accountId, access));
   } catch (err) {
     console.error(err);
     return { error: `Vicis could not complete that request: ${err.message}` };
@@ -85,15 +93,16 @@ export const actionTakeTurn = safe(async (payload, accountId) => {
     return {
       done: false,
       message:
-        `Not recorded yet. Show the person each Must know item below and ask them to confirm they have read it. ` +
+        `Not recorded yet. ${ack.tooEarly ? 'The app had not sent this person these items before, so a confirmation sent now does not count. ' : ''}Show the person each Must know item below and ask them to confirm they have read it. ` +
         `Then call take-the-turn again with mustKnowRead set to the keys they confirmed.`,
       shift: ack.shift,
       mustKnowToConfirm: ack.needsRead,
     };
   }
+  const turn = { displayName: ack.displayName, at: ack.at, shift: ack.shift, alreadyTaken: ack.alreadyTaken };
   return ack.alreadyTaken
-    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...ack }
-    : { done: true, message: `Turn taken for the ${ack.shift}.`, ...ack };
+    ? { done: false, message: `${ack.displayName} already took the turn for the ${ack.shift} at ${formatLocal(ack.at)}.`, ...turn }
+    : { done: true, message: `Turn taken for the ${ack.shift}.`, ...turn };
 }, { write: true });
 
 export const actionLeaveNote = safe(async (payload, accountId, access) =>
@@ -114,11 +123,11 @@ export const actionDraftHandover = safe(async (_payload, accountId) => {
     ...result,
     format: NOTE_FORMAT,
     message:
-      'This is the rule-based draft in the Vicis note format. You may reword it in plainer English following format, ' +
+      'This is the rule-based draft in the Vicis Works note format. You may reword it in plainer English following format, ' +
       'using only these facts and keeping every issue key and number. Show the person the draft and ask them to edit ' +
       'or confirm it. Nothing is saved yet. Only when they say to post it, call leave-handover-note with their final ' +
       'text as note and draftedByVicis true. Posting it replaces their earlier notes for this shift (replaces says how ' +
-      'many); they are in the draft as "Note:" lines, so tell the person.',
+      'many); they are in the draft under "My comments:", so tell the person.',
   };
 });
 

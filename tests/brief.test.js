@@ -115,6 +115,26 @@ test('agent summary is compact', () => {
   assert.ok(s.otherLanguages.keepAsWritten.every((n) => typeof n === 'string' && n !== 'Unassigned'));
 });
 
+test('agent summary of a busy plant: lists are cut, Must know, safety and the counts are not (#225)', () => {
+  n = 0;
+  const issues = [
+    ...Array.from({ length: 12 }, () => raw({ labels: ['safety'], opened: at(-10) })),
+    ...Array.from({ length: 29 }, () => raw({ labels: [], opened: at(-200) })),
+    raw({ labels: ['quality-hold'], opened: at(-10), comment: 'Held in the red cage' }),
+  ].map((r) => normaliseIssue(r));
+  const s = summariseForAgent(buildBrief({ issues, shift }));
+  assert.equal(s.mustKnow.length, 12);
+  assert.equal(s.openSafetyIssues.length, 12);
+  assert.equal(s.carryOvers.length, 10);
+  assert.deepEqual([s.carryOvers[0].category, s.carryOvers[0].latestNote], ['Quality hold', 'Held in the red cage'], 'urgent before old, with its note');
+  assert.equal(s.gaps.length, 10);
+  assert.equal(s.counts.carriedOver, 42);
+  assert.ok(!s.carryOvers.some((i) => s.mustKnow.some((m) => m.key === i.key)));
+  assert.ok(s.partial.some((p) => p.startsWith('carryOvers: the 10 most urgent of 30.')));
+  const quiet = summariseForAgent(buildBrief({ issues: [], shift }));
+  assert.ok(!('partial' in quiet));
+});
+
 test('adfToText handles plain strings and nested docs', () => {
   assert.equal(adfToText('plain'), 'plain');
   assert.equal(
@@ -233,6 +253,8 @@ test('photos: image attachments only, newest first, at most four, ids and names 
   assert.deepEqual(photosOf(undefined), []);
   const issue = normaliseIssue({ key: 'PLANT-1', fields: { summary: 's', attachment: [{ id: 9, filename: 'leak.jpg', mimeType: 'image/jpeg' }] } });
   assert.equal(issue.photos[0].name, 'leak.jpg');
+  // A big one is marked, so cards can show Jira's thumbnail instead (#233).
+  assert.deepEqual(photosOf([{ id: 1, filename: 'a.jpg', mimeType: 'image/jpeg', size: 54000 }, { id: 2, filename: 'b.jpg', mimeType: 'image/jpeg', size: 6000000 }]).map((p) => p.big), [undefined, true]);
 });
 
 test('photos added by the app (the demo setup) say Demo photo, with no app name or setup time (#199)', () => {
@@ -240,4 +262,23 @@ test('photos added by the app (the demo setup) say Demo photo, with no app name 
   assert.deepEqual(p, { id: '7', name: 'x.jpg', by: null, at: null, demo: true });
   const [q] = photosOf([{ id: 8, filename: 'oil-leak-conveyor-2-demo.jpg', mimeType: 'image/jpeg', author: { displayName: 'Someone' } }]);
   assert.equal(q.demo, true);
+});
+
+test('an issue changed after the shift ended is not reported as "no update last shift"', () => {
+  n = 0;
+  const untouched = raw({ labels: ['task'], opened: at(-30) });
+  untouched.fields.updated = at(-20);
+  const later = raw({ labels: ['task'], opened: at(-30) });
+  later.fields.updated = shift.end.toISOString(); // Jira forgets any earlier change
+  for (const r of [untouched, later]) if (r.properties?.vicis) delete r.properties.vicis.occurredAt;
+  const brief = buildBrief({ issues: [untouched, later].map((r) => normaliseIssue(r)), shift, now: new Date(shift.end.getTime() + 3600000) });
+  assert.deepEqual(brief.open.map((i) => i.quiet).sort(), [false, true]);
+});
+
+test('lines keep one order: the plant\'s own, then others by name, "No line" last (#225)', () => {
+  const on = (line, labels) => raw({ line, labels, opened: at(1) });
+  const noLine = on('x', ['safety']);
+  noLine.fields.components = [];
+  const brief = buildBrief({ issues: [on('Line 10', ['line-down']), noLine, on('Line 4', []), on('Line 3', [])].map((r) => normaliseIssue(r)), shift });
+  assert.deepEqual(brief.lines.map((l) => l.line), ['Line 1', 'Line 2', 'Line 3', 'Line 4', 'Line 10', 'No line']);
 });

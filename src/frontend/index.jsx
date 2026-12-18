@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
@@ -15,16 +15,9 @@ import ForgeReconciler, {
   ListItem,
   LoadingButton,
   Lozenge,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-  ModalTransition,
   Popup,
   Pressable,
   ProgressBar,
-  RadioGroup,
   SectionMessage,
   Select,
   Spinner,
@@ -41,9 +34,29 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, requestJira, rovo, router } from '@forge/bridge';
+import { invoke, requestJira, rovo } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
-import { fitIn, imageSize } from '../lib/imageSize.js';
+import { groupReports } from '../lib/similar.js';
+import { createKept } from '../lib/kept.js';
+import { photoNames } from '../lib/reportPhotos.js';
+import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
+import { pageOf, soFarItems } from '../lib/soFar.js';
+import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
+import { beginCall, busyWith, endCall, handoverIsOld, stepIn } from '../lib/boardState.js';
+import { backSaid, boardIsBehind, turnSaid, userMessage } from '../lib/messages.js';
+import { keepPlace, newlyRead, nextUnread, openingKey } from '../lib/mustKnowCards.js';
+import { IssueLink, LayoutProvider, PHONE, SCREEN, ToolButton, cached, card, formatTime, useLayout } from './shared.jsx';
+import { MicButton, VoicePopup } from './voice.jsx';
+import { MAX_PHOTO_BYTES, PhotoSection, Photos, Slideshow, useEased, HIDDEN_CELL, cellShare, round } from './photos.jsx';
+
+// What someone typed outlives the form it was typed in: see lib/kept.js.
+const kept = createKept();
+/** useState for a form in the side part, which is built again when the layout changes between one and two panels. */
+function useKept(key, initial) {
+  const [, redraw] = useState(0);
+  useEffect(() => kept.subscribe(key, () => redraw((n) => n + 1)), [key]);
+  return [kept.get(key, initial), (next) => kept.set(key, next)];
+}
 
 const CATEGORY_LABEL = {
   safety: 'Safety',
@@ -77,27 +90,15 @@ const LINE_MEANING = {
 // Must match the rovo:agent module in manifest.yml.
 const VICIS = { type: 'forge', agentKey: 'vicis-agent', agentName: 'Vicis' };
 
-const card = xcss({
-  padding: 'space.200',
-  borderRadius: 'border.radius.200',
-  borderWidth: 'border.width',
-  borderStyle: 'solid',
-  borderColor: 'color.border',
-  backgroundColor: 'elevation.surface.raised',
-});
-
 // ── Two panels (#169): what you read on the left, what you do on the right ──
 // The right panel can't stay in view while this side scrolls (#208, tried live 16 Dec): Jira ignores
 // position: sticky, and a fixed-height scroll box here cut the cards off at its bottom edge.
 const readPane = xcss({ flexGrow: 1, minWidth: '0' });
-const actPane = xcss({
-  width: '360px',
-  // Same width on every tab: without this, a wide left panel squeezes it (#112).
-  minWidth: '360px',
-  padding: 'space.200',
-  borderRadius: 'border.radius.200',
-  backgroundColor: 'color.background.accent.blue.subtlest',
-});
+const partBase = { padding: 'space.200', borderRadius: '8px', backgroundColor: 'color.background.accent.blue.subtlest' };
+// Same width on every tab: without this, a wide left panel squeezes it (#112).
+const partPane = (w) => cached(`part${w}`, () => (w ? { ...partBase, width: `${w}px`, minWidth: `${w}px` } : { ...partBase, width: '100%' }));
+// The right panel when something sits above their part (#249): the same width, without the blue box.
+const sidePane = (w) => cached(`side${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
 
 const PanelLabel = ({ children }) => (
   <Text size="small" color="color.text.subtle">
@@ -105,795 +106,56 @@ const PanelLabel = ({ children }) => (
   </Text>
 );
 
-/** One tab's body: reading on the left, the person's own part on the right. */
-function TwoPanel({ readLabel, actLabel, read, act }) {
+/**
+ * One tab's body: reading on the left (photos, then `read`, then `more`), the person's own part on
+ * the right. Where two panels don't fit it is one column, and their part has one place on every tab:
+ * right under the photos, or at the top where there are none. Without `act` the left side has the full
+ * width. `above` sits over their part in the right panel (#249); it is only given where two panels fit.
+ *
+ * The left side keeps its place in both, so an open photo, a search or half-filled settings stay as
+ * they are while the window is resized. Only the part moves; its forms use useKept.
+ */
+function TwoPanel({ photos = null, read = null, more = null, above = null, actLabel, act }) {
+  const { twoPanels, part: width } = useLayout();
+  const part = act ? (
+    <Box xcss={partPane(width)}>
+      <Stack space="space.200">
+        {actLabel ? <PanelLabel>{actLabel}</PanelLabel> : null}
+        {act}
+      </Stack>
+    </Box>
+  ) : null;
   return (
     <Inline space="space.300" alignBlock="start">
       <Box xcss={readPane}>
-        <Stack space="space.200">
-          {readLabel ? <PanelLabel>{readLabel}</PanelLabel> : null}
+        <Stack space="space.300">
+          {photos}
+          {twoPanels ? null : part}
           {read}
+          {more}
         </Stack>
       </Box>
-      <Box xcss={actPane}>
-        <Stack space="space.200">
-          <PanelLabel>{actLabel}</PanelLabel>
-          {act}
-        </Stack>
-      </Box>
-    </Inline>
-  );
-}
-
-// ── Photos (#169) ──
-// Pictures go between the browser and Jira through the person's own session (requestJira from
-// @forge/bridge): Jira's permissions apply to each photo, and nothing passes through the app's
-// functions or storage.
-const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const photoCache = new Map();
-const blobToDataUrl = (blob) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-
-/** A photo as a data URL: the thumbnail, or the full picture. Loaded once per board. */
-function loadPhoto(id, full = false) {
-  const k = `${id}:${full ? 'full' : 'thumb'}`;
-  if (!photoCache.has(k)) {
-    const path = full
-      ? `/rest/api/3/attachment/content/${encodeURIComponent(id)}?redirect=false`
-      : `/rest/api/3/attachment/thumbnail/${encodeURIComponent(id)}?redirect=false&fallbackToDefault=false&width=240&height=160`;
-    const p = requestJira(path)
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Jira answered ${res.status}`);
-        return blobToDataUrl(await res.blob());
-      })
-      .catch((err) => {
-        photoCache.delete(k);
-        throw err;
-      });
-    photoCache.set(k, p);
-  }
-  return photoCache.get(k);
-}
-
-function usePhoto(id, full = false) {
-  const [state, setState] = useState({ src: null, failed: false });
-  useEffect(() => {
-    let live = true;
-    setState({ src: null, failed: false });
-    loadPhoto(id, full)
-      .then((src) => live && setState({ src, failed: false }))
-      .catch((err) => {
-        console.warn('Vicis Works: photo not loaded', id, err?.message ?? err);
-        if (live) setState({ src: null, failed: true });
-      });
-    return () => {
-      live = false;
-    };
-  }, [id, full]);
-  return state;
-}
-
-const thumbBox = xcss({
-  width: '120px',
-  minHeight: '80px',
-  borderRadius: 'border.radius.100',
-  overflow: 'hidden',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
-
-function PhotoThumb({ photo, onOpen }) {
-  const { src, failed } = usePhoto(photo.id);
-  return (
-    <Stack space="space.025">
-      <Pressable xcss={thumbBox} onClick={() => onOpen(photo)}>
-        {src ? (
-          <Image src={src} alt={`Photo: ${photo.name}`} width="120px" />
-        ) : (
-          <Box xcss={{ padding: 'space.100' }}>
-            <Text size="small" color="color.text.subtlest">
-              {failed ? 'No preview' : 'Loading…'}
-            </Text>
-          </Box>
-        )}
-      </Pressable>
-      <Text size="small" color="color.text.subtlest">
-        {photo.demo ? 'Demo photo' : (photo.by ?? photo.name)}
-      </Text>
-    </Stack>
-  );
-}
-
-/** One line for a row of photos: "Demo photos", or who took them. */
-const stripCredit = (photos) => {
-  if (photos.every((p) => p.demo)) return photos.length === 1 ? 'Demo photo' : 'Demo photos';
-  const by = [...new Set(photos.map((p) => p.by).filter(Boolean))];
-  return by.length ? `by ${by.join(', ')}` : null;
-};
-
-/** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
-const photoCredit = (photo, tz) =>
-  photo.demo ? 'Demo photo, made up for the demo story' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
-
-/**
- * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
- * the "large" modal keeps a 4:3 picture, its title and buttons inside about 760 px of height.
- */
-/** One photo in the large view, full width. */
-function ModalPhoto({ photo, active = true }) {
-  const { src, failed } = usePhoto(photo.id, true);
-  return src ? (
-    <Image src={src} alt={active ? `Photo: ${photo.name}` : ''} width="100%" />
-  ) : (
-    <Box xcss={{ padding: 'space.300' }}>
-      <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-    </Box>
-  );
-}
-ModalPhoto.takesActive = true;
-
-function PhotoModal({ photos, index, issue: oneIssue, issueFor, onIndex, onClose }) {
-  const photo = photos[index];
-  // The photo box passes every item's photos, so each photo names its own item (#204).
-  const issue = issueFor ? issueFor(index) : oneIssue;
-  const many = photos.length > 1;
-  return (
-    <ModalTransition>
-      <Modal onClose={onClose} width="large" label={`Photo: ${photo.name}`}>
-        <ModalHeader>
-          <ModalTitle>{[issue?.key, photo.name].filter(Boolean).join(' · ')}</ModalTitle>
-        </ModalHeader>
-        <ModalBody>
-          <Stack space="space.100">
-            {/* The same sliding photo and faint arrows as on the board; no previews, just the count. */}
-            <Slideshow items={photos.map((p) => <ModalPhoto key={p.id} photo={p} />)} index={index} onIndex={onIndex} />
-            <Text size="small" color="color.text.subtle">
-              {[many ? `${index + 1} of ${photos.length}` : null, photoCredit(photo)].filter(Boolean).join(' · ')}
-            </Text>
-          </Stack>
-        </ModalBody>
-        <ModalFooter>
-          {issue ? <IssueLink issueKey={issue.key} url={issue.url} /> : null}
-          <Button appearance="primary" onClick={onClose}>
-            Close
-          </Button>
-        </ModalFooter>
-      </Modal>
-    </ModalTransition>
-  );
-}
-
-const leadBox = xcss({
-  width: '100%',
-  maxWidth: '620px',
-  minHeight: '120px',
-  borderRadius: 'border.radius.100',
-  overflow: 'hidden',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
-
-/** The newest photo, at full width: on the floor a picture says more than the text (#199). */
-function PhotoLead({ photo, onOpen, fixed = false, count = null }) {
-  const { src, failed } = usePhoto(photo.id, true);
-  return (
-    <Stack space="space.050">
-      <Pressable xcss={fixed ? leadFixedBox : leadBox} onClick={() => onOpen(photo)}>
-        {src && fixed ? (
-          <Inline alignInline="center">
-            <Image src={src} alt={`Photo: ${photo.name}`} height={`${GALLERY_H}px`} />
-          </Inline>
-        ) : src ? (
-          <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
-        ) : (
-          <Box xcss={{ padding: 'space.200' }}>
-            <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-          </Box>
-        )}
-      </Pressable>
-      <Text size="small" color="color.text.subtle">
-        {[count, photo.demo ? 'Demo photo' : `Photo${photo.by ? ` by ${photo.by}` : ''}`, !photo.demo && photo.at && formatTime(photo.at), 'click to enlarge'].filter(Boolean).join(' · ')}
-      </Text>
-    </Stack>
-  );
-}
-
-// The other photos beside the main one, in a column that slides up and down (#199). The main photo
-// and the column share one fixed height, so the column's arrows sit on a fixed line: over the top and
-// bottom edges, level with the main photo's top and bottom.
-const GALLERY_H = 420;
-const GALLERY_SHOWN = 2;
-const CELL_H = GALLERY_H / GALLERY_SHOWN;
-const CELL_GAP = 6;
-const GALLERY_W = 200;
-const leadFixedBox = xcss({
-  width: '100%',
-  height: `${GALLERY_H}px`,
-  overflow: 'hidden',
-  borderRadius: 'border.radius.100',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
-const galleryColumn = xcss({ width: `${GALLERY_W}px`, minWidth: `${GALLERY_W}px` });
-const galleryFrame = xcss({ height: `${GALLERY_H}px`, overflow: 'hidden' });
-const vCell = (share, k, n) => {
-  const gap = k < n - 1 ? CELL_GAP : 0;
-  return share < 0.002
-    ? HIDDEN_CELL
-    : cached(`v${round(share)}`, () => ({ height: `${round(share * CELL_H)}px`, minHeight: `${round(share * CELL_H)}px`, overflow: 'hidden' }));
-};
-// Thumbnails fill their box (cropped at the side); the large view shows the whole photo.
-const pickBase = {
-  width: '100%',
-  height: `${CELL_H - CELL_GAP}px`,
-  overflow: 'hidden',
-  padding: 'space.0',
-  borderRadius: 'border.radius.100',
-  borderWidth: 'border.width.outline',
-  borderStyle: 'solid',
-  backgroundColor: 'color.background.neutral',
-};
-const pickOn = xcss({ ...pickBase, borderColor: 'color.border.selected' });
-const pickOff = xcss({ ...pickBase, borderColor: 'color.border.inverse', ':hover': { borderColor: 'color.border' } });
-const vArrowBase = {
-  // Block, not the button's usual inline-block: only then does the negative margin pull it over the photos.
-  display: 'block',
-  position: 'relative',
-  width: '100%',
-  height: '32px',
-  padding: 'space.0',
-  backgroundColor: 'color.background.neutral.bold',
-  opacity: 0.3,
-  ':hover': { opacity: 0.85 },
-  ':focus-visible': { opacity: 0.85 },
-};
-const vArrowUp = xcss({ ...vArrowBase, marginBlockEnd: 'space.negative.400', borderStartStartRadius: 'border.radius.100', borderStartEndRadius: 'border.radius.100' });
-const vArrowDown = xcss({ ...vArrowBase, marginBlockStart: 'space.negative.400', borderEndStartRadius: 'border.radius.100', borderEndEndRadius: 'border.radius.100' });
-const vArrowOff = { opacity: 0.1, ':hover': { opacity: 0.1 } };
-const vArrowUpOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockEnd: 'space.negative.400' });
-const vArrowDownOff = xcss({ ...vArrowBase, ...vArrowOff, marginBlockStart: 'space.negative.400' });
-
-function GalleryThumb({ photo, selected, onPick }) {
-  const { src } = usePhoto(photo.id);
-  return (
-    <Pressable xcss={selected ? pickOn : pickOff} onClick={() => onPick(photo)}>
-      {src ? <Image src={src} alt={`Show photo: ${photo.name}`} height={`${CELL_H - CELL_GAP}px`} /> : null}
-    </Pressable>
-  );
-}
-
-function GalleryArrow({ up, off, onClick }) {
-  return (
-    <Pressable xcss={up ? (off ? vArrowUpOff : vArrowUp) : off ? vArrowDownOff : vArrowDown} isDisabled={off} onClick={onClick}>
-      <Inline alignInline="center" alignBlock="center">
-        <Icon glyph={up ? 'chevron-up' : 'chevron-down'} label={up ? 'Earlier photos' : 'More photos'} color="color.icon.inverse" />
-      </Inline>
-    </Pressable>
-  );
-}
-
-/** Main photo on the left; every photo in a column on its right, with arrows over its top and bottom. */
-function PhotoGallery({ photos, onOpen }) {
-  const [sel, setSel] = useState(0);
-  const [top, setTop] = useState(0);
-  const last = Math.max(0, photos.length - GALLERY_SHOWN);
-  const pos = useEased(Math.min(top, last));
-  const pick = (p) => setSel(Math.max(0, photos.findIndex((x) => x.id === p.id)));
-  const paged = photos.length > GALLERY_SHOWN;
-  return (
-    <Inline space="space.150" alignBlock="start">
-      <Box xcss={{ flexGrow: 1, minWidth: '0' }}>
-        <PhotoLead photo={photos[sel]} onOpen={onOpen} fixed count={`${sel + 1} of ${photos.length}`} />
-      </Box>
-      <Box xcss={galleryColumn}>
-        {paged ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
-        <Box xcss={galleryFrame}>
-          {photos.map((p, k) => (
-            <Box key={p.id} xcss={vCell(cellShare(k, pos), k, photos.length)}>
-              <GalleryThumb photo={p} selected={k === sel} onPick={pick} />
-            </Box>
-          ))}
-        </Box>
-        {paged ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
-      </Box>
-    </Inline>
-  );
-}
-
-// Photos have their own section on Start and End of shift (#199): the main photo on the left with
-// faint arrows that slide, every photo in a column on its right (one click reaches any), and a
-// caption inside each picture saying which item it belongs to.
-// Sizes are worked out so the main photo and the column together fill the box's width, the column's
-// bottom is level with the main photo's, and each picture is sized from its own width and height so
-// all of it shows and its edges are the edges of what you click (UI Kit's Image can't fit a picture
-// in a box by itself). Up to four previews fill the column's height; with more than four, the fourth
-// says "+N more" so nobody misses that there are others.
-const SECTION_W = 736; // the left panel's box on a laptop screen (1280px and up), inside its padding
-const SECTION_THUMBS = 4;
-const SECTION_THUMB_GAP = 8; // space.100
-const SECTION_MAX_H = 460;
-/** Main photo and preview sizes when the column holds `n` previews (0 = no column). */
-function sectionLayout(n) {
-  for (let H = SECTION_MAX_H; H > 120; H -= 1) {
-    const mainW = Math.round((H * 4) / 3);
-    if (!n) {
-      if (mainW <= SECTION_W) return { mainW, mainH: H, thumb: null };
-      continue;
-    }
-    const h = Math.floor((H - (n - 1) * SECTION_THUMB_GAP) / n);
-    const w = Math.round((h * 4) / 3);
-    // The main photo takes the column's exact height, so their bottoms are level.
-    const mainH = n * h + (n - 1) * SECTION_THUMB_GAP;
-    const mW = Math.round((mainH * 4) / 3);
-    if (mW + SECTION_THUMB_GAP + w <= SECTION_W) return { mainW: mW, mainH, thumb: { w, h } };
-  }
-  return { mainW: 160, mainH: 120, thumb: null };
-}
-const sectionMainBox = (w) => cached(`mb${w}`, () => ({ width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` }));
-// Buttons are inline-block by default, which adds a line gap above them; block keeps the edges level.
-const sectionSlideBox = (h) =>
-  cached(`sb${h}`, () => ({ display: 'block', width: '100%', height: `${h}px`, overflow: 'hidden', padding: 'space.0' }));
-const sectionColumn = (w) => cached(`col${w}`, () => ({ width: `${w}px`, minWidth: `${w}px` }));
-const tagBase = { position: 'relative', backgroundColor: 'color.blanket' };
-const tagStrip = xcss({ ...tagBase, marginBlockStart: 'space.negative.400', height: '32px', paddingInline: 'space.100' });
-const tagStripSmall = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075' });
-// The preview on show is marked by a blue caption instead of a border, so nothing sits round the picture.
-const tagStripSmallOn = xcss({ ...tagBase, marginBlockStart: 'space.negative.300', height: '24px', paddingInline: 'space.075', backgroundColor: 'color.background.brand.bold' });
-const sectionThumb = (w, h) =>
-  cached(`st${w}x${h}`, () => ({ display: 'block', width: `${w}px`, height: `${h}px`, overflow: 'hidden', padding: 'space.0', opacity: 0.9, ':hover': { opacity: 1 } }));
-// Moving the whole column up by any number of pixels (#199): UI Kit allows no offsets, only negative
-// margins in fixed steps (2 to 32 px), so the column sits inside a fixed number of nested boxes, each
-// pulling it up by one step. Each step is inside a Stack (a flex box), so the margins add up instead
-// of collapsing into one. The nesting never changes while it moves, so the pictures don't reload.
-const NEG_STEPS = [
-  [32, 'space.negative.400'],
-  [24, 'space.negative.300'],
-  [20, 'space.negative.250'],
-  [16, 'space.negative.200'],
-  [12, 'space.negative.150'],
-  [8, 'space.negative.100'],
-  [6, 'space.negative.075'],
-  [4, 'space.negative.050'],
-  [2, 'space.negative.025'],
-];
-const NEG_XCSS = Object.fromEntries(NEG_STEPS.map(([px, token]) => [px, xcss({ marginBlockStart: token })]));
-const NO_SHIFT = xcss({ marginBlockStart: 'space.0' });
-/** Enough levels to move `maxPx`: whole 32 px steps, plus two for the rest. */
-const shiftLevels = (maxPx) => Math.ceil(Math.max(0, maxPx) / 32) + 2;
-/** The step at each level that together come to `px` (to the nearest 2 px). */
-function shiftSteps(px, levels) {
-  let left = Math.max(0, Math.round(px / 2) * 2);
-  return Array.from({ length: levels }, () => {
-    const step = NEG_STEPS.find(([s]) => s <= left);
-    if (!step) return 0;
-    left -= step[0];
-    return step[0];
-  });
-}
-function Shift({ px, levels, children }) {
-  let node = children;
-  for (const s of shiftSteps(px, levels).reverse()) {
-    node = (
-      <Stack space="space.0">
-        <Box xcss={s ? NEG_XCSS[s] : NO_SHIFT}>{node}</Box>
-      </Stack>
-    );
-  }
-  return node;
-}
-const fixedCell = (h) => cached(`fc${h}`, () => ({ height: `${h}px`, minHeight: `${h}px`, overflow: 'hidden' }));
-const columnFrame = (h) => cached(`cf${h}`, () => ({ height: `${h}px`, overflow: 'hidden' }));
-// A preview at the column's edge with more past it is darkened, so it reads as "there's more this way".
-const thumbShade = xcss({ backgroundColor: 'color.background.neutral.bold' });
-const thumbDim = xcss({ opacity: 0.35 });
-const thumbClear = xcss({ opacity: 1 });
-const sized = (w, h) => cached(`sz${w}x${h}`, () => ({ width: `${w}px`, height: `${h}px`, overflow: 'hidden', borderRadius: 'border.radius.100' }));
-const spacer = (h) => cached(`sp${h}`, () => ({ height: `${Math.max(0, h)}px` }));
-
-
-/** A photo shown whole and centred in a box, with its caption across the bottom of the picture. */
-function FittedPhoto({ src, alt, boxW, boxH, tag, small = false, on = false }) {
-  const size = useMemo(() => imageSize(src), [src]);
-  const { w, h } = fitIn(size, boxW, boxH);
-  return (
-    <Stack space="space.0">
-      <Box xcss={spacer(Math.floor((boxH - h) / 2))} />
-      <Inline alignInline="center">
-        <Box xcss={sized(w, h)}>
-          <Stack space="space.0">
-            <Image src={src} alt={alt} width={`${w}px`} height={`${h}px`} />
-            <PhotoTag text={tag} small={small} on={on} />
+      {twoPanels && above ? (
+        <Box xcss={sidePane(width)}>
+          <Stack space="space.300">
+            {above}
+            {part}
           </Stack>
         </Box>
-      </Inline>
-    </Stack>
-  );
-}
-
-/** Which item a photo is for, written inside the bottom of the picture. */
-function PhotoTag({ text, small = false, on = false }) {
-  return (
-    <Box xcss={on ? tagStripSmallOn : small ? tagStripSmall : tagStrip}>
-      <Inline alignBlock="center" grow="fill">
-        <Text size={small ? 'small' : 'medium'} color="color.text.inverse" maxLines={1}>
-          {text}
-        </Text>
-      </Inline>
-    </Box>
-  );
-}
-
-function SectionSlide({ entry, w, h, onOpen, active = true }) {
-  const { photo, issue, n, total } = entry;
-  const { src, failed } = usePhoto(photo.id, true);
-  // A disabled button can't be focused or clicked; staying a button keeps the picture from reloading.
-  return (
-    <Pressable xcss={sectionSlideBox(h)} isDisabled={!active} onClick={() => onOpen(entry)}>
-      {src ? (
-        <FittedPhoto
-          src={src}
-          alt={active ? `Photo ${n} of ${total} for ${issue.key}: ${photo.name}` : ''}
-          boxW={w}
-          boxH={h}
-          tag={[issue.key, total > 1 ? `photo ${n} of ${total}` : 'photo', issue.summary].join(' · ')}
-        />
-      ) : (
-        <Box xcss={{ padding: 'space.200' }}>
-          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-        </Box>
-      )}
-    </Pressable>
-  );
-}
-SectionSlide.takesActive = true;
-
-function SectionThumb({ entry, w, h, selected, more, onPick }) {
-  const { src } = usePhoto(entry.photo.id);
-  return (
-    <Pressable xcss={sectionThumb(w, h)} onClick={onPick}>
-      <Box xcss={more ? thumbShade : undefined}>
-        <Box xcss={more ? thumbDim : thumbClear}>
-          {src ? (
-            <FittedPhoto
-              src={src}
-              alt={`${entry.issue.key} photo ${entry.n}. ${more ? `More photos ${more === 'down' ? 'below' : 'above'}: scroll the column` : 'Show this photo'}`}
-              boxW={w}
-              boxH={h}
-              tag={`${entry.issue.key} · ${entry.n}`}
-              small
-              on={selected}
-            />
-          ) : null}
-        </Box>
-      </Box>
-    </Pressable>
-  );
-}
-
-/** Every photo on the given items, in one section. Nothing when none has a photo. */
-function PhotoSection({ issues }) {
-  const entries = [];
-  const seen = new Set();
-  for (const issue of issues ?? []) {
-    if (!issue || seen.has(issue.key)) continue;
-    seen.add(issue.key);
-    const ps = issue?.photos ?? [];
-    ps.forEach((photo, k) => entries.push({ photo, issue, n: k + 1, total: ps.length }));
-  }
-  const [at, setAt] = useState(0);
-  const [top, setTop] = useState(0);
-  const [open, setOpen] = useState(null);
-  const colPos = useEased(top);
-  if (!entries.length) return null;
-  const cur = Math.min(at, entries.length - 1);
-  const shownCount = Math.min(entries.length, SECTION_THUMBS);
-  const last = Math.max(0, entries.length - SECTION_THUMBS);
-  const layout = sectionLayout(entries.length > 1 ? shownCount : 0);
-  const size = layout.thumb;
-  const cellH = size ? size.h + SECTION_THUMB_GAP : 0;
-  // Whichever photo is on show, its preview is scrolled into view in the column, one preview in from
-  // the edge where there are more, so the darkened "more this way" preview stays in sight (#202).
-  const topFor = (i, t) => (i <= t ? i - 1 : i >= t + SECTION_THUMBS - 1 ? i - SECTION_THUMBS + 2 : t);
-  const show = (i) => {
-    setAt(i);
-    setTop((t) => Math.max(0, Math.min(last, topFor(i, t))));
-  };
-  const openEntry = (e) => setOpen({ index: Math.max(0, entries.indexOf(e)) });
-  // While the column is still moving, a click on it does nothing: the preview under the pointer is
-  // changing, so it may not be the one meant (#203).
-  const colMoving = Math.abs(colPos - top) > 0.001;
-  const onlyDemo = entries.every((e) => e.photo.demo);
-  return (
-    // No heading: the photos speak for themselves.
-    <Box xcss={card}>
-     <Stack space="space.100">
-      <Inline space="space.100" alignBlock="start">
-        <Box xcss={sectionMainBox(layout.mainW)}>
-          <Slideshow
-            items={entries.map((e) => <SectionSlide key={e.photo.id} entry={e} w={layout.mainW} h={layout.mainH} onOpen={openEntry} />)}
-            index={cur}
-            onIndex={show}
-          />
-        </Box>
-        {size ? (
-          <Box xcss={sectionColumn(size.w)}>
-            {last > 0 ? <GalleryArrow up off={top <= 0} onClick={() => setTop(Math.max(0, top - 1))} /> : null}
-            <Box xcss={columnFrame(layout.mainH)}>
-             <Shift px={colPos * cellH} levels={shiftLevels(last * cellH)}>
-              {entries.map((e, k) => {
-                // At an edge with more past it: darkened, and a click scrolls that way.
-                const more = k === top + SECTION_THUMBS - 1 && top < last ? 'down' : k === top && top > 0 ? 'up' : null;
-                return (
-                  <Box key={e.photo.id} xcss={fixedCell(cellH)}>
-                    <SectionThumb
-                      entry={e}
-                      w={size.w}
-                      h={size.h}
-                      selected={k === cur}
-                      more={k === cur ? null : more}
-                      onPick={() => {
-                        if (colMoving) return;
-                        if (more && k !== cur) setTop(Math.min(last, Math.max(0, top + (more === 'down' ? 1 : -1))));
-                        else show(k);
-                      }}
-                    />
-                  </Box>
-                );
-              })}
-             </Shift>
-            </Box>
-            {last > 0 ? <GalleryArrow off={top >= last} onClick={() => setTop(Math.min(last, top + 1))} /> : null}
-          </Box>
-        ) : null}
-      </Inline>
-      <Text size="small" color="color.text.subtlest">
-        {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, 'click a photo to enlarge'].filter(Boolean).join(' · ')}
-      </Text>
-      {open ? (
-        <PhotoModal
-          photos={entries.map((e) => e.photo)}
-          index={Math.min(open.index, entries.length - 1)}
-          issueFor={(i) => entries[i]?.issue}
-          onIndex={(i) => setOpen({ index: i })}
-          onClose={() => {
-            // Back on the board, show the photo you were last looking at (#204).
-            show(Math.min(open.index, entries.length - 1));
-            setOpen(null);
-          }}
-        />
-      ) : null}
-     </Stack>
-    </Box>
-  );
-}
-
-// Arrows that sit over the photo's edges: faint until the pointer is on them (#199). UI Kit has no
-// absolute positioning, so each arrow is relatively positioned (painted above the photo) and a
-// negative margin takes its width back, which puts it over the photo instead of beside it.
-const slideArrowBase = {
-  position: 'relative',
-  width: '32px',
-  paddingBlock: 'space.300',
-  paddingInline: 'space.050',
-  borderRadius: 'border.radius.200',
-  backgroundColor: 'color.background.neutral.bold',
-  opacity: 0.3,
-  ':hover': { opacity: 0.85 },
-  ':focus-visible': { opacity: 0.85 },
-};
-const slideArrowLeft = xcss({ ...slideArrowBase, marginInlineEnd: 'space.negative.400' });
-const slideArrowRight = xcss({ ...slideArrowBase, marginInlineStart: 'space.negative.400' });
-const slideFrame = xcss({ flexGrow: 1, minWidth: '0', width: '100%', overflow: 'hidden' });
-// Slides (#199). UI Kit drops CSS transitions and transforms, and only accepts its own spacing steps
-// for margins, so a row can't simply be shifted. Widths and heights take any value, though: each slide
-// sits in a cell that shrinks from full size to nothing as the position moves past it, so the next
-// one slides in over it. All slides stay rendered, so the board's height never changes (swapping them
-// in and out made Jira jump the page to the top). The position eases in and out over about 0.3 s.
-const SLIDE_STEPS = 10;
-const SLIDE_STEP_MS = 28;
-const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
-const reducedMotion = () => {
-  try {
-    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  } catch {
-    return false;
-  }
-};
-
-/** A number that eases to `target` whenever it changes. */
-function useEased(target) {
-  const [pos, setPos] = useState(target);
-  const now = useRef(target);
-  const timers = useRef([]);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  useEffect(() => {
-    timers.current.forEach(clearTimeout);
-    const from = now.current;
-    if (from === target) return;
-    const set = (v) => {
-      now.current = v;
-      setPos(v);
-    };
-    if (reducedMotion()) return set(target);
-    timers.current = Array.from({ length: SLIDE_STEPS }, (_, n) =>
-      setTimeout(() => set(from + (target - from) * easeInOut((n + 1) / SLIDE_STEPS)), (n + 1) * SLIDE_STEP_MS),
-    );
-  }, [target]);
-  return pos;
-}
-
-/** How much of cell `k` is showing at position `pos`: 1 = all of it, 0 = none. */
-const cellShare = (k, pos) => Math.min(1, Math.max(0, k + 1 - pos));
-const xcssCache = new Map();
-const cached = (key, make) => {
-  if (!xcssCache.has(key)) xcssCache.set(key, xcss(make()));
-  return xcssCache.get(key);
-};
-const round = (n) => Math.round(n * 1000) / 1000;
-const HIDDEN_CELL = xcss({ display: 'none' });
-// A sideways cell and its content: the content stays the frame's full width while the cell narrows.
-const hCell = (share) =>
-  share < 0.002 ? HIDDEN_CELL : cached(`h${round(share)}`, () => ({ width: `${round(share * 100)}%`, minWidth: `${round(share * 100)}%`, overflow: 'hidden' }));
-const hInner = (share) => cached(`hi${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%` }));
-
-/**
- * A slideshow: one picture at a time across the full width, with ‹ › over its edges (#199).
- * `items` are elements that fill their width.
- */
-function Slideshow({ items, index, onIndex }) {
-  const n = items.length;
-  const [own, setOwn] = useState(0);
-  const at = Math.min(index ?? own, n - 1);
-  // The row's position, in slides; n is a copy of the first slide after the last, so going on from
-  // the last photo keeps sliding the same way and brings the first one in (then jumps back to 0).
-  const [pos, setPosState] = useState(at);
-  const posRef = useRef(at);
-  const timers = useRef([]);
-  const wrap = useRef(0);
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
-  const setPos = (v) => {
-    posRef.current = v;
-    setPosState(v);
-  };
-  const animate = (from, to, done) => {
-    timers.current.forEach(clearTimeout);
-    if (reducedMotion()) {
-      setPos(to);
-      done?.();
-      return;
-    }
-    timers.current = Array.from({ length: SLIDE_STEPS }, (_, k) =>
-      setTimeout(() => {
-        setPos(from + (to - from) * easeInOut((k + 1) / SLIDE_STEPS));
-        if (k === SLIDE_STEPS - 1) done?.();
-      }, (k + 1) * SLIDE_STEP_MS),
-    );
-  };
-  useEffect(() => {
-    const w = wrap.current;
-    wrap.current = 0;
-    if (w === 1) animate(n - 1, n, () => setPos(0));
-    else if (w === -1) {
-      setPos(n);
-      animate(n, n - 1);
-    } else if (posRef.current !== at) animate(posRef.current, at);
-  }, [at]);
-  // Clicks faster than a redraw each count: step from the latest photo asked for, not the last one drawn (#201).
-  const atRef = useRef(at);
-  atRef.current = Math.min(atRef.current, n - 1);
-  useEffect(() => {
-    atRef.current = at;
-  }, [at]);
-  const step = (d) => {
-    const from = atRef.current;
-    const next = (from + d + n) % n;
-    atRef.current = next;
-    if (d === 1 && from === n - 1) wrap.current = 1;
-    if (d === -1 && from === 0) wrap.current = -1;
-    if (onIndex) onIndex(next);
-    else setOwn(next);
-  };
-  const many = n > 1;
-  // Only the slide on show can be focused or read out (#205); the others, and the wrap-around copy,
-  // are plain pictures to the keyboard and screen readers.
-  const live = (item, on) => (item?.type?.takesActive ? React.cloneElement(item, { active: on }) : item);
-  const slides = many ? [...items.map((item, i) => live(item, i === at)), live(React.cloneElement(items[0], { key: 'vicis-first-again' }), false)] : items;
-  return (
-    <Inline space="space.0" alignBlock="center">
-      {many ? (
-        <Pressable xcss={slideArrowLeft} onClick={() => step(-1)}>
-          <Icon glyph="chevron-left" label="Previous photo" color="color.icon.inverse" />
-        </Pressable>
-      ) : null}
-      <Box xcss={slideFrame}>
-        <Inline space="space.0" alignBlock="start">
-          {slides.map((item, i) => (
-            <Box key={item.key ?? i} xcss={hCell(cellShare(i, pos))}>
-              {/* Kept to the cell's right edge, so a slide on its way out moves left with the next one. */}
-              <Inline alignInline="end">
-                <Box xcss={hInner(cellShare(i, pos))}>{item}</Box>
-              </Inline>
-            </Box>
-          ))}
-        </Inline>
-      </Box>
-      {many ? (
-        <Pressable xcss={slideArrowRight} onClick={() => step(1)}>
-          <Icon glyph="chevron-right" label="Next photo" color="color.icon.inverse" />
-        </Pressable>
+      ) : twoPanels ? (
+        part
       ) : null}
     </Inline>
   );
 }
 
-const slideBox = xcss({
-  width: '100%',
-  minHeight: '160px',
-  borderRadius: 'border.radius.100',
-  overflow: 'hidden',
-  backgroundColor: 'color.background.neutral',
-  padding: 'space.0',
-});
-
-/** One slide: the full picture across the slideshow's width; a click opens it larger. */
-function PhotoSlide({ photo, onOpen }) {
-  const { src, failed } = usePhoto(photo.id, true);
-  return (
-    <Pressable xcss={slideBox} onClick={() => onOpen(photo)}>
-      {src ? (
-        <Image src={src} alt={`Photo: ${photo.name}`} width="100%" />
-      ) : (
-        <Box xcss={{ padding: 'space.200' }}>
-          <Text color="color.text.subtle">{failed ? 'This photo could not be loaded. Open the issue to see it.' : 'Loading the photo…'}</Text>
-        </Box>
-      )}
-    </Pressable>
-  );
-}
-
-/** An issue's photos: the newest large (`lead`), a row with arrows (`strip`), or thumbnails; any opens larger. */
-function Photos({ issue, lead = false, strip = false, max = Infinity }) {
-  const [open, setOpen] = useState(-1);
-  const [slide, setSlide] = useState(0);
-  const all = issue?.photos ?? [];
-  const photos = all.slice(0, max);
-  if (!photos.length) return null;
-  const first = photos[0];
-  const thumbs = lead ? [] : photos;
-  // Any photo opens the full set, so Previous and Next reach the ones not shown here too.
-  const openPhoto = (p) => setOpen(Math.max(0, all.findIndex((x) => x.id === p.id)));
-  const modal = open >= 0 && all[open] ? <PhotoModal photos={all} index={open} issue={issue} onIndex={setOpen} onClose={() => setOpen(-1)} /> : null;
-  if (strip) {
-    return (
-      <Stack space="space.050">
-        <Slideshow items={photos.map((p) => <PhotoSlide key={p.id} photo={p} onOpen={openPhoto} />)} index={slide} onIndex={setSlide} />
-        <Text size="small" color="color.text.subtlest">
-          {[photos.length > 1 ? `${slide + 1} of ${photos.length}` : null, stripCredit(photos), 'click to enlarge'].filter(Boolean).join(' · ')}
-        </Text>
-        {modal}
-      </Stack>
-    );
-  }
-  return (
-    <Stack space="space.100">
-      {lead && photos.length > 1 ? <PhotoGallery photos={photos} onOpen={openPhoto} /> : null}
-      {lead && photos.length === 1 ? <PhotoLead photo={first} onOpen={openPhoto} count={all.length > 1 ? `Photo 1 of ${all.length}` : null} /> : null}
-      {thumbs.length ? (
-        <Inline space="space.100" shouldWrap>
-          {thumbs.map((p) => (
-            <PhotoThumb key={p.id} photo={p} onOpen={openPhoto} />
-          ))}
-        </Inline>
-      ) : null}
-      {modal}
-    </Stack>
-  );
-}
+/** On a phone, the keyboard's own microphone already turns speech into text in any box (#232). */
+const SpeakHint = () =>
+  PHONE ? (
+    <Text size="small" color="color.text.subtle">
+      To speak instead of type, tap the microphone on your phone's keyboard.
+    </Text>
+  ) : null;
 
 /** A picked file (FilePicker gives base64) as a Blob for upload. */
 function fileToBlob(file) {
@@ -909,10 +171,11 @@ function fileToBlob(file) {
 async function uploadPhotos(issueKey, files) {
   let saved = 0;
   const failed = [];
-  for (const f of files) {
+  const names = photoNames(files.map((f) => f.name), Date.now().toString(36).slice(-5));
+  for (const [i, f] of files.entries()) {
     try {
       const form = new FormData();
-      form.append('file', fileToBlob(f), f.name || 'photo.jpg');
+      form.append('file', fileToBlob(f), names[i]);
       const res = await requestJira(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/attachments`, {
         method: 'POST',
         headers: { 'X-Atlassian-Token': 'no-check' },
@@ -929,10 +192,17 @@ async function uploadPhotos(issueKey, files) {
 }
 
 /** Pick photos: pictures only, up to 10 MB each. */
-function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
+const previewsOf = (files) =>
+  files.map((f, i) => {
+    const raw = String(f.data ?? '');
+    return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
+  });
+
+/** `initial`: files already picked, so going Back and Next in a form doesn't lose sight of them. */
+function PhotoPicker({ onChange, initial = [], description = 'Pictures up to 10 MB each. Saved on the Jira issue.' }) {
   const [skipped, setSkipped] = useState(0);
-  const [ready, setReady] = useState([]);
-  const [previews, setPreviews] = useState([]);
+  const [ready, setReady] = useState(() => initial.map((f) => f.name || 'photo'));
+  const [previews, setPreviews] = useState(() => previewsOf(initial));
   return (
     <Stack space="space.050">
       <FilePicker
@@ -943,12 +213,7 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
           const ok = all.filter((f) => /^image\//i.test(f.type ?? '') && (f.size ?? 0) <= MAX_PHOTO_BYTES);
           setSkipped(all.length - ok.length);
           setReady(ok.map((f) => f.name || 'photo'));
-          setPreviews(
-            ok.map((f, i) => {
-              const raw = String(f.data ?? '');
-              return { key: `${i}-${f.name}`, name: f.name || 'photo', src: raw.startsWith('data:') ? raw : `data:${f.type || 'image/jpeg'};base64,${raw}` };
-            }),
-          );
+          setPreviews(previewsOf(ok));
           onChange(ok);
         }}
       />
@@ -967,16 +232,8 @@ function PhotoPicker({ onChange, description = 'Pictures up to 10 MB each. Saved
 
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
-const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
-  new Date(iso).toLocaleString('en-GB', {
-    timeZone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
+// For a short line on a narrow screen: "23:00–07:00" and "Conveyor-2" stay in one piece at its end.
+const whole = (text) => String(text ?? '').replace(/(\d)–(?=\d)/g, '$1\u2060–\u2060').replace(/(\w)-(?=\d)/g, '$1\u2011');
 // A machine label as the plant writes it: moulder-07 → Moulder-07.
 const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 /** A Jira comment as Vicis shows it: "Raj (outgoing supervisor): text" → the text, then who. */
@@ -1005,17 +262,6 @@ function AiWait({ busy, what = 'writing', aiOn = false }) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// Messages the app writes for people (validation, permissions): show them as they are.
-const USER_ERRORS =
-  /(Only a Jira admin|Only .+ can give back|can't add comments|don't have access|Keep the note under|is not an issue key|only adds notes to|There is no issue|The note is empty|is not a time zone|is not a Jira project key|at least one|Adding the note to|Tick each Must know|Pick a template first|Fill in .+ before adding|Keep the title under|is not a line in Plant settings|must be one of|Keep each answer under|can't create issues|This shift already has|can't be removed)/;
-function userMessage(msg) {
-  const m = msg.match(USER_ERRORS);
-  if (!m) return null;
-  // Keep the sentence that holds the match, without any "Error:" prefix from the bridge.
-  // Drop what the bridge puts in front ("There was an error invoking the function - ", "Error: ").
-  return msg.replace(/^[\s\S]*?(error invoking the function\s*-\s*|Error:\s*)/i, '').trim().replace(/\bnote\b/g, 'comment').replace(/\bnotes\b/g, 'comments'); // the board says "comment"
-}
-
 /** Plain words for the supervisor; the raw error goes to the browser console. */
 function friendly(action, err) {
   console.error(`Vicis Works: ${action} failed`, err);
@@ -1030,6 +276,7 @@ function friendly(action, err) {
 
 
 function ageText(issue) {
+  if (issue.afterShift) return 'raised after the shift'; // safety only (#258)
   if (issue.isNew ?? issue.shiftsOpen <= 1) return 'new this shift';
   return `open ${plural(issue.shiftsOpen, 'shift')}`;
 }
@@ -1040,27 +287,14 @@ function ageText(issue) {
  * Jira under /jira/, and a plain link can bounce between the two (#102). If navigation fails, the
  * plain address opens in a new tab.
  */
-function IssueLink({ issueKey, url }) {
-  const go = () =>
-    router.navigate({ target: 'issue', issueKey }).catch((err) => {
-      console.warn('Vicis Works: opening the issue in Jira failed, opening its address instead', err);
-      if (url) router.open(url);
-    });
-  return (
-    <Button appearance="link" spacing="none" onClick={go}>
-      {issueKey}
-    </Button>
-  );
-}
-
-function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shift' }) {
+function IssueRow({ issue, rank, showNext = false, showAge = true, quietText = 'No update last shift' }) {
   // One coloured tag per row at most (safety and line-down only); everything else is plain grey text.
   const urgent = URGENT.has(issue.category);
   const meta = [
     !urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'),
     issue.line,
     cap(issue.machine),
-    showAge && issue.shiftsOpen != null ? ageText(issue) : null,
+    showAge && (issue.afterShift || issue.shiftsOpen != null) ? ageText(issue) : null,
     issue.assignee && `owner ${issue.assignee}`,
     issue.quiet && quietText.toLowerCase(),
     issue.done && 'fixed since handover',
@@ -1076,6 +310,11 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
       <Text size="small" color="color.text.subtle">
         {meta.filter(Boolean).join(' · ')}
       </Text>
+      {showNext && issue.next ? (
+        <Text>
+          <Strong>{issue.nextOld ? 'What to do (when raised):' : 'What to do:'}</Strong> {issue.next}
+        </Text>
+      ) : null}
       {issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
       {issue.seenBefore ? <SeenBefore memory={issue.seenBefore} machine={issue.machine} /> : null}
     </Stack>
@@ -1084,7 +323,7 @@ function IssueRow({ issue, rank, showAge = true, quietText = 'No update last shi
 
 const memoryBox = xcss({
   padding: 'space.100',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 
@@ -1097,7 +336,7 @@ function SeenBefore({ memory, machine }) {
         <Text size="small">
           <Strong>Happened before:</Strong> {cap(machine)} had this {count === 1 ? 'once' : `${count} times`} in the last {days} days. Last
           time:{' '}
-          <IssueLink issueKey={last.key} url={last.url} />{' '}
+          <IssueLink inText issueKey={last.key} url={last.url} />{' '}
           {last.summary}.
         </Text>
         {last.fix ? (
@@ -1121,14 +360,18 @@ function LineTag({ line }) {
   );
 }
 
-function Section({ title, count, countNoun = ['item', 'items'], children }) {
+/** `aside` sits at the right end of the title's row. */
+function Section({ title, count, countNoun = ['item', 'items'], aside = null, children }) {
   return (
     <Box xcss={card}>
       <Stack space="space.200">
-        <Inline space="space.100" alignBlock="center">
-          <Heading size="medium">{title}</Heading>
-          {/* A word with the number, so it isn't read out as a bare figure (#117). */}
-          {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
+        <Inline space="space.100" alignBlock="center" spread="space-between">
+          <Inline space="space.100" alignBlock="center">
+            <Heading size="medium">{title}</Heading>
+            {/* A word with the number, so it isn't read out as a bare figure (#117). */}
+            {count != null && count !== '' ? <Lozenge>{`${count} ${Number(count) === 1 ? countNoun[0] : countNoun[1]}`}</Lozenge> : null}
+          </Inline>
+          {aside}
         </Inline>
         {children}
       </Stack>
@@ -1142,7 +385,8 @@ function NoteText({ note }) {
   return (
     <Stack space="space.025">
       {note.text.split('\n').map((line, i) => (
-        <Text key={i}>{line}</Text>
+        // A group's name, such as "Safety:", stands out from the lines under it.
+        <Text key={i}>{/^[^-].{0,40}:$/.test(line) ? <Strong>{line}</Strong> : line}</Text>
       ))}
     </Stack>
   );
@@ -1178,7 +422,7 @@ function HandoverNotes({ notes, timeZone, translation }) {
 
 /** Read the outgoing supervisor's notes in another language (right panel). */
 function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTranslate, busy }) {
-  const [language, setLanguage] = useState(myLanguage ?? null);
+  const [language, setLanguage] = useKept('read:language', myLanguage ?? null);
   const options = languages.map((l) => ({ label: l, value: l }));
   if (!notes?.length || !options.length) return null;
   const shown = translation?.byAt ?? {};
@@ -1191,7 +435,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
         placeholder="Pick a language"
         isClearable
         options={options}
-        defaultValue={options.find((o) => o.value === myLanguage)}
+        defaultValue={options.find((o) => o.value === language)}
         onChange={(o) => setLanguage(o?.value ?? null)}
       />
       <Inline>
@@ -1223,7 +467,7 @@ function ReadInLanguage({ notes, languages = [], myLanguage, translation, onTran
 
 const draftBox = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width.outline',
   borderStyle: 'solid',
   borderColor: 'color.border.brand',
@@ -1231,12 +475,12 @@ const draftBox = xcss({
 });
 const translatedBox = xcss({
   padding: 'space.100',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   backgroundColor: 'color.background.accent.blue.subtlest',
 });
 const noteCard = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   backgroundColor: 'elevation.surface.sunken',
 });
 
@@ -1245,8 +489,8 @@ const noteCard = xcss({
  * it and posts it. Nothing is saved until they press Post.
  */
 function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
-  const [text, setText] = useState(draft?.text ?? '');
-  useEffect(() => setText(draft?.text ?? ''), [draft]);
+  // Per draft, so a new one starts from its own text.
+  const [text, setText] = useKept(`draft:${draft?.at ?? ''}`, draft?.text ?? '');
   if (!draft) {
     return (
       <Stack space="space.100">
@@ -1276,9 +520,10 @@ function DraftHandover({ draft, onDraft, onPost, onDiscard, busy, aiOn }) {
         <TextArea
           key={`draft-${draft.at}`}
           id="vicis-draft"
-          maxLength={1500}
+          maxLength={2000}
           minimumRows={8}
-          defaultValue={draft.text}
+          maxHeight={GROWS}
+          defaultValue={text}
           onChange={(e) => setText(e.target.value)}
         />
         <Inline space="space.100" alignBlock="center">
@@ -1367,12 +612,12 @@ function LeftForNext({ notes, timeZone, me, signed, savedCopy, onRemove, busy })
 function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   // Uncontrolled fields: UI Kit's controlled inputs drop keystrokes during the round trip.
   // After a save, a new key remounts them empty.
-  const [text, setText] = useState('');
-  const [issueKey, setIssueKey] = useState('');
-  const [formKey, setFormKey] = useState(0);
-  const [tidy, setTidy] = useState(null);
-  const [photos, setPhotos] = useState([]);
-  const [writing, setWriting] = useState(false);
+  const [text, setText] = useKept('note:text', '');
+  const [issueKey, setIssueKey] = useKept('note:issueKey', '');
+  const [formKey, setFormKey] = useKept('note:formKey', 0);
+  const [tidy, setTidy] = useKept('note:tidy', null);
+  const [photos, setPhotos] = useKept('note:photos', []);
+  const [writing, setWriting] = useKept('note:writing', false);
   const close = () => {
     setText('');
     setIssueKey('');
@@ -1394,6 +639,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
       setText(result.text);
     }
   };
+  const issueOptions = issues.map((i) => ({ label: `${i.key} ${i.summary}`.slice(0, 80), value: i.key }));
   if (!writing) {
     return (
       <Stack space="space.200">
@@ -1414,24 +660,27 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           id="vicis-note"
           maxLength={500}
           minimumRows={4}
-          defaultValue={tidy?.text}
-          placeholder="e.g. Stores promised the PP top-up by 16:00. Check dryer 2 before then."
+          maxHeight={GROWS}
+          defaultValue={text}
+          placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
+        <SpeakHint />
         <Label labelFor="vicis-note-issue">About an open item (optional, also posted on the issue)</Label>
         <Select
           key={`issue-${formKey}`}
           inputId="vicis-note-issue"
           isClearable
           placeholder="Pick an open item"
-          options={issues.map((i) => ({ label: `${i.key} ${i.summary}`.slice(0, 80), value: i.key }))}
+          options={issueOptions}
+          defaultValue={issueOptions.find((o) => o.value === issueKey)}
           onChange={(o) => setIssueKey(o?.value ?? '')}
         />
         {issueKey ? (
-          <PhotoPicker key={`photos-${formKey}`} onChange={setPhotos} description={`Pictures up to 10 MB each. Added to ${issueKey}.`} />
+          <PhotoPicker key={`photos-${formKey}`} initial={photos} onChange={setPhotos} description={`Pictures up to 10 MB each. Added to ${issueKey}.`} />
         ) : (
           <Text size="small" color="color.text.subtle">
-            Pick an open item to add photos to it.
+            Photos go on an open item: pick one above. New problem? Use New report.
           </Text>
         )}
         <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -1461,29 +710,47 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
   );
 }
 
+// 24 px with this padding, as tall as the comment button, so rows without one keep the same gaps (#251).
+const soFarTitle = xcss({ flexShrink: 1, minWidth: '0', paddingBlock: 'space.025' });
+const soFarFixed = xcss({ minWidth: 'max-content' }); // never broken over two lines
+
 /** One open item this shift, in a line; the latest note and plant memory open on request. */
 function SoFarRow({ issue }) {
+  const { mobile } = useLayout();
   const [open, setOpen] = useState(false);
   const urgent = URGENT.has(issue.category);
   const hasMore = !!(issue.lastComment || issue.seenBefore);
+  const more = issue.lastComment ? 'comment' : 'last time'; // without a comment, only "Happened before" opens
+  const state = issue.done ? 'Closed' : issue.quiet ? 'No update yet' : null;
   return (
     <Stack space="space.050">
-      <Inline space="space.100" alignBlock="center" shouldWrap>
-        {urgent ? <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge> : null}
-        <IssueLink issueKey={issue.key} url={issue.url} />
-        <Text>{issue.summary}</Text>
-        {issue.quiet ? (
-          // In its own box: a Text right after a Text gets a top margin and sat lower than the row.
-          <Box>
+      {/* A long title wraps beside its number; on a phone, the row wraps instead. Each Text is in its own
+          box: after another item, a bare Text gets a top margin and sits lower than the row. */}
+      <Inline space="space.100" alignBlock="center" shouldWrap={mobile}>
+        {urgent ? (
+          <Box xcss={soFarFixed}>
+            <Lozenge appearance="removed">{CATEGORY_LABEL[issue.category]}</Lozenge>
+          </Box>
+        ) : null}
+        <Box xcss={soFarFixed}>
+          <IssueLink issueKey={issue.key} url={issue.url} />
+        </Box>
+        <Box xcss={soFarTitle}>
+          <Text>{issue.summary}</Text>
+        </Box>
+        {state ? (
+          <Box xcss={soFarFixed}>
             <Text size="small" color="color.text.subtle">
-              No update yet
+              {state}
             </Text>
           </Box>
         ) : null}
         {hasMore ? (
-          <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
-            {open ? 'Hide comment' : 'Show comment'}
-          </Button>
+          <Box xcss={soFarFixed}>
+            <Button appearance="subtle" spacing="compact" onClick={() => setOpen((o) => !o)}>
+              {`${open ? 'Hide' : 'Show'} ${more}`}
+            </Button>
+          </Box>
         ) : null}
       </Inline>
       {open && issue.lastComment ? <NoteLine label="Latest comment:" comment={issue.lastComment} /> : null}
@@ -1492,9 +759,14 @@ function SoFarRow({ issue }) {
   );
 }
 
-/** The outgoing side: what the handover for the shift in progress will contain so far. */
+/**
+ * The outgoing side: what the handover for the shift in progress will contain so far (#251). Five problems
+ * at a time, so the comments under it stay in reach however many are open. A count shows only its own
+ * problems; clicking it again shows every open one.
+ */
 function ShiftSoFar({ current, onLoad, busy }) {
-  const [all, setAll] = useState(false);
+  const [show, setShow] = useState(null); // 'raised', 'closed', 'quiet', or null for every open one
+  const [page, setPage] = useState(0);
   if (!current) {
     return (
       <Section title="So far">
@@ -1509,28 +781,35 @@ function ShiftSoFar({ current, onLoad, busy }) {
   const raised = current.counts?.new ?? current.newThisShift?.length ?? 0;
   const closed = current.counts?.resolved ?? current.resolvedThisShift?.length ?? 0;
   const quiet = current.counts?.quiet ?? current.gaps?.length ?? 0;
-  // Must know first, then everything else still open, each once.
-  const seen = new Set();
-  const items = [...(current.mustKnow ?? []), ...(current.open ?? [])].filter((i) => !seen.has(i.key) && seen.add(i.key));
-  const shown = all ? items : items.slice(0, 3);
+  const items = soFarItems(current, show);
+  const { at, total, shown } = pageOf(items, page);
+  const pick = (id) => {
+    setShow(show === id ? null : id);
+    setPage(0);
+  };
+  const counts = [
+    ['raised', raised, `${raised} raised`],
+    ['closed', closed, `${closed} closed`],
+    ['quiet', quiet, `${quiet} with no update yet`],
+  ];
   return (
-    <Section title="So far">
+    <Section
+      title="So far"
+      aside={total > 1 ? <Pager at={at} total={total} onStep={(d) => setPage((p) => stepIn(p, d, total))} before="Previous problems" after="More problems" /> : null}
+    >
       <Inline space="space.100" shouldWrap>
-        <Lozenge>{`${raised} raised`}</Lozenge>
-        <Lozenge>{`${closed} closed`}</Lozenge>
-        <Lozenge appearance={quiet ? 'inprogress' : 'default'}>{`${quiet} with no update yet`}</Lozenge>
+        {counts.map(([id, n, label]) => (
+          <Button key={id} spacing="compact" isSelected={show === id} isDisabled={!n && show !== id} onClick={() => pick(id)}>
+            {label}
+          </Button>
+        ))}
       </Inline>
-      {items.length ? (
+      {shown.length ? (
         shown.map((i) => <SoFarRow key={i.key} issue={i} />)
       ) : (
-        <Text color="color.text.subtle">Nothing is open.</Text>
+        <Text color="color.text.subtle">{show ? 'None now.' : 'Nothing is open.'}</Text>
       )}
-      <Inline space="space.100">
-        {items.length > 3 ? (
-          <Button onClick={() => setAll((v) => !v)}>
-            {all ? 'Show fewer' : `Show ${items.length - 3} more open items`}
-          </Button>
-        ) : null}
+      <Inline>
         <Button onClick={onLoad} isDisabled={!!busy}>
           Refresh
         </Button>
@@ -1551,17 +830,35 @@ function zoneOptions(current) {
   return zones.map((z) => ({ label: z.replace(/_/g, ' '), value: z }));
 }
 
-// Short fields side by side in the wide Settings form (#210).
-const third = xcss({ width: '33%', minWidth: '0' });
-const half = xcss({ width: '50%', minWidth: '0' });
-const FieldRow = ({ children }) => (
-  <Inline space="space.200" alignBlock="end">
-    {children}
-  </Inline>
-);
+// Short fields side by side in the wide Settings form (#210), one under another where they don't fit.
+// The same boxes either way, only their widths change, so nothing typed is lost.
+const HALF_FIELD = xcss({ width: '50%', minWidth: '0' });
+const FULL_FIELD = xcss({ width: '100%', minWidth: '0' });
+const THIRD_FIELD = xcss({ width: '33%', minWidth: '0' });
+function FieldRow({ children }) {
+  const { fields } = useLayout();
+  return (
+    <Inline space={fields === 'row' ? 'space.200' : 'space.100'} alignBlock="end" shouldWrap={fields !== 'row'}>
+      {children}
+    </Inline>
+  );
+}
+function Field({ third = false, children }) {
+  const { fields } = useLayout();
+  return <Box xcss={fields !== 'row' ? FULL_FIELD : third ? THIRD_FIELD : HALF_FIELD}>{children}</Box>;
+}
 
-function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, progress }) {
-  const [confirmReset, setConfirmReset] = useState(false);
+/** When Plant settings were saved, beside the button: the sign that it worked. */
+const SavedAt = ({ at, timeZone }) =>
+  at ? (
+    <Text size="small" color="color.text.subtle">
+      {`Saved ${formatTime(at, timeZone)}.`}
+    </Text>
+  ) : null;
+
+/** `saver` gets this form's save, for the Save settings button in the right panel. In one column the button is under the form. */
+function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress, savedAt }) {
+  const { twoPanels } = useLayout();
   const [timeZone, setTimeZone] = useState(settings.timeZone ?? '');
   const [projectKey, setProjectKey] = useState(settings.projectKey ?? '');
   const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
@@ -1588,6 +885,22 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
   const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
+  const save = () =>
+    onSave({
+      timeZone,
+      projectKey,
+      confluenceSpaceKey: spaceKey,
+      lines,
+      shiftPattern: pattern,
+      firstShiftStart: firstStart,
+      categoryLabels: ownLabels,
+      // Left blank, the limit stays as it was: a blank must not turn the AI off.
+      ...(ai?.available && aiLimit.trim() ? { aiDailyLimit: Number(aiLimit) } : {}),
+      mustKnowTop: mkTop,
+      mustKnowAlways: [...mkAlways],
+      mustKnowAfterShifts: mkAfter,
+    });
+  saver.current = save;
   return (
     <Section title="Plant settings">
       <Text size="small" color="color.text.subtle">
@@ -1596,7 +909,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
       <Stack space="space.100">
         <Heading size="small">Shifts</Heading>
         <FieldRow>
-          <Box xcss={third}>
+          <Field third>
             <Label labelFor="vicis-tz">Time zone</Label>
             <Select
               inputId="vicis-tz"
@@ -1604,8 +917,8 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               defaultValue={options.find((o) => o.value === settings.timeZone)}
               onChange={(opt) => setTimeZone(opt?.value ?? '')}
             />
-          </Box>
-          <Box xcss={third}>
+          </Field>
+          <Field third>
             <Label labelFor="vicis-pattern">Shift pattern</Label>
             <Select
               inputId="vicis-pattern"
@@ -1613,8 +926,8 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               defaultValue={patternOptions.find((o) => o.value === pattern)}
               onChange={(opt) => setPattern(opt?.value ?? '3x8')}
             />
-          </Box>
-          <Box xcss={third}>
+          </Field>
+          <Field third>
             <Label labelFor="vicis-first">First shift of the day starts at</Label>
             <Select
               inputId="vicis-first"
@@ -1622,20 +935,20 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               defaultValue={hourOptions.find((o) => o.value === firstStart)}
               onChange={(opt) => setFirstStart(opt?.value ?? 7)}
             />
-          </Box>
+          </Field>
         </FieldRow>
         <Heading size="small">Jira and Confluence</Heading>
         <FieldRow>
-          <Box xcss={half}>
+          <Field>
             <Label labelFor="vicis-project">Jira project key</Label>
             <Textfield id="vicis-project" defaultValue={settings.projectKey ?? ''} onChange={(e) => setProjectKey(e.target.value)} />
-          </Box>
-          <Box xcss={half}>
+          </Field>
+          <Field>
             <Label labelFor="vicis-space">Confluence space key (handover pages and known fixes)</Label>
             <Textfield id="vicis-space" defaultValue={settings.confluenceSpaceKey ?? ''} onChange={(e) => setSpaceKey(e.target.value)} />
-          </Box>
+          </Field>
         </FieldRow>
-        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Lines tab.</Label>
+        <Label labelFor="vicis-lines">Production lines (Jira components, comma-separated). Each is a column on the Open problems tab.</Label>
         <Textfield id="vicis-lines" defaultValue={(settings.lines ?? []).join(', ')} onChange={(e) => setLines(e.target.value)} />
         <Label labelFor="vicis-labels">Your own labels (optional)</Label>
         <Textfield
@@ -1645,14 +958,14 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
           onChange={(e) => setOwnLabels(e.target.value)}
         />
         <Text size="small" color="color.text.subtle">
-          Jira labels or issue types your plant already uses for each kind. Machine labels start with machine-.
+          Jira labels or issue types your plant already uses for each type. Machine labels start with machine-.
         </Text>
         <Heading size="small">Must know</Heading>
         <Text size="small" color="color.text.subtle">
           What the next supervisor must read and sign. Fixed rules choose it, not AI.
         </Text>
         <FieldRow>
-          <Box xcss={third}>
+          <Field third>
             <Label labelFor="vicis-mk-top">Top items by rank</Label>
             <Select
               inputId="vicis-mk-top"
@@ -1660,8 +973,8 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               defaultValue={topOptions.find((o) => o.value === mkTop)}
               onChange={(o) => setMkTop(o?.value ?? 3)}
             />
-          </Box>
-          <Box xcss={third}>
+          </Field>
+          <Field third>
             <Label labelFor="vicis-mk-after">Plus any item open for at least</Label>
             <Select
               inputId="vicis-mk-after"
@@ -1669,7 +982,7 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
               defaultValue={afterOptions.find((o) => o.value === mkAfter) ?? afterOptions[0]}
               onChange={(o) => setMkAfter(o?.value ?? 0)}
             />
-          </Box>
+          </Field>
         </FieldRow>
         <Text size="small">Plus every open item that is:</Text>
         <Inline space="space.200" shouldWrap>
@@ -1704,64 +1017,15 @@ function PlantSettings({ settings, clock, ai, seedCount, onSave, onReset, busy, 
             </Text>
           </Stack>
         ) : null}
-        <Inline space="space.100" alignBlock="center" shouldWrap>
-          <LoadingButton
-            onClick={() =>
-              onSave({
-                timeZone,
-                projectKey,
-                confluenceSpaceKey: spaceKey,
-                lines,
-                shiftPattern: pattern,
-                firstShiftStart: firstStart,
-                categoryLabels: ownLabels,
-                ...(ai?.available ? { aiDailyLimit: Number(aiLimit) } : {}),
-                mustKnowTop: mkTop,
-                mustKnowAlways: [...mkAlways],
-                mustKnowAfterShifts: mkAfter,
-              })
-            }
-            isLoading={busy === 'saveSettings'}
-            isDisabled={!!busy}
-          >
-            Save settings
-          </LoadingButton>
-          {progress ? <Text>{progress}</Text> : null}
-        </Inline>
-        {/* Set apart from Save settings, and asks first: it deletes and re-makes the demo issues (#209). */}
-        {seedCount ? (
-          <Inline>
-            <LoadingButton onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
-              Reset demo story
+        {twoPanels ? null : (
+          <Inline space="space.100" alignBlock="center" shouldWrap>
+            <LoadingButton onClick={save} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
+              Save settings
             </LoadingButton>
+            {progress ? <Text>{progress}</Text> : null}
+            <SavedAt at={savedAt} timeZone={settings.timeZone} />
           </Inline>
-        ) : null}
-        {confirmReset ? (
-          <ModalTransition>
-            <Modal onClose={() => setConfirmReset(false)} width="small" label="Reset the demo story?">
-              <ModalHeader>
-                <ModalTitle>Reset the demo story?</ModalTitle>
-              </ModalHeader>
-              <ModalBody>
-                <Text>{`This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
-              </ModalBody>
-              <ModalFooter>
-                <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  appearance="primary"
-                  onClick={() => {
-                    setConfirmReset(false);
-                    onReset();
-                  }}
-                >
-                  Reset
-                </Button>
-              </ModalFooter>
-            </Modal>
-          </ModalTransition>
-        ) : null}
+        )}
       </Stack>
     </Section>
   );
@@ -1778,21 +1042,19 @@ function SignoffHistory({ timeZone }) {
       .catch((err) => setState({ error: userMessage(err?.message ?? String(err)) }));
   };
   const list = state?.signoffs ?? [];
+  const open = !!state && state !== 'loading';
   return (
-    <Section title="Sign-off history">
-      <Text size="small" color="color.text.subtle">
-        Who signed each handover in the last 30 days. Nobody can edit it.
-      </Text>
-      {!state || state === 'loading' ? (
-        <Inline>
-          <LoadingButton onClick={load} isLoading={state === 'loading'}>
-            Show sign-off history
-          </LoadingButton>
-        </Inline>
-      ) : state.error ? (
+    <Stack space="space.100">
+      <LoadingButton shouldFitContainer onClick={open ? () => setState(null) : load} isLoading={state === 'loading'}>
+        {open ? 'Hide sign-off history' : 'Show sign-off history'}
+      </LoadingButton>
+      {!open ? null : state.error ? (
         <Text color="color.text.danger">{state.error}</Text>
       ) : (
         <Stack space="space.100">
+          <Text size="small" color="color.text.subtle">
+            The last 30 days. Nobody can edit it.
+          </Text>
           {list.length ? (
             list.slice(0, 30).map((e) => (
               <Stack key={`${e.at}-${e.accountId}`} space="space.025">
@@ -1811,7 +1073,7 @@ function SignoffHistory({ timeZone }) {
               </Stack>
             ))
           ) : (
-            <Text color="color.text.subtle">Nobody has signed a handover in the last 30 days.</Text>
+            <Text color="color.text.subtle">Nobody has signed a handover.</Text>
           )}
           {list.length > 30 ? <Text size="small" color="color.text.subtle">{`Showing the latest 30 of ${list.length}. The spreadsheet has them all.`}</Text> : null}
           {list.length ? (
@@ -1830,53 +1092,131 @@ function SignoffHistory({ timeZone }) {
           ) : null}
         </Stack>
       )}
-    </Section>
+    </Stack>
   );
 }
 
-/** The public site: support, privacy and terms. */
+/**
+ * Every button on the Settings tab, in one box. The buttons say what they do, so there are no headings.
+ * Reset asks first, as it deletes and re-makes the demo issues (#209): in place, not in a dialog, as
+ * closing a dialog sent the page back to the top (#213).
+ */
+function SettingsActions({ brief, clock, timeZone, isAdmin, canSave, seedCount, onSave, savedAt, onRefresh, onReset, busy, progress }) {
+  const [confirmReset, setConfirmReset] = useState(false);
+  return (
+    <Stack space="space.200">
+      {canSave ? (
+        <Stack space="space.050">
+          <LoadingButton appearance="primary" shouldFitContainer onClick={onSave} isLoading={busy === 'saveSettings'} isDisabled={!!busy}>
+            Save settings
+          </LoadingButton>
+          <SavedAt at={savedAt} timeZone={timeZone} />
+        </Stack>
+      ) : null}
+      <Stack space="space.050">
+        <LoadingButton shouldFitContainer onClick={onRefresh} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
+          Check Jira again
+        </LoadingButton>
+        <Text size="small" color="color.text.subtle">
+          {`Last checked ${formatTime(brief.generatedAt, timeZone)}, plant time (${clock.zone}).`}
+        </Text>
+      </Stack>
+      {brief.confluenceUrl ? (
+        <LinkButton shouldFitContainer href={brief.confluenceUrl} target="_blank">
+          {`See the saved ${brief.shift.name.toLowerCase()} shift handover`}
+        </LinkButton>
+      ) : (
+        <Text size="small" color="color.text.subtle">
+          No saved handover for this shift yet. If none ever appear, ask a Jira admin to install Vicis Works in Confluence.
+        </Text>
+      )}
+      {isAdmin ? <SignoffHistory timeZone={timeZone} /> : null}
+      {seedCount && !confirmReset ? (
+        <LoadingButton shouldFitContainer onClick={() => setConfirmReset(true)} isLoading={busy === 'demoSetup'} isDisabled={!!busy}>
+          Reset demo story
+        </LoadingButton>
+      ) : null}
+      {seedCount && confirmReset ? (
+        <Stack space="space.100">
+          <Text>{`Reset the demo story? This deletes the ${seedCount} demo issues and their comments, then makes them again. Your other issues stay.`}</Text>
+          <Inline space="space.100">
+            <Button
+              appearance="primary"
+              isDisabled={!!busy}
+              onClick={() => {
+                setConfirmReset(false);
+                onReset();
+              }}
+            >
+              Reset
+            </Button>
+            <Button appearance="subtle" onClick={() => setConfirmReset(false)}>
+              Cancel
+            </Button>
+          </Inline>
+        </Stack>
+      ) : null}
+      {progress ? <Text>{progress}</Text> : null}
+      {isAdmin ? null : (
+        <Text size="small" color="color.text.subtle">
+          The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+/** Text boxes grow with the text; the default stops at half the window and scrolls inside. */
+const GROWS = '2000px';
+
+/** The public site: landing page, support, privacy and terms. */
 const SITE = 'https://kendramoss.github.io/vicis-works';
-const helpPanel = xcss({ padding: 'space.200', maxWidth: '380px' });
+const helpPanel = (w) => cached(`help${w}`, () => ({ padding: 'space.200', maxWidth: `${w}px` }));
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
 const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
 
-/** The help panel: what each of the two supervisors does here, and what the board shows. */
-function HelpContent() {
+/** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
+function HelpContent({ width, canAsk }) {
+  const { twoPanels } = useLayout();
   return (
-    <Box xcss={helpPanel}>
+    <Box xcss={helpPanel(width)}>
       <Stack space="space.200">
         <Box xcss={helpText}>
           <Stack space="space.200">
             <Stack space="space.050">
-              <Strong>Starting your shift?</Strong>
-              <Text>Open the Start of shift tab.</Text>
-              <Text>1. Read each Must know item, then tick "I've read" on its card. What to do about it shows on the right.</Text>
-              <Text>2. Ask Vicis about anything that isn't clear, or to read the handover in your language.</Text>
-              <Text>3. Click Take the turn, on the right or under the last card, so everyone knows you're in charge.</Text>
+              <Strong>Starting your shift</Strong>
+              <Text>1. Read each Must know card and tick it.</Text>
+              {/* Without Rovo there is no Ask Vicis button. */}
+              <Text>{canAsk ? '2. Not clear? Click Ask Vicis.' : '2. Not clear? Click its number to open it in Jira.'}</Text>
+              <Text>3. Click Take the turn. Now you're in charge.</Text>
             </Stack>
             <Stack space="space.050">
-              <Strong>Ending your shift?</Strong>
-              <Text>Open the End of shift tab. There are two ways to write the handover:</Text>
-              <Text>1. Draft handover writes one from this shift's Jira work. Change anything, then post it.</Text>
-              <Text>2. Write a comment in your own words. Tidy my comment puts it in the same format as the others.</Text>
-              <Text>Pick an open item to also post your comment on that Jira issue, with your name, and to add photos to it.</Text>
+              <Strong>During your shift</Strong>
+              <Text>New problem? Open problems, then New report.</Text>
+              <Text>Hands full? Tap the microphone and say what you want done.</Text>
+              <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
             </Stack>
             <Stack space="space.050">
-              <Strong>What the board shows</Strong>
-              <Text>Lines: one column per production line, with the machines on it and every item open there now. Hover a line's tag to see what it means.</Text>
-              <Text>Cards don't move between columns: an item leaves its line when its Jira issue is closed. Click a key to open and update it.</Text>
-              <Text>Photos: photos added to an open item show at the top of Start of shift and End of shift. Click one to see it large.</Text>
-              <Text>Add item: pick a template (Safety, Line down, Quality hold, Breakdown or Other task) and answer its questions. Every item uses one, so each issue reads the same way.</Text>
-              <Text>Happened before: how the same problem on that machine was fixed last time.</Text>
-              <Text>Must know: ranked by fixed rules, safety first. The top items, plus every open safety item and the other kinds a Jira admin picks in Settings, plus anything open longer than the limit set there.</Text>
-              <Text>The board builds itself when each shift ends; nobody has to fill it in.</Text>
-              <Text>The board checks Jira again every 15 minutes. To see a change sooner, use Check Jira again in Settings.</Text>
-              <Text>Saved handovers: each handover is kept as a Confluence page. If a Jira admin checks Jira again later, the page is updated and Confluence keeps the earlier version.</Text>
+              <Strong>Ending your shift</Strong>
+              <Text>1. Open End of shift and click Draft handover, or write your own comment.</Text>
+              <Text>2. Check it, then post it.</Text>
             </Stack>
+            {/* With a mouse, the tags say this when the pointer is on them. */}
+            {twoPanels ? null : (
+              <Stack space="space.050">
+                <Strong>The tag on each line</Strong>
+                {['safety', 'red', 'amber', 'green'].map((k) => (
+                  <Text key={k}>{LINE_MEANING[k]}</Text>
+                ))}
+              </Stack>
+            )}
+            <Text size="small" color="color.text.subtle">
+              The board checks Jira every 15 minutes.
+            </Text>
           </Stack>
         </Box>
-        <Text>
-          More help: <Link href={`${SITE}/support.html`} openNewTab>Support</Link>, <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> and <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>.
+        <Text size="small">
+          <Link href={`${SITE}/`} openNewTab>Vicis Works</Link> · <Link href={`${SITE}/support.html`} openNewTab>Support</Link> · <Link href={`${SITE}/privacy.html`} openNewTab>Privacy</Link> · <Link href={`${SITE}/terms.html`} openNewTab>Terms</Link>
         </Text>
       </Stack>
     </Box>
@@ -1884,19 +1224,22 @@ function HelpContent() {
 }
 
 /** Page title and help, at the top of the centred column on every screen of the board. */
-function PageHeader({ onAskVicis }) {
+function PageHeader({ onAskVicis, onSpeak }) {
   const [open, setOpen] = useState(false);
+  const { header, help } = useLayout();
+  // One row, or the buttons under the title: the same elements, so an open help panel stays open.
   return (
-    <Inline spread="space-between" alignBlock="center">
-      <Heading size="large">Vicis Works · Shift Board</Heading>
+    <Inline spread="space-between" alignBlock="center" space="space.200" rowSpace="space.150" shouldWrap={header === 'stack'}>
+      <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
       <Inline space="space.100" alignBlock="center">
+        {onSpeak ? <MicButton onClick={onSpeak} /> : null}
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
         <Popup
         isOpen={open}
         onClose={() => setOpen(false)}
         placement="bottom-end"
         label="What to do on this page"
-        content={() => <HelpContent />}
+        content={() => <HelpContent width={help} canAsk={!!onAskVicis} />}
         trigger={() => (
           <Button isSelected={open} onClick={() => setOpen(!open)}>
             What do I do here?
@@ -1929,6 +1272,10 @@ function KnowList({ items }) {
   );
 }
 
+// The bar, with its word to the right. The count is on the tab, and read out by a screen reader.
+const barBox = xcss({ flexGrow: 1, minWidth: '0' });
+const barText = xcss({ minWidth: 'max-content' });
+
 function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [], reads }) {
   const ack = brief.acknowledgement;
   const total = items.length;
@@ -1937,6 +1284,7 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
   const next = items.find((i) => !reads.has(i.key));
   // The bar slides both ways as items are ticked and unticked.
   const shown = useEased(total ? done / total : 0);
+  const { twoPanels } = useLayout();
   if (ack) {
     const mine = me && ack.accountId === me;
     return (
@@ -1961,14 +1309,16 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
     <Stack space="space.200">
       {total ? (
         <Stack space="space.075">
-          <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items read`} />
-          <Strong>{next ? `${done} of ${total} read` : `All ${total} read`}</Strong>
-          <KnowList items={known} />
-          {next ? (
-            <Text size="small" color="color.text.subtle">
-              <Strong>{done ? 'Next:' : 'Start with:'}</Strong> {next.summary}
-            </Text>
-          ) : null}
+          <Inline space="space.150" alignBlock="center">
+            <Box xcss={barBox}>
+              <ProgressBar value={shown} appearance={next ? 'default' : 'success'} ariaLabel={`${done} of ${total} Must know items checked`} />
+            </Box>
+            <Box xcss={barText}>
+              <Strong>Checked</Strong>
+            </Box>
+          </Inline>
+          {/* In one column the cards are below this: a box that grew with each tick would push them down mid-read. */}
+          {twoPanels ? <KnowList items={known} /> : null}
         </Stack>
       ) : null}
       <LoadingButton appearance="primary" shouldFitContainer onClick={onAck} isLoading={busy === 'acknowledge'} isDisabled={!!busy || done < total}>
@@ -1978,15 +1328,15 @@ function Acknowledge({ brief, me, onAck, onGiveBack, busy, timeZone, items = [],
   );
 }
 
-/** Plain words for a failed demo setup. */
-function setupProblem(err) {
+/** Plain words for a failed demo setup. `button`: the one that was clicked, to try again. */
+function setupProblem(err, button) {
   console.error('Vicis Works: demo setup failed', err);
   const msg = String(err?.message ?? err ?? '');
   if (/Only a Jira admin/i.test(msg)) return msg.replace(/^.*?(Only a Jira admin)/, '$1');
   if (/\b(401|403)\b|permission|administer/i.test(msg)) {
-    return "Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click Set up demo data again.";
+    return `Vicis Works isn't allowed to create the project on this site. Create a company-managed project with the key PLANT, then click ${button} again.`;
   }
-  return "The demo data couldn't be created. Click Set up demo data to try again: it starts over cleanly.";
+  return `The demo data couldn't be created. Click ${button} to try again: it starts over cleanly.`;
 }
 
 /** Offered on a fresh site (a new customer's): creates the demo plant from inside the app (#41). */
@@ -2021,7 +1371,7 @@ function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy
 
 const todo = xcss({
   padding: 'space.200',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',
@@ -2029,7 +1379,7 @@ const todo = xcss({
 });
 const todoDone = xcss({
   padding: 'space.200',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border.success',
@@ -2048,7 +1398,7 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
   return (
     <Box xcss={checked ? todoDone : todo}>
       <Stack space="space.100">
-        <IssueRow issue={issue} rank={rank} />
+        <IssueRow issue={issue} rank={rank} showNext />
         {onToggle ? (
           <Box xcss={tickRow}>
             {/* The item's key in the label, so a screen reader says which item each box is for (#117). */}
@@ -2065,10 +1415,68 @@ function MustKnowItem({ issue, rank, checked, onToggle }) {
   );
 }
 
+/**
+ * Must know on a computer (#249): one card at a time, so several don't make the page scroll a long way.
+ * It sits in the right panel, above Take the turn. Its place and the arrows (< 2 of 5 >) are beside
+ * the heading, so they don't jump as cards of other heights come in. A tick (here, by voice or on another
+ * screen) shows the card green for a moment, then the next unread one. Next works without a tick, to
+ * look ahead; Take the turn still needs every card ticked. `cardKey` is kept by App, so it
+ * holds when the window is resized.
+ */
+function MustKnowCards({ items, reads, cardKey, onCard, onToggle }) {
+  const keys = items.map((i) => i.key);
+  const keysId = keys.join(',');
+  const readsId = [...reads].sort().join(',');
+  const was = useRef({ keys, reads: null });
+  const latest = useRef(null);
+  latest.current = { keys, reads };
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Open on the first unread card; when problems are closed or added, stay on the same card by its key.
+  useEffect(() => {
+    const k = cardKey ? keepPlace(cardKey, keys, was.current.keys, reads) : openingKey(keys, reads);
+    was.current.keys = keys;
+    if (k !== cardKey) onCard(k);
+  }, [keysId]);
+  useEffect(() => {
+    const fresh = newlyRead(was.current.reads, reads).filter((k) => keys.includes(k));
+    was.current.reads = new Set(reads);
+    if (!fresh.length) return;
+    const ticked = fresh[fresh.length - 1];
+    onCard(ticked);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const now = latest.current;
+      // Taken back in the meantime: it stays on that card.
+      if (!now.reads.has(ticked)) return;
+      onCard((on) => (on === ticked ? nextUnread(now.keys, now.reads, ticked) : on));
+    }, 700);
+  }, [readsId]);
+  if (!items.length) return null;
+  const shownKey = keys.includes(cardKey) ? cardKey : openingKey(keys, reads);
+  const at = Math.max(0, keys.indexOf(shownKey));
+  const shown = items[at];
+  const step = (d) => {
+    clearTimeout(timer.current);
+    // From the card last asked for, not the one last drawn, so quick clicks each count.
+    onCard((on) => keys[stepIn(keys.includes(on) ? keys.indexOf(on) : at, d, keys.length)]);
+  };
+  return (
+    <Stack space="space.100">
+      <Inline spread="space-between" alignBlock="center" space="space.100">
+        <Heading size="medium">Must know</Heading>
+        {items.length > 1 ? <Pager at={at} total={items.length} onStep={step} before="Previous card" after="Next card" /> : null}
+      </Inline>
+      {/* No key: the same tick box for every card, so the keyboard stays on it when the next card comes. */}
+      <MustKnowItem issue={shown} rank={at + 1} checked={reads.has(shown.key)} onToggle={onToggle} />
+    </Stack>
+  );
+}
+
 // Board columns share the row equally, like a kanban board, on the grey Jira uses for columns.
 const columnBase = {
   padding: 'space.100',
-  borderRadius: 'border.radius.200',
+  borderRadius: '8px',
   backgroundColor: 'elevation.surface.sunken',
   flexGrow: 1,
   flexShrink: 1,
@@ -2078,17 +1486,182 @@ const columnBase = {
 // One width per column count, so every line gets the same share however big its photos are.
 const COLUMN = [1, 2, 3, 4, 5, 6].map((n) => xcss({ ...columnBase, width: `${Math.floor(10000 / n) / 100}%`, maxWidth: `${Math.floor(10000 / n) / 100}%` }));
 const columnFor = (n) => COLUMN[Math.min(Math.max(n, 1), COLUMN.length) - 1];
+// The lines side by side in one row that scrolls sideways, each the same width.
+const laneRow = xcss({ width: '100%', overflow: 'auto' });
+const laneFor = (w) => cached(`lane${w}`, () => ({ ...columnBase, flexGrow: 0, width: `${w}px`, minWidth: `${w}px` }));
+// On a computer each line's cards scroll inside their column, so its heading and the sideways scroll bar
+// stay in view: a mouse has no other way to reach them. On mobile the page scrolls.
+const LANE_H = Math.max(320, Math.round(((SCREEN?.height || 1000) * 0.38) / 10) * 10);
+// A scroll bar's width differs by computer (none on a Mac, where bars float), so it is measured once, in
+// the app's own page. Null while Jira hasn't given that page any room yet: everything in it measures 0,
+// which must not be taken for a Mac's bars (#250).
+const barWidth = () => {
+  try {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;top:-200px;width:100px;height:100px;overflow:scroll';
+    document.body.appendChild(box);
+    const full = box.offsetWidth;
+    const w = full - box.clientWidth;
+    box.remove();
+    if (!full) return null;
+    return Math.max(0, Math.min(20, w));
+  } catch {
+    return 15;
+  }
+};
+// Thin scroll bars in the line columns (#250). UI Kit can't style a scroll bar, a hidden one gives no sign
+// that a column scrolls, and half of one looked cut off (#247). So the real bar is trimmed evenly: its
+// right side sits behind the column's edge and a strip in the column's colour covers its left side,
+// leaving a 4 px line from the middle of its grey part, which can still be dragged. Its arrows sit behind
+// the top and bottom edges. Where bars are already thin (a Mac), the column just scrolls.
+const THIN = 4; // space.050: the line left showing
+const BAR_STEPS = [[16, 'space.negative.200'], [20, 'space.negative.250'], [24, 'space.negative.300']];
+let barPlan = null;
+/** How to trim this computer's bar: null where there is nothing to trim. */
+const lanePlan = () => {
+  if (barPlan) return barPlan.bar ? barPlan : null;
+  const bar = barWidth();
+  if (bar === null) return null; // measured again the next time the board is drawn
+  if (bar <= THIN + 2) {
+    barPlan = { bar: 0 };
+    return null;
+  }
+  // The strip and the bar's left side start together: the strip's own margin can only be a step.
+  const [over, token] = BAR_STEPS.find(([px]) => px >= bar) ?? BAR_STEPS[BAR_STEPS.length - 1];
+  const hide = Math.round((bar - THIN) / 2); // behind the column's edge
+  barPlan = {
+    bar,
+    clip: xcss({ overflow: 'hidden' }),
+    // The arrows go behind the top and bottom edges; the padding keeps the first and last card in view.
+    cards: xcss({
+      flexGrow: 1,
+      minWidth: '0',
+      maxHeight: `${LANE_H + 32}px`,
+      overflowX: 'hidden',
+      overflowY: 'scroll',
+      marginBlock: 'space.negative.200',
+      paddingBlock: 'space.200',
+      marginInlineEnd: token,
+      // Past the bar's own room: the strip reaches `over - bar` into the cards.
+      paddingInlineEnd: `${over - bar + 2}px`,
+    }),
+    // Painted over the bar's left side, then THIN px of the bar, then the column's edge with the rest behind it.
+    cover: xcss({ position: 'relative', width: `${Math.max(0, over - hide - THIN)}px`, minWidth: `${Math.max(0, over - hide - THIN)}px`, marginInlineEnd: 'space.050', backgroundColor: 'elevation.surface.sunken' }),
+    hide,
+  };
+  return barPlan;
+};
+// Where bars take no room, or the plan can't be made: the column scrolls as it is.
+const laneScroll = xcss({ maxHeight: `${LANE_H}px`, overflowY: 'auto', overflowX: 'hidden' });
+
+/** A line's cards. Only a column taller than its box scrolls, with a thin bar; a short one keeps full-width cards. */
+function LaneCards({ tall, children }) {
+  if (!tall) return children;
+  const plan = lanePlan();
+  if (!plan) return <Box xcss={laneScroll}>{children}</Box>;
+  return (
+    <Box xcss={plan.clip}>
+      <Inline space="space.0" alignBlock="stretch">
+        <Box xcss={plan.cards}>{children}</Box>
+        <Box xcss={plan.cover} />
+      </Inline>
+    </Box>
+  );
+}
+// The row the arrows move. It keeps its height, so the arrows stay put when a shorter line slides in.
+const laneFrame = (h) => cached(`lf${h}`, () => ({ width: '100%', overflow: 'hidden', ...(h ? { minHeight: `${h}px` } : {}) }));
+/** `ahead`: how far right of the first line on show. A line that is out of sight is hidden, so the keyboard skips it. */
+const laneCell = (share, across, ahead) => {
+  const w = round((share * 100) / across);
+  return share < 0.002 || ahead > across - 0.002 ? HIDDEN_CELL : cached(`lc${w}`, () => ({ width: `${w}%`, minWidth: `${w}%`, overflow: 'hidden' }));
+};
+const laneInner = (share) => cached(`li${round(share)}`, () => ({ width: `${round(100 / Math.max(share, 0.002))}%`, minWidth: `${round(100 / Math.max(share, 0.002))}%`, paddingInline: 'space.050' }));
+const laneFull = xcss({ ...columnBase, width: '100%' });
+// An arrow in a 24 px target, the least a mouse or a finger needs.
+const arrowButton = xcss({ width: '24px', height: '24px', padding: 'space.0', borderRadius: '12px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
+
+/** < 2 of 5 >: one step back or forward (#249). `before` and `after` name the arrows for a screen reader. */
+function Pager({ at, total, onStep, before, after }) {
+  return (
+    <Inline space="space.050" alignBlock="center">
+      <Pressable xcss={arrowButton} onClick={() => onStep(-1)}>
+        <Inline alignInline="center" alignBlock="center">
+          <Icon glyph="chevron-left" label={before} color={at > 0 ? 'color.icon' : 'color.icon.disabled'} />
+        </Inline>
+      </Pressable>
+      <Text>{`${at + 1} of ${total}`}</Text>
+      <Pressable xcss={arrowButton} onClick={() => onStep(1)}>
+        <Inline alignInline="center" alignBlock="center">
+          <Icon glyph="chevron-right" label={after} color={at < total - 1 ? 'color.icon' : 'color.icon.disabled'} />
+        </Inline>
+      </Pressable>
+    </Inline>
+  );
+}
+
+// The fields keep to the left, and New report to the right.
+const toolFields = xcss({ flexGrow: 1, minWidth: '0', maxWidth: '900px' });
+// Big enough for a thumb in a work glove.
+const kindButton = xcss({
+  width: '100%',
+  padding: 'space.100',
+  borderRadius: '4px',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderColor: 'color.border.bold',
+  backgroundColor: 'elevation.surface',
+  ':hover': { backgroundColor: 'elevation.surface.hovered' },
+});
+// A line's title on the board, which opens the line.
+const lineTitle = xcss({ padding: 'space.0', borderRadius: '4px', backgroundColor: 'color.background.neutral.subtle', ':hover': { backgroundColor: 'color.background.neutral.subtle.hovered' } });
+// Cards side by side when one line or a search is shown.
+const cardCell = (n) => cached(`card${n}`, () => ({ width: `${Math.floor(100 / n)}%`, maxWidth: `${Math.floor(100 / n)}%`, minWidth: '0' }));
+const NO_FILTER = { text: '', line: '', kind: '' };
+const RESULTS = 24; // cards shown before "Show more"
+// Search and filters: one row, two by two, or one under another. Only the widths change, so a search
+// half typed stays typed.
+const CONTROL_W = { row: ['31%', '23%'], pairs: ['48%', '48%'], stack: ['100%', '100%'] };
+const controlBox = (fields, search) =>
+  cached(`ctl${fields}${search ? 's' : ''}`, () => ({ width: CONTROL_W[fields][search ? 0 : 1], minWidth: fields === 'row' ? '0' : CONTROL_W[fields][1], flexGrow: 1 }));
+// The fields have no title on screen; a screen reader still reads one.
+const unseen = xcss({ height: '0px', overflow: 'hidden' });
+const HiddenLabel = ({ htmlFor, children }) => (
+  <Box xcss={unseen}>
+    <Label labelFor={htmlFor}>{children}</Label>
+  </Box>
+);
+const searchField = xcss({ flexGrow: 1, minWidth: '0' });
+// A real button laid over the right end of the search box. UI Kit's own slot there is only documented for icons.
+const searchButton = xcss({
+  width: '28px',
+  minWidth: '28px',
+  height: '32px',
+  padding: 'space.0',
+  marginInlineStart: 'space.negative.400',
+  marginInlineEnd: 'space.050',
+  borderRadius: '4px',
+  backgroundColor: 'color.background.input',
+  ':hover': { backgroundColor: 'color.background.input.hovered' },
+});
 const boardCard = xcss({
   padding: 'space.150',
-  borderRadius: 'border.radius.100',
+  borderRadius: '4px',
   borderWidth: 'border.width',
   borderStyle: 'solid',
   borderColor: 'color.border',
   backgroundColor: 'elevation.surface.raised',
 });
 
+const cardDetail = (issue, live, showLine) =>
+  [showLine && issue.line, !URGENT.has(issue.category) && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), (issue.afterShift || issue.shiftsOpen != null) && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
+    .filter(Boolean)
+    .join(' · ');
+
 /** A small card on the board view: the item, who owns it, and a hint when it has happened before. */
-function BoardCard({ issue, live = false }) {
+function BoardCard({ issue, live = false, showLine = false }) {
+  const { twoPanels } = useLayout();
+  const before = issue.seenBefore?.last;
+  const lastTime = before && (before.fix ? `Last fix: ${before.fix}` : `Last time: ${before.key}`);
   const urgent = URGENT.has(issue.category);
   return (
     <Box xcss={boardCard}>
@@ -2098,19 +1671,25 @@ function BoardCard({ issue, live = false }) {
           <IssueLink issueKey={issue.key} url={issue.url} />
         </Inline>
         <Text>{issue.summary}</Text>
+        {/* The picture itself, not a button: on the floor it says more than the text (#229). */}
         <Photos issue={issue} lead max={1} />
         <Text size="small" color="color.text.subtle">
-          {[!urgent && (CATEGORY_LABEL[issue.category] ?? 'Task'), cap(issue.machine), issue.shiftsOpen != null && ageText(issue), issue.quiet && (live ? 'no update this shift' : 'no update last shift')]
-            .filter(Boolean)
-            .join(' · ')}
+          {cardDetail(issue, live, showLine)}
         </Text>
         {issue.seenBefore ? (
-          <Tooltip content={issue.seenBefore.last.fix ? `Last fix: ${issue.seenBefore.last.fix}` : `Last time: ${issue.seenBefore.last.key}`}>
+          <Tooltip content={lastTime}>
             <Text size="small" color="color.text.accent.blue">
               {`Happened before: ${issue.seenBefore.count === 1 ? 'once' : `${issue.seenBefore.count} times`} in ${issue.seenBefore.days} days`}
             </Text>
           </Tooltip>
         ) : null}
+        {/* Phones and tablets have no pointer to hover with, so the fix is written out (#236). */}
+        {lastTime && !twoPanels ? <Text size="small">{lastTime.length > 160 ? `${lastTime.slice(0, 159)}…` : lastTime}</Text> : null}
+        {(issue.also ?? []).map((a) => (
+          <Text key={a.key} size="small">
+            May be the same problem: <IssueLink issueKey={a.key} url={a.url} inText /> {a.summary}
+          </Text>
+        ))}
       </Stack>
     </Box>
   );
@@ -2123,180 +1702,548 @@ function BoardCard({ issue, live = false }) {
  * template remounts its questions empty.
  */
 function AddItem({ lines, defaultLine, onClose, onCreate, busy }) {
-  const [templateId, setTemplateId] = useState(null);
-  const [title, setTitle] = useState('');
-  const [line, setLine] = useState(defaultLine ?? '');
-  const [machine, setMachine] = useState('');
-  const [priority, setPriority] = useState(null);
-  const [answers, setAnswers] = useState({});
-  const [photos, setPhotos] = useState([]);
+  const [step, setStep] = useKept('add:step', 1);
+  const [templateId, setTemplateId] = useKept('add:templateId', null);
+  const [title, setTitle] = useKept('add:title', '');
+  const [line, setLine] = useKept('add:line', defaultLine ?? '');
+  const [machine, setMachine] = useKept('add:machine', '');
+  const [priority, setPriority] = useKept('add:priority', null);
+  const [answers, setAnswers] = useKept('add:answers', {});
+  const [photos, setPhotos] = useKept('add:photos', []);
   const template = TEMPLATES.find((t) => t.id === templateId);
-  const missing = !template
-    ? ['a template']
-    : [
-        !title.trim() && 'title',
-        !line && 'line',
-        template.machineRequired && !machine.trim() && 'machine',
-        ...template.fields.filter((f) => f.required && !String(answers[f.id] ?? '').trim()).map((f) => f.label),
-      ].filter(Boolean);
   const setAnswer = (id, value) => setAnswers((a) => ({ ...a, [id]: value }));
   const lineOptions = lines.map((l) => ({ label: l, value: l }));
   const priorityOptions = PRIORITIES.map((p) => ({ label: p, value: p }));
   const save = () => onCreate({ template: templateId, title, line, machine, priority: priority ?? template.priority, answers, photos });
-  const req = (label, required) => (required ? `${label} (required)` : label);
-  return (
-    <Section title="New item">
-          <Stack space="space.200">
-            <Text size="small" color="color.text.subtle">Every item uses a template, so each issue has the same parts in the same place.</Text>
-            <Stack space="space.100">
-              <Label labelFor="vicis-template">1. What kind of item is it? (required)</Label>
-              <RadioGroup
-                name="vicis-template"
-                options={TEMPLATES.map((t) => ({ name: 'vicis-template', value: t.id, label: `${t.name}: ${t.hint}` }))}
-                onChange={(e) => {
-                  setTemplateId(e.target.value);
-                  setAnswers({});
-                  setPriority(null);
-                }}
-              />
-            </Stack>
-            {template ? (
-              <Stack key={template.id} space="space.150">
-                <Text>
-                  <Strong>2. The {template.name} template</Strong>
+  const req = (label, required) => (required ? label : `${label} (optional)`);
+  const pick = (id) => {
+    // Another kind has other questions; the title, line and machine still hold.
+    if (id !== templateId) {
+      setAnswers({});
+      setPriority(null);
+    }
+    setTemplateId(id);
+    setStep(2);
+  };
+  const head = (
+    <Stack space="space.050">
+      <ProgressBar value={step / 3} ariaLabel={`Step ${step} of 3`} />
+      <Text size="small" color="color.text.subtle">
+        {[`Step ${step} of 3`, step > 1 && template?.name].filter(Boolean).join(' · ')}
+      </Text>
+    </Stack>
+  );
+  const cancel = (
+    <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
+      Cancel
+    </Button>
+  );
+  if (step === 1 || !template) {
+    return (
+      <Stack space="space.150">
+        {head}
+        <Heading size="small">What type of problem?</Heading>
+        <Stack space="space.100">
+          {TEMPLATES.map((t) => (
+            <Pressable key={t.id} xcss={kindButton} onClick={() => pick(t.id)}>
+              <Stack space="space.025">
+                <Strong>{t.name}</Strong>
+                <Text size="small" color="color.text.subtle">
+                  {t.short}
                 </Text>
-                <Label labelFor="vicis-item-title">{req('Short title', true)}</Label>
-                <Textfield id="vicis-item-title" maxLength={120} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
-                <Inline space="space.200" shouldWrap>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-line">{req('Line', true)}</Label>
-                    <Box xcss={{ minWidth: '180px' }}>
-                      <Select
-                        inputId="vicis-item-line"
-                        options={lineOptions}
-                        defaultValue={lineOptions.find((o) => o.value === line)}
-                        onChange={(o) => setLine(o?.value ?? '')}
-                      />
-                    </Box>
-                  </Stack>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
-                    <Textfield id="vicis-item-machine" placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
-                  </Stack>
-                  <Stack space="space.050">
-                    <Label labelFor="vicis-item-priority">Priority</Label>
-                    <Box xcss={{ minWidth: '140px' }}>
-                      <Select
-                        inputId="vicis-item-priority"
-                        options={priorityOptions}
-                        defaultValue={priorityOptions.find((o) => o.value === template.priority)}
-                        onChange={(o) => setPriority(o?.value ?? null)}
-                      />
-                    </Box>
-                  </Stack>
-                </Inline>
-                {template.fields.map((f) => (
-                  <Stack key={f.id} space="space.050">
-                    <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
-                    {f.choices ? (
-                      <Select
-                        inputId={`vicis-item-${f.id}`}
-                        options={f.choices.map((c) => ({ label: c, value: c }))}
-                        onChange={(o) => setAnswer(f.id, o?.value ?? '')}
-                      />
-                    ) : (
-                      <TextArea id={`vicis-item-${f.id}`} maxLength={1000} placeholder={`e.g. ${f.placeholder}`} onChange={(e) => setAnswer(f.id, e.target.value)} />
-                    )}
-                  </Stack>
-                ))}
               </Stack>
-            ) : null}
-            {template ? <PhotoPicker onChange={setPhotos} /> : null}
+            </Pressable>
+          ))}
+        </Stack>
+        <Inline>{cancel}</Inline>
+      </Stack>
+    );
+  }
+  const missing = (
+    step === 2
+      ? [!title.trim() && 'title', !line && 'line', template.machineRequired && !machine.trim() && 'machine']
+      : template.fields.map((f) => f.required && !String(answers[f.id] ?? '').trim() && f.label)
+  ).filter(Boolean);
+  return (
+    <Stack space="space.150">
+      {head}
+      {step === 2 ? (
+        <Stack key="where" space="space.100">
+          <Heading size="small">What and where?</Heading>
+          <Stack space="space.050">
+            <Label labelFor="vicis-item-title">Short title</Label>
+            <Textfield id="vicis-item-title" maxLength={120} defaultValue={title} placeholder={template.fields[0].placeholder} onChange={(e) => setTitle(e.target.value)} />
           </Stack>
-          <Inline space="space.100" alignBlock="center" shouldWrap>
-            {missing.length ? (
-              <Text size="small" color="color.text.subtle">
-                {`Still to fill: ${missing.join(', ')}`}
-              </Text>
-            ) : null}
-            <LoadingButton
-              appearance="primary"
-              onClick={save}
-              isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
-              isDisabled={!!busy || missing.length > 0}
-            >
-              Add item
-            </LoadingButton>
-            <Button appearance="subtle" onClick={onClose} isDisabled={!!busy}>
-              Cancel
-            </Button>
+          <Inline space="space.100">
+            <Box xcss={HALF_FIELD}>
+              <Label labelFor="vicis-item-line">Line</Label>
+              <Select inputId="vicis-item-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === line)} onChange={(o) => setLine(o?.value ?? '')} />
+            </Box>
+            <Box xcss={HALF_FIELD}>
+              <Label labelFor="vicis-item-machine">{req('Machine', template.machineRequired)}</Label>
+              <Textfield id="vicis-item-machine" defaultValue={machine} placeholder="e.g. Moulder-07" onChange={(e) => setMachine(e.target.value)} />
+            </Box>
           </Inline>
-    </Section>
+          <Stack space="space.050">
+            <Label labelFor="vicis-item-priority">Priority</Label>
+            <Select
+              inputId="vicis-item-priority"
+              options={priorityOptions}
+              defaultValue={priorityOptions.find((o) => o.value === (priority ?? template.priority))}
+              onChange={(o) => setPriority(o?.value ?? null)}
+            />
+          </Stack>
+        </Stack>
+      ) : (
+        <Stack key={`details-${template.id}`} space="space.100">
+          <Heading size="small">Details</Heading>
+          <SpeakHint />
+          {template.fields.map((f) => (
+            <Stack key={f.id} space="space.050">
+              <Label labelFor={`vicis-item-${f.id}`}>{req(f.label, f.required)}</Label>
+              {f.choices ? (
+                <Select
+                  inputId={`vicis-item-${f.id}`}
+                  options={f.choices.map((c) => ({ label: c, value: c }))}
+                  defaultValue={answers[f.id] ? { label: answers[f.id], value: answers[f.id] } : undefined}
+                  onChange={(o) => setAnswer(f.id, o?.value ?? '')}
+                />
+              ) : (
+                <TextArea
+                  id={`vicis-item-${f.id}`}
+                  minimumRows={2}
+                  maxHeight={GROWS}
+                  maxLength={1000}
+                  defaultValue={answers[f.id]}
+                  placeholder={`e.g. ${f.placeholder}`}
+                  onChange={(e) => setAnswer(f.id, e.target.value)}
+                />
+              )}
+            </Stack>
+          ))}
+          <PhotoPicker initial={photos} onChange={setPhotos} description="Up to 10 MB each." />
+        </Stack>
+      )}
+      {missing.length ? (
+        <Text size="small" color="color.text.subtle">
+          {`Still to fill: ${missing.join(', ')}`}
+        </Text>
+      ) : null}
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Button onClick={() => setStep(step - 1)} isDisabled={!!busy}>
+          Back
+        </Button>
+        {step === 2 ? (
+          <Button appearance="primary" onClick={() => setStep(3)} isDisabled={!!busy || missing.length > 0}>
+            Next
+          </Button>
+        ) : (
+          <LoadingButton
+            appearance="primary"
+            onClick={save}
+            isLoading={busy === 'createItem' || busy === 'uploadPhotos'}
+            isDisabled={!!busy || missing.length > 0}
+          >
+            Report it
+          </LoadingButton>
+        )}
+        {cancel}
+      </Inline>
+    </Stack>
+  );
+}
+
+const KIND_OPTIONS = [{ label: 'All types', value: '' }, ...Object.entries(CATEGORY_LABEL).map(([value, label]) => ({ label, value }))];
+const SORT_OPTIONS = SORTS.map((o) => ({ label: o.label, value: o.id }));
+
+/**
+ * Search, filters, sort and New report, for every line or (without `lines`) for one line on its own.
+ * `onBack` puts Back to the left of the search.
+ * UI Kit's fields keep their own value, so a filter set from elsewhere remounts this with a new `key`.
+ */
+function FindBar({ lines = null, find, onFind, by, onSort, fields, onReport, onBack = null, isDisabled, loading, start = null }) {
+  const { mobile } = useLayout();
+  const [tool, setTool] = useState(start); // mobile: 'search', 'filter' or 'sort' while its fields are open
+  const [focusKey, setFocusKey] = useState(0);
+  const showing = (t) => !mobile || tool === t;
+  const toggleTool = (t) => {
+    // Opening the search puts the cursor in it, so one tap is enough to start typing.
+    setFocusKey((k) => (t === 'search' && tool !== t ? k + 1 : 0));
+    setTool(tool === t ? null : t);
+  };
+  const lineOptions = lines ? [{ label: 'All lines', value: '' }, ...lines.map((n) => ({ label: n, value: n }))] : null;
+  const fieldsRow = (
+    <Inline space="space.100" shouldWrap={fields !== 'row'}>
+      {showing('search') ? (
+        <Box xcss={controlBox(fields, true)}>
+          <HiddenLabel htmlFor="vicis-find">{lines ? 'Search' : 'Search this line'}</HiddenLabel>
+          <Inline space="space.0" alignBlock="center">
+            <Box xcss={searchField}>
+              {/* The list follows every letter. The button puts the cursor back in the box: a new box that starts focused. */}
+              <Textfield
+                key={`find-${focusKey}`}
+                id="vicis-find"
+                autoFocus={focusKey > 0}
+                defaultValue={find.text}
+                placeholder={lines ? 'Machine, key or word' : 'Search this line'}
+                onChange={(e) => onFind({ text: e.target.value })}
+              />
+            </Box>
+            <Pressable xcss={searchButton} onClick={() => setFocusKey((k) => k + 1)}>
+              <Inline alignInline="center" alignBlock="center">
+                <Icon glyph="search" label="Search" />
+              </Inline>
+            </Pressable>
+          </Inline>
+        </Box>
+      ) : null}
+      {showing('filter') && lineOptions ? (
+        <Box xcss={controlBox(fields, false)}>
+          <HiddenLabel htmlFor="vicis-find-line">Line</HiddenLabel>
+          <Select inputId="vicis-find-line" options={lineOptions} defaultValue={lineOptions.find((o) => o.value === find.line)} onChange={(o) => onFind({ line: o?.value ?? '' })} />
+        </Box>
+      ) : null}
+      {showing('filter') ? (
+        <Box xcss={controlBox(fields, false)}>
+          <HiddenLabel htmlFor="vicis-find-kind">Type</HiddenLabel>
+          <Select inputId="vicis-find-kind" options={KIND_OPTIONS} defaultValue={KIND_OPTIONS.find((o) => o.value === find.kind)} onChange={(o) => onFind({ kind: o?.value ?? '' })} />
+        </Box>
+      ) : null}
+      {showing('sort') ? (
+        <Box xcss={controlBox(fields, false)}>
+          <HiddenLabel htmlFor="vicis-find-sort">Sort by</HiddenLabel>
+          <Select inputId="vicis-find-sort" options={SORT_OPTIONS} defaultValue={SORT_OPTIONS.find((o) => o.value === by)} onChange={(o) => onSort(o?.value ?? 'urgent')} />
+        </Box>
+      ) : null}
+    </Inline>
+  );
+  const newReport = onReport ? (
+    <Button appearance="primary" shouldFitContainer={mobile} onClick={onReport} isDisabled={isDisabled}>
+      New report
+    </Button>
+  ) : null;
+  if (!mobile) {
+    return (
+      <Inline space="space.200" alignBlock={fields === 'row' ? 'center' : 'start'} spread="space-between">
+        {/* The fields keep their place whether Back shows or not, so a search half typed stays typed. */}
+        <Box xcss={toolFields}>
+          <Inline space="space.100" alignBlock="center">
+            {onBack ? <BackButton onClick={onBack} /> : null}
+            <Box xcss={searchField}>{fieldsRow}</Box>
+          </Inline>
+        </Box>
+        {newReport}
+      </Inline>
+    );
+  }
+  // On mobile the fields wait behind three buttons; one stays lit while it is changing what's shown.
+  return (
+    <Stack space="space.100">
+      {newReport ? <Box paddingBlockEnd="space.100">{newReport}</Box> : null}
+      <Inline space="space.100" alignBlock="center" spread="space-between">
+        {onBack ? (
+          <BackButton onClick={onBack} />
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            {loading ? 'Loading…' : ''}
+          </Text>
+        )}
+        <Inline space="space.100">
+          <ToolButton on={tool === 'search' || !!find.text.trim()} onClick={() => toggleTool('search')}>
+            <Icon glyph="search" label="Search" />
+          </ToolButton>
+          <ToolButton on={tool === 'filter' || !!(find.line || find.kind)} onClick={() => toggleTool('filter')}>
+            <Icon glyph="filter" label={lines ? 'Filter by line or type' : 'Filter by type'} />
+          </ToolButton>
+          <ToolButton on={tool === 'sort' || by !== 'urgent'} onClick={() => toggleTool('sort')}>
+            <Inline space="space.0">
+              <Icon glyph="arrow-up" label="Sort" size="small" />
+              <Icon glyph="arrow-down" label="" size="small" />
+            </Inline>
+          </ToolButton>
+        </Inline>
+      </Inline>
+      {tool ? fieldsRow : null}
+    </Stack>
+  );
+}
+
+/** The cards that match, in up to four columns. A tall card, such as one with a photo, leaves no gap beside it (#248). */
+function FoundCards({ found, cards, live, showLine }) {
+  const { content } = useLayout();
+  const heightOf = (i) =>
+    cardHeight({ title: i.summary, detail: cardDetail(i, live, showLine), photo: !!i.photos?.length, before: !!i.seenBefore, also: (i.also ?? []).map((a) => a.summary) }, content / cards - 8);
+  const [max, setMax] = useState(RESULTS);
+  return (
+    <Stack space="space.200">
+      {found.length ? null : <Text>Nothing open matches. Try fewer words or another type.</Text>}
+      <Inline space="space.100" alignBlock="start">
+        {columnsOf(found.slice(0, max), cards, heightOf).map((column, k) => (
+          <Box key={k} xcss={cardCell(cards)}>
+            <Stack space="space.100">
+              {column.map((i) => (
+                <BoardCard key={i.key} issue={i} live={live} showLine={showLine} />
+              ))}
+            </Stack>
+          </Box>
+        ))}
+      </Inline>
+      {found.length > max ? (
+        <Inline>
+          <Button onClick={() => setMax(max + RESULTS)}>{`Show ${Math.min(RESULTS, found.length - max)} more`}</Button>
+        </Inline>
+      ) : null}
+    </Stack>
+  );
+}
+
+const BackButton = ({ onClick }) => (
+  <Button iconBefore="arrow-left" onClick={onClick}>
+    Back
+  </Button>
+);
+
+/** One line's problems, opened with its title or See all: its own search, type and sort. The board keeps its own. */
+function LineView({ name, line, items, machines, opened, cards, fields, onBack, onReport, isDisabled, live, loading }) {
+  const [find, setFind] = useState({ ...NO_FILTER, ...opened.find, line: '' });
+  const [by, setBy] = useState(opened.by);
+  const all = items.filter((i) => i.line === name);
+  const matching = filterItems(sortItems(all, by), find);
+  const some = !!(find.text.trim() || find.kind);
+  const names = machineNames(machines?.map(cap), Infinity); // all of them: there is room here
+  return (
+    <Stack space="space.200">
+      <FindBar find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={onReport} onBack={onBack} isDisabled={isDisabled} loading={loading} start={opened.start} />
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Strong>{names || name}</Strong>
+        {line ? <LineTag line={line} /> : null}
+        {/* In its own box: next to a Strong, a Text gets a top margin and sits lower than the row. */}
+        <Box>
+          <Text color="color.text.subtle">
+            {[names && name, some ? `${matching.length} of ${all.length} open` : `${all.length} open`].filter(Boolean).join(' · ')}
+          </Text>
+        </Box>
+      </Inline>
+      <FoundCards key={`${find.text}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={false} />
+    </Stack>
   );
 }
 
 /**
- * The Lines view: one column per production line, with the items open on it, most urgent first.
- * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
- * issue is closed.
+ * The lines in one row. With a mouse, whole columns show, and the arrows under the row (< 2 of 4 >) move
+ * it one line at a time. UI Kit can't tell the app how far something has been scrolled, so the number
+ * can only be right when the app moves the row itself. On a phone the row is swiped instead.
  */
-function LineBoard({ lines, items, machines = {}, onAdd, live = false }) {
-  const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
-  const columns = names.map((name) => ({ name, line: (lines ?? []).find((l) => l.line === name), items: items.filter((i) => i.line === name) }));
-  const loose = items.filter((i) => !i.line);
-  if (loose.length) columns.push({ name: 'No line', line: null, items: loose });
+function LaneRow({ columns, names, across, lane, height, column }) {
+  const last = across ? Math.max(0, columns.length - across) : 0;
+  const [picked, setPicked] = useState(0);
+  const at = Math.min(picked, last);
+  const pos = useEased(at);
+  if (!across) {
+    return (
+      <Box xcss={laneRow}>
+        <Inline space="space.100" alignBlock="start">
+          {columns.map((c) => column(c, lane ? laneFor(lane) : columnFor(columns.length)))}
+        </Inline>
+      </Box>
+    );
+  }
+  const step = (d) => setPicked((p) => stepIn(p, d, last + 1));
   return (
-    <Inline space="space.100" alignBlock="start">
-      {columns.map((c) => (
-        <Box key={c.name} xcss={columnFor(columns.length)}>
-          <Stack space="space.100">
-            <Inline space="space.100" alignBlock="center" spread="space-between">
-              <Inline space="space.075" alignBlock="center">
-                <Strong>{c.name}</Strong>
-                <Text color="color.text.subtle">{String(c.items.length)}</Text>
-              </Inline>
-              {c.line ? <LineTag line={c.line} /> : null}
-            </Inline>
-            {machines[c.name]?.length ? (
-              <Text size="small" color="color.text.subtle">
-                {`Machines: ${machines[c.name].map(cap).join(', ')}`}
-              </Text>
-            ) : null}
-            {c.items.length ? (
-              c.items.map((i) => <BoardCard key={i.key} issue={i} live={live} />)
-            ) : (
-              <Text size="small" color="color.text.subtle">
-                Nothing open.
-              </Text>
-            )}
-            {onAdd && c.name !== 'No line' ? (
-              <Button appearance="subtle" spacing="compact" onClick={() => onAdd(c.name)}>
-                + Add item
-              </Button>
-            ) : null}
-          </Stack>
-        </Box>
-      ))}
-    </Inline>
+    <Stack space="space.100">
+      <Box xcss={laneFrame(height)}>
+        <Inline space="space.0" alignBlock="start">
+          {columns.map((c, k) => {
+            const share = cellShare(k, pos);
+            return (
+              <Box key={c.name} xcss={laneCell(share, across, k - pos)}>
+                <Inline alignInline="end">
+                  <Box xcss={laneInner(share)}>{column(c, laneFull)}</Box>
+                </Inline>
+              </Box>
+            );
+          })}
+        </Inline>
+      </Box>
+      <Inline alignInline="end">
+        <Pager
+          at={at}
+          total={last + 1}
+          onStep={step}
+          before={`Earlier lines, showing ${names[at]} to ${names[at + across - 1]}`}
+          after={`More lines, showing ${names[at]} to ${names[at + across - 1]}`}
+        />
+      </Inline>
+    </Stack>
   );
 }
 
-function App({ onAskVicis }) {
+/**
+ * The Open problems tab: one column per production line, with the items open on it, most urgent first.
+ * Columns are lines, not stages, so cards don't move between them: an item leaves when its Jira
+ * issue is closed.
+ */
+function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false, busy = false, live = false, loading = false, asked = null }) {
+  const names = [...new Set([...(lines ?? []).map((l) => l.line), ...items.map((i) => i.line)])].filter(Boolean);
+  const { twoPanels, mobile, content, read } = useLayout();
+  const [find, setFind] = useState(NO_FILTER);
+  const [by, setBy] = useState('urgent');
+  const [bar, setBar] = useState({ n: 0, start: null }); // a new `n` remounts the search and filters
+  const [opened, setOpened] = useState(null); // { line, find, by, start }: the line whose See all is open
+  const reset = (change = {}, start = null) => {
+    setFind({ ...NO_FILTER, ...change });
+    setBar((b) => ({ n: b.n + 1, start }));
+  };
+  const finding = !!(find.text.trim() || find.line || find.kind);
+  const inLine = !!opened && names.includes(opened.line);
+  const { lane, across, cards, fields } = boardFor(twoPanels && adding ? read : content, names.length, mobile, finding || inLine);
+  const openLine = (line, more = {}) => setOpened({ line, find: {}, by, start: null, n: Date.now(), ...more });
+  // Asked for by voice (#232): the same filters, set from outside.
+  useEffect(() => {
+    if (!asked) return;
+    const start = asked.find.text ? 'search' : asked.find.kind ? 'filter' : null;
+    if (asked.find.line) return openLine(asked.find.line, { find: asked.find, start });
+    setOpened(null);
+    reset(asked.find, start);
+  }, [asked]);
+  const isDisabled = busy || adding;
+  // About how tall a column's cards are, to scroll only the columns that need it (#250).
+  const boardWidth = twoPanels && adding ? read : content;
+  const columnWidth = (across ? boardWidth / across : lane ?? boardWidth / Math.max(1, names.length)) - 16;
+  const columnHeight = (list) =>
+    list.reduce((sum, i) => sum + 8 + cardHeight({ title: i.summary, detail: cardDetail(i, live, false), photo: !!i.photos?.length, before: !!i.seenBefore, also: (i.also ?? []).map((a) => a.summary) }, columnWidth), -8);
+  const lineNamed = (name) => (lines ?? []).find((l) => l.line === name);
+  if (inLine) {
+    return (
+      <LineView
+        key={opened.n}
+        name={opened.line}
+        line={lineNamed(opened.line)}
+        items={items}
+        machines={machines[opened.line]}
+        opened={opened}
+        cards={cards}
+        fields={fields}
+        onBack={() => setOpened(null)}
+        onReport={mobile && adding ? null : () => onAdd((canAdd ?? names).includes(opened.line) ? opened.line : null)}
+        isDisabled={isDisabled}
+        live={live}
+        loading={loading}
+      />
+    );
+  }
+  const sorted = sortItems(items, by);
+  const controls = (
+    // Disabled while the form is open, so a second click can't clear what was typed.
+    <FindBar key={`bar-${bar.n}`} lines={names} find={find} onFind={(change) => setFind((f) => ({ ...f, ...change }))} by={by} onSort={setBy} fields={fields} onReport={mobile && adding ? null : () => onAdd(null)} onBack={finding ? () => reset() : null} isDisabled={isDisabled} loading={loading} start={bar.start} />
+  );
+  if (finding) {
+    const matching = filterItems(sorted, find);
+    const lineNow = find.line ? lineNamed(find.line) : null;
+    return (
+      <Stack space="space.200">
+        {controls}
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Strong>{[find.line && machineNames(machines[find.line]?.map(cap), Infinity), find.line, `${matching.length} of ${plural(items.length, 'problem')}`].filter(Boolean).join(' · ')}</Strong>
+          {lineNow ? <LineTag line={lineNow} /> : null}
+        </Inline>
+        {/* A problem reported twice is one card that names both (#225); the counts stay Jira's. */}
+        <FoundCards key={`${find.text}|${find.line}|${find.kind}`} found={groupReports(matching)} cards={cards} live={live} showLine={!find.line} />
+      </Stack>
+    );
+  }
+  const columns = names.map((name) => ({ name, line: lineNamed(name), items: sorted.filter((i) => i.line === name) })).map((c) => ({ ...c, cards: groupReports(c.items) }));
+  const column = (c, style) => (
+    <Box key={c.name} xcss={style}>
+      <Stack space="space.100">
+        {/* People know the machines, not the line numbers, so the machines are the heading (#224). It opens
+            the line, where every machine is named. */}
+        <Inline space="space.100" alignBlock="start" spread="space-between">
+          <Pressable xcss={lineTitle} onClick={() => openLine(c.name)}>
+            <Text align="start" color="color.text.subtle">
+              {/* Weight, not Strong: Strong sets its own colour. */}
+              <Text as="span" weight="bold" color="color.text.accent.blue">
+                {machineNames(machines[c.name]?.map(cap)) || c.name}
+              </Text>
+              {`\u00a0· ${[machines[c.name]?.length && c.name, `${c.items.length} open`].filter(Boolean).join(' · ')}`}
+            </Text>
+          </Pressable>
+          {c.line ? <LineTag line={c.line} /> : null}
+        </Inline>
+        {c.items.length ? (
+          <LaneCards tall={!mobile && columnHeight(columnItems(c.cards)) > LANE_H}>
+            <Stack space="space.100">
+              {columnItems(c.cards).map((i) => (
+                <BoardCard key={i.key} issue={i} live={live} />
+              ))}
+            </Stack>
+          </LaneCards>
+        ) : (
+          <Text size="small" color="color.text.subtle">
+            Nothing open.
+          </Text>
+        )}
+        {c.cards.length > columnItems(c.cards).length ? (
+          <Button shouldFitContainer onClick={() => openLine(c.name)}>
+            {`See all ${c.items.length}`}
+          </Button>
+        ) : null}
+        {twoPanels && (canAdd ?? names).includes(c.name) ? (
+          <Button appearance="subtle" spacing="compact" isDisabled={busy || adding} onClick={() => onAdd(c.name)}>
+            + New report
+          </Button>
+        ) : null}
+      </Stack>
+    </Box>
+  );
+  return (
+    <Stack space="space.200">
+      {controls}
+      <LaneRow columns={columns} names={names} across={across} lane={lane} height={columns.some((c) => columnItems(c.cards).length * 130 > LANE_H) ? LANE_H + 150 : 0} column={column} />
+    </Stack>
+  );
+}
+
+function App({ onAskVicis, onSpeak }) {
+  const { shortTabs, twoPanels, part: partWidth } = useLayout();
+  const settingsSaver = useRef(null); // the settings form's save, for the button beside it
+  const [cardKey, setCardKey] = useState(null); // the Must know card on show, on a computer (#249)
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
   const [error, setError] = useState(null); // { message, retry }
-  const [busy, setBusy] = useState(null); // name of the call in flight
+  const [calls, setCalls] = useState([]); // names of the calls in flight
+  const busy = busyWith(calls);
+  const begin = (name) => setCalls((c) => beginCall(c, name));
+  const end = (name) => setCalls((c) => endCall(c, name));
+  const [savedAt, setSavedAt] = useState(null); // when Plant settings were last saved here
   const [rovoReady, setRovoReady] = useState(null); // null until known
   const [progress, setProgress] = useState(null); // demo setup step, in words
   const [refreshing, setRefreshing] = useState(false); // a stale handover being rebuilt behind the board
+  const [speaking, setSpeaking] = useState(false); // the voice popup (#232)
+  const latest = useRef({}); // the board as last drawn, for answers that arrive later
+  latest.current = { data, calls, speaking };
+  const [spoken, setSpoken] = useState([]); // what it did before it closed itself
+  const [tabAt, setTabAt] = useState(null); // the tab on show, once one was picked
+  const [asked, setAsked] = useState(null); // { find }: what voice asked the Problems tab to show
+  const problemSaid = useRef(null); // the last error in words, for the voice popup
   const saving = useRef({}); // the read tick being saved, so the next one waits for it
-  const [adding, setAdding] = useState(null); // { line, n }: the line to start Add an item on; n remounts the form
+  const [adding, setAddingNow] = useState(null); // { line, n }: the line to start Add an item on; n remounts the form
+  // Opening or closing the form starts it clean: its kept answers and photos go.
+  const setAdding = (next) => {
+    kept.forget('add:');
+    setAddingNow(next);
+  };
   const [added, setAdded] = useState(null); // the item just added, for a confirmation with its link
-
-  const setupDemo = async () => {
-    setBusy('demoSetup');
+  // The next thing someone does ends the messages about the last one.
+  const startFresh = () => {
     setError(null);
+    setSpoken([]);
+  };
+
+  const setupDemo = async (button) => {
+    begin('demoSetup');
+    startFresh();
     try {
       setProgress('Creating the project…');
       // The plant adopts the browser's time zone on first setup, so the story lands on the
@@ -2313,7 +2260,9 @@ function App({ onAskVicis }) {
       const pages = await invoke('demoSetup', { step: 'confluence' });
       setProgress('Building the handover…');
       await invoke('demoSetup', { step: 'finish', shiftKey: first.shiftKey, issueIds });
-      setData(await invoke('getBoard'));
+      const board = await invoke('getBoard');
+      // The board doesn't count the demo issues, so Settings would lose its Reset button until a reload (#200).
+      setData((d) => ({ ...board, setup: { ...(board.setup ?? d?.setup), projectExists: true, seedCount: issueIds.length, used: true } }));
       if (pages?.error) {
         setError({
           title: 'Demo ready, without the Confluence pages',
@@ -2323,40 +2272,89 @@ function App({ onAskVicis }) {
         });
       }
     } catch (err) {
-      // No separate "Try again": the Set up demo data button right below does that.
-      setError({ message: setupProblem(err), retry: null });
+      // No separate "Try again": the button that started it does that.
+      setError({ message: setupProblem(err, button), retry: null });
     } finally {
-      setBusy(null);
+      end('demoSetup');
       setProgress(null);
     }
   };
 
-  const run = async (name, payload, label) => {
-    setBusy(name);
-    setError(null);
+  /**
+   * `form`: the call comes from a form that stays open on failure, so its own button is the retry.
+   * `behind`: nobody clicked for it, so it leaves the message on show alone (#261).
+   * `call`: what to do, where it is more than the one call.
+   */
+  const run = async (name, payload, label, { form = false, behind = false, call = () => invoke(name, payload) } = {}) => {
+    begin(name);
+    if (!behind) startFresh();
     try {
-      return await invoke(name, payload);
+      return await call();
     } catch (err) {
       const message = friendly(label, err);
+      const raw = String(err?.message ?? '');
       // Retrying can't fix a refused permission or a bad input.
-      const retry = userMessage(String(err?.message ?? '')) ? null : () => run(name, payload, label).then(apply(name));
-      setError({ message, retry });
+      const retry = form || userMessage(raw) ? null : () => run(name, payload, label, { call }).then(apply(name, payload));
+      problemSaid.current = message;
+      const problem = { message, retry, from: name };
+      setError((e) => (behind && e && e.from !== name ? e : problem));
+      // The Must know list or the turn changed elsewhere: show it as it is now, or there is no way on.
+      if (boardIsBehind(raw)) {
+        const board = await invoke('getBoard').catch(() => null);
+        if (board?.brief) {
+          setCardKey(null); // open on the first card not read yet
+          showBoard(board);
+        }
+      }
       return null;
     } finally {
-      setBusy(null);
+      end(name);
     }
   };
 
+  const NEW_SHIFT = { title: 'The shift has changed', message: 'Read this handover, then take the turn.', retry: null };
+  /**
+   * The whole board, read again. What the person was doing stays: the tab, and a draft not posted yet. A new
+   * shift's handover starts unread, and says so to someone who was reading the last one, or with `say`.
+   */
+  const showBoard = (result, { say = false } = {}) => {
+    const before = latest.current.data;
+    const newShift = !!before?.brief && !!result.brief && result.brief.shift.key !== before.brief.shift.key;
+    // This shift so far still holds, unless the shift or Plant settings changed.
+    const same = !newShift && JSON.stringify(result.settings) === JSON.stringify(before?.settings);
+    setData((d) => ({
+      ...result,
+      setup: result.setup ?? d?.setup ?? null,
+      draft: d?.draft ?? null,
+      focus: d?.focus ?? result.focus,
+      ...(same && d?.current ? { current: d.current } : {}),
+    }));
+    if (newShift) {
+      setCardKey(null);
+      setSpoken([]);
+      setAutoTranslated(false);
+      if (say || (before.myReads?.length && !before.brief.acknowledgement)) setError(NEW_SHIFT);
+      if (before.current) readAgain();
+    }
+    if (result.stale && result.brief) refresh(result.brief.shift.key);
+  };
+
   // What to do with each call's result, so a retry lands in the same place.
-  const apply = (name) => (result) => {
+  const apply = (name, payload) => (result) => {
     if (!result) return;
-    if (name === 'acknowledge') {
-      setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: result } } : d));
+    // An answer about a handover that is no longer on screen changes nothing on it.
+    const onShown = (change) => setData((d) => (d?.brief?.shift.key === payload.shiftKey ? change(d) : d));
+    if (result.board) {
+      showBoard(result.board, { say: name === 'acknowledge' });
+    } else if (name === 'acknowledge') {
+      onShown((d) => ({ ...d, brief: { ...d.brief, acknowledgement: result } }));
     } else if (name === 'giveBackTurn') {
-      if (result.undone) setData((d) => (d ? { ...d, brief: { ...d.brief, acknowledgement: null } } : d));
+      // `undone: false` is a turn already given back on another screen: nobody has it either way.
+      onShown((d) => ({ ...d, brief: { ...d.brief, acknowledgement: null } }));
+    } else if (name === 'markRead') {
+      onShown((d) => ({ ...d, myReads: result.myReads }));
     } else if (name === 'getBoard') {
-      setData(result);
-      if (result.stale && result.brief) refresh(result.brief.shift.key);
+      showBoard(result);
     } else {
       // regenerate / saveSettings / leaveNote return only what changed.
       setData((d) => ({ ...d, ...result }));
@@ -2364,6 +2362,33 @@ function App({ onAskVicis }) {
   };
 
   const load = () => run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+
+  /** This shift so far, read again behind whatever the person is doing. */
+  const readAgain = async () => {
+    const result = await run('currentShift', undefined, 'loading this shift', { behind: true });
+    apply('currentShift')(result);
+    if (result) setError((e) => (e?.from === 'currentShift' ? null : e));
+  };
+
+  // A board left open over a shift change (#261): once a minute it looks at the plant's clock, and only
+  // reads the board again when a newer handover is due. Quiet: if that fails, the next look tries again.
+  const lookedAt = useRef(0);
+  const lookForNewShift = useRef(null);
+  lookForNewShift.current = async () => {
+    const free = () => !latest.current.calls.length && !latest.current.speaking;
+    if (!free() || !handoverIsOld(data?.brief?.shift.key, data?.settings)) return;
+    // This computer's clock can be ahead of the server's: then not every minute.
+    if (Date.now() - lookedAt.current < 5 * 60 * 1000) return;
+    const board = await invoke('getBoard').catch(() => null);
+    if (!board) return;
+    if (board.brief?.shift.key === latest.current.data?.brief?.shift.key) lookedAt.current = Date.now();
+    // Something started in the meantime: the next look takes it up, so no answer lands on the wrong shift.
+    else if (board.brief && free()) showBoard(board);
+  };
+  useEffect(() => {
+    const timer = setInterval(() => lookForNewShift.current(), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // The board shows the stored handover at once; a stale one is rebuilt here without blocking
   // anything (#87). If the rebuild fails the stored handover stays, with its own "Updated" time.
@@ -2393,7 +2418,7 @@ function App({ onAskVicis }) {
   const focus = data?.focus;
   const hasBrief = !!data?.brief;
   useEffect(() => {
-    if (focus === 'end' && hasBrief) run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
+    if (focus === 'end' && hasBrief) readAgain();
   }, [focus, hasBrief]);
 
   const shiftName = data?.brief?.shift?.name;
@@ -2413,6 +2438,11 @@ function App({ onAskVicis }) {
     };
     onAskVicis(() => ask);
   }, [rovoReady, shiftName]);
+
+  const canSpeak = hasBrief && !data?.needsSetup;
+  useEffect(() => {
+    onSpeak(canSpeak ? () => () => setSpeaking(true) : null);
+  }, [canSpeak]);
 
   // A reader who picked a language sees the notes in it without pressing Translate each visit.
   // Once per shift and language the server asks the AI; after that it comes from its cache.
@@ -2530,7 +2560,7 @@ function App({ onAskVicis }) {
           projectKey={setup?.projectKey ?? 'PLANT'}
           projectExists={setup?.projectExists ?? !data.needsSetup}
           isAdmin={isAdmin}
-          onStart={setupDemo}
+          onStart={() => setupDemo('Set up demo data')}
           progress={progress}
           busy={busy}
         />
@@ -2540,32 +2570,69 @@ function App({ onAskVicis }) {
 
   const { clock } = data;
 
-  const acknowledge = () =>
-    run('acknowledge', { shiftKey: brief.shift.key }, 'taking the turn').then(apply('acknowledge'));
+  const shiftKey = brief.shift.key;
+  // `{ board }` instead of an answer: the shift has changed, so the new handover comes up first (#261).
+  const newer = async () => {
+    const board = await invoke('getBoard');
+    return board.brief?.shift.key === shiftKey ? null : { board };
+  };
+  /** The server's answer, already on the board. Only the handover that just ended is ever signed. */
+  const takeTurn = async () => {
+    const payload = { shiftKey };
+    const result = await run('acknowledge', payload, 'taking the turn', { call: async () => (await newer()) ?? invoke('acknowledge', payload) });
+    apply('acknowledge', payload)(result);
+    return result;
+  };
+  const acknowledge = () => {
+    takeTurn();
+  };
   const loadCurrent = () => run('currentShift', undefined, 'loading this shift').then(apply('currentShift'));
-  const giveBack = () =>
-    run('giveBackTurn', { shiftKey: brief.shift.key }, 'giving back the turn').then(apply('giveBackTurn'));
-  const regenerate = () => run('regenerate', undefined, 'checking Jira again').then(apply('regenerate'));
+  const giveBack = async () => {
+    const result = await run('giveBackTurn', { shiftKey }, 'giving back the turn');
+    apply('giveBackTurn', { shiftKey })(result);
+    return result;
+  };
+  const regenerate = async () => {
+    const result = await run('regenerate', undefined, 'checking Jira again', {
+      call: async () => {
+        const made = await invoke('regenerate');
+        // Another shift's handover comes with its own ticks, comments and turn.
+        return made.brief.shift.key === shiftKey ? made : { board: await invoke('getBoard') };
+      },
+    });
+    apply('regenerate')(result);
+    return result;
+  };
   // Photos go straight from the browser to the Jira issue, as the person (#169).
   const addPhotos = async (issueKey, photos) => {
     if (!photos?.length) return { saved: 0, failed: [] };
-    setBusy('uploadPhotos');
+    begin('uploadPhotos');
     try {
       const result = await uploadPhotos(issueKey, photos);
+      // Jira hides attachments below the text, so the report shows them as well. They are saved either way.
+      if (result.saved) await invoke('showPhotos', { issueKey }).catch((err) => console.warn('Vicis Works: photos not shown in the report', err?.message ?? err));
       if (result.failed.length) {
         setError({ message: `${plural(result.failed.length, 'photo')} couldn't be added to ${issueKey}. Add ${result.failed.length === 1 ? 'it' : 'them'} on the Jira issue instead.` });
       }
       return result;
     } finally {
-      setBusy(null);
+      end('uploadPhotos');
     }
   };
   const saveNote = async ({ photos = [], ...note }) => {
-    const result = await run('leaveNote', note, 'saving the comment');
-    if (result) setData((d) => ({ ...d, myNotes: result.myNotes, ...(note.drafted ? { draft: null } : {}) }));
+    const result = await run('leaveNote', note, 'saving the comment', { form: true });
+    if (result) {
+      setData((d) => ({
+        ...d,
+        myNotes: result.myNotes,
+        ...(note.drafted ? { draft: null } : {}),
+        // Early in a shift it goes with the handover on screen, so it is under Comments there too.
+        brief: result.shift === d.brief.shift.label ? { ...d.brief, notes: result.myNotes } : d.brief,
+      }));
+    }
     if (result && note.issueKey) await addPhotos(note.issueKey, photos);
     // The note is now the latest update on that issue, so "This shift so far" changes.
-    if (result && note.issueKey) loadCurrent();
+    if (result && note.issueKey) readAgain();
     return !!result;
   };
   const removeNote = async (note) => {
@@ -2580,34 +2647,39 @@ function App({ onAskVicis }) {
   };
   // Draft handover (#106): each new draft gets its own time, so the text box starts from it.
   const draftNote = () =>
-    run('draftHandover', undefined, 'drafting the handover').then((result) =>
+    run('draftHandover', undefined, 'drafting the handover', { form: true }).then((result) =>
       apply('draftHandover')(result && { draft: { ...result.draft, at: Date.now() }, ai: result.ai }),
     );
   const postDraft = (text) => saveNote({ text, drafted: true });
   const tidyNote = async (note) => {
-    const result = await run('tidyNote', note, 'tidying the comment');
+    const result = await run('tidyNote', note, 'tidying the comment', { form: true });
     if (!result) return null;
     setData((d) => ({ ...d, ai: result.ai }));
     return result.tidy;
   };
   const translate = async (language) => {
-    const result = await run('translateNotes', { language }, 'translating the comments');
+    const result = await run('translateNotes', { language }, 'translating the comments', { form: true });
     if (result) setData((d) => ({ ...d, translation: result.translation, myLanguage: result.myLanguage, ai: result.ai ?? d.ai }));
   };
   const discardDraft = () => setData((d) => ({ ...d, draft: null }));
-  const createItem = async ({ photos = [], ...item }) => {
-    const result = await run('createItem', item, 'adding the item');
-    if (!result) return;
+  /** `keepForm`: said by voice, so a report half typed on the board stays open. */
+  const createItem = async ({ photos = [], ...item }, { keepForm = false } = {}) => {
+    const result = await run('createItem', item, 'reporting the problem', { form: true });
+    if (!result) return null;
     const { saved } = await addPhotos(result.key, photos);
-    setAdding(null);
+    if (!keepForm) setAdding(null);
     setAdded({ ...result, photos: saved });
-    // The Lines view is live, so the new card shows once this shift is read again.
-    loadCurrent();
+    // The Open problems tab is live, so the new card shows once this shift is read again.
+    readAgain();
+    return result;
   };
   const saveSettings = async (settings) => {
-    const result = await run('saveSettings', settings, 'saving Plant settings');
+    setSavedAt(null);
+    const result = await run('saveSettings', settings, 'saving Plant settings', { form: true });
     // New time zone or project: load the board again (the server has already rebuilt the handover).
-    if (result) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+    if (!result) return;
+    setSavedAt(Date.now());
+    await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
   };
 
 
@@ -2622,21 +2694,25 @@ function App({ onAskVicis }) {
   const toggleRead = async (issueKey, read) => {
     // Tick at once; the server's answer then becomes the truth (or the tick is undone on failure).
     const flip = (on) => (d) => {
+      if (d.brief.shift.key !== shiftKey) return d;
       const keys = new Set(d.myReads ?? []);
       if (on) keys.add(issueKey);
       else keys.delete(issueKey);
       return { ...d, myReads: [...keys] };
     };
+    // Here and not when the save starts: a tick waiting its turn must not clear why the one before it failed.
+    startFresh();
     setData(flip(read));
     // One save at a time (#187): each save rewrites the whole list, so two at once could lose a tick.
     // The server's list is shown only after the last one, so a tick still waiting is not undone.
     const save = (saving.current.last ?? Promise.resolve()).then(() =>
-      run('markRead', { shiftKey: brief.shift.key, issueKey, read }, 'saving the tick'),
+      run('markRead', { shiftKey, issueKey, read }, 'saving the tick', { behind: true }),
     );
     saving.current.last = save;
     const result = await save;
     if (!result) setData(flip(!read));
-    else if (saving.current.last === save) setData((d) => ({ ...d, myReads: result.myReads }));
+    else if (saving.current.last === save) apply('markRead', { shiftKey })(result);
+    return !!result;
   };
 
   // Every open item once, in the board's order: Must know first, then the rest.
@@ -2646,56 +2722,94 @@ function App({ onAskVicis }) {
   );
   const closed = brief.resolvedThisShift ?? [];
 
-  // The Lines view shows the floor as it is now (this shift so far) once that has loaded; until
+  // The Open problems tab shows the floor as it is now (this shift so far) once that has loaded; until
   // then, as it was handed over.
   const live = data.current;
   const lineItems = live ? live.open ?? [] : openItems;
   const lineStatus = live ? live.lines : brief.lines;
-  const plantLines = (data.settings?.lines?.length ? data.settings.lines : (brief.lines ?? []).map((l) => l.line)).filter(
-    (n) => n && n !== 'Unassigned',
-  );
-  // Which machines each line has, from every item seen on it: answers "what is Line 3?".
+  // The lines in Plant settings, and any other line with an open problem.
+  const plantLines = [...new Set([...(data.settings?.lines ?? []), ...(lineStatus ?? []).map((l) => l.line)])].filter((n) => n && n !== 'No line');
+  // The machines that head each column: those with an open problem, the most urgent one first. A line
+  // with nothing open shows the machines just fixed on it.
   const machines = {};
-  for (const i of [...openItems, ...closed, ...(live?.open ?? []), ...(live?.resolvedThisShift ?? [])]) {
-    if (!i.line || !i.machine) continue;
-    machines[i.line] = [...new Set([...(machines[i.line] ?? []), i.machine])].sort();
-  }
-  // Add item opens the form on the right of Lines; "+ Add item" on a column starts it on that line.
+  const addMachines = (list, skip = {}) => {
+    for (const i of list) {
+      if (!i.line || i.line === 'No line' || !i.machine || skip[i.line]) continue;
+      if (!machines[i.line]?.includes(i.machine)) (machines[i.line] ??= []).push(i.machine);
+    }
+  };
+  addMachines(sortItems(lineItems));
+  addMachines([...closed, ...(live?.resolvedThisShift ?? [])], { ...machines });
+  // New report opens the form on the right; "+ New report" on a column starts it on that line.
   const openAdd = (line) => {
     setAdded(null);
     setAdding({ line, n: Date.now() });
   };
 
+  // Must know goes in the right panel, above Take the turn (#249). With nothing else to read on the left
+  // (no photos, comments or fixes), it stays there, so half the page isn't empty.
+  const leftHasMore = !!brief.notes?.length || !!closed.length || [...openItems, ...closed].some((i) => i.photos?.length);
+  const cardsRight = twoPanels && leftHasMore;
+  const mustKnowPart = (
+    <Stack space="space.150">
+      {mustKnow.length && twoPanels ? null : <Heading size="medium">Must know</Heading>}
+      {mustKnow.length && twoPanels ? (
+        // On a computer, one card at a time (#249); on a phone, the list that scrolls.
+        <MustKnowCards items={mustKnow} reads={myReads} cardKey={cardKey} onCard={setCardKey} onToggle={taken ? null : toggleRead} />
+      ) : mustKnow.length ? (
+        mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
+      ) : (
+        <Text>Nothing open. A quiet shift.</Text>
+      )}
+      {/* Below the photos, the person's part is out of sight, so the same button follows the last tick (#208). */}
+      {!cardsRight && !taken && mustKnow.length && readCount >= mustKnow.length ? (
+        <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
+          Take the turn
+        </LoadingButton>
+      ) : null}
+      {!cardsRight && taken && mustKnow.length ? (
+        <Text>
+          <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
+        </Text>
+      ) : null}
+      {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
+    </Stack>
+  );
+
+  // Settings: the form on the left, every button in one box on the right. Someone with nothing to fill in
+  // gets the box on the left, so it isn't alone beside an empty page.
+  const canSet = !!(isAdmin && data.settings);
+  const settingsLeft = canSet || rovoReady === false;
+  const settingsActions = (
+    <SettingsActions
+      brief={brief}
+      clock={clock}
+      timeZone={tz}
+      isAdmin={canSet}
+      canSave={canSet && twoPanels}
+      seedCount={canSet ? data.setup?.seedCount ?? 0 : 0}
+      onSave={() => settingsSaver.current?.()}
+      savedAt={savedAt}
+      onRefresh={regenerate}
+      onReset={() => setupDemo('Reset demo story')}
+      busy={busy}
+      progress={progress}
+    />
+  );
+
   const tabs = [
     {
       id: 'start',
       label: taken || !mustKnow.length ? 'Start of shift' : `Start of shift (${readCount}/${mustKnow.length})`,
+      // Four full names don't fit across a narrow window.
+      short: taken || !mustKnow.length ? 'Start' : `Start (${readCount}/${mustKnow.length})`,
       panel: (
         <TwoPanel
-          actLabel="Your part"
-          read={
-            <Stack space="space.300">
-              <PhotoSection issues={[...openItems, ...closed]} />
-              <Stack space="space.150">
-                <Heading size="medium">Must know</Heading>
-                {mustKnow.length ? (
-                  mustKnow.map((i, n) => <MustKnowItem key={i.key} issue={i} rank={n + 1} checked={myReads.has(i.key)} onToggle={taken ? null : toggleRead} />)
-                ) : (
-                  <Text>Nothing open. A quiet shift.</Text>
-                )}
-                {/* The right panel is out of sight down here, so the same button follows the last tick (#208). */}
-                {!taken && mustKnow.length && readCount >= mustKnow.length ? (
-                  <LoadingButton appearance="primary" shouldFitContainer onClick={acknowledge} isLoading={busy === 'acknowledge'} isDisabled={!!busy}>
-                    Take the turn
-                  </LoadingButton>
-                ) : null}
-                {taken && mustKnow.length ? (
-                  <Text>
-                    <Strong>{data.me && brief.acknowledgement?.accountId === data.me ? "You're in charge. Have a good shift." : 'Turn taken.'}</Strong>
-                  </Text>
-                ) : null}
-                {brief.limitNote ? <Text size="small" color="color.text.subtle">{brief.limitNote}</Text> : null}
-              </Stack>
+          photos={<PhotoSection issues={[...openItems, ...closed]} />}
+          above={cardsRight ? mustKnowPart : null}
+          read={cardsRight ? null : mustKnowPart}
+          more={
+            <>
               <HandoverNotes
                 notes={brief.notes}
                 timeZone={tz}
@@ -2717,7 +2831,7 @@ function App({ onAskVicis }) {
                   ))}
                 </Section>
               ) : null}
-            </Stack>
+            </>
           }
           act={
             <Stack space="space.200">
@@ -2748,19 +2862,21 @@ function App({ onAskVicis }) {
     },
     {
       id: 'lines',
-      label: `Lines (${lineItems.length})`,
+      label: `Open problems (${lineItems.length})`,
+      short: `Problems (${lineItems.length})`,
       panel: (
         <TwoPanel
-          readLabel="Right now"
-          actLabel="Your part"
+          actLabel="New report"
           read={
-            <Stack space="space.200">
-              <Stack space="space.050">
-                <Text>One column per production line, most urgent first.</Text>
-                <Text size="small" color="color.text.subtle">
-                  {live ? `Live, ${formatTime(new Date().toISOString(), tz)}` : 'Loading…'}
-                </Text>
-              </Stack>
+            <Stack space="space.150">
+              {added ? (
+                <SectionMessage appearance="success" title="Added">
+                  <Text>
+                    <IssueLink inText issueKey={added.key} url={added.url} />{' '}
+                    {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
+                  </Text>
+                </SectionMessage>
+              ) : null}
               {!live && brief.storedTrim?.dropped ? (
                 <Text size="small" color="color.text.subtle">
                   {`${brief.storedTrim.dropped} lower-ranked items are not in the saved handover (it was too big to keep whole). They appear here once the live view loads.`}
@@ -2769,34 +2885,20 @@ function App({ onAskVicis }) {
               {(live ?? brief).limitNote ? (
                 <Text size="small" color="color.text.subtle">{(live ?? brief).limitNote}</Text>
               ) : null}
-              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} onAdd={(line) => openAdd(line)} />
+              <LineBoard lines={lineStatus} items={lineItems} machines={machines} live={!!live} canAdd={plantLines} onAdd={openAdd} adding={!!adding} busy={!!busy} loading={!live && calls.includes('currentShift')} asked={asked} />
             </Stack>
           }
           act={
-            <Stack space="space.200">
-              {added ? (
-                <SectionMessage appearance="success" title="Added">
-                  <Text>
-                    <IssueLink issueKey={added.key} url={added.url} />{' '}
-                    {`${added.title} is on ${added.line}${added.photos ? `, with ${plural(added.photos, 'photo')}` : ''}. It will be in the next handover.`}
-                  </Text>
-                </SectionMessage>
-              ) : null}
-              {adding ? (
-                <AddItem
-                  key={`add-${adding?.n ?? 0}`}
-                  lines={plantLines}
-                  defaultLine={adding?.line ?? null}
-                  onClose={() => setAdding(null)}
-                  onCreate={createItem}
-                  busy={busy}
-                />
-              ) : (
-                <Button appearance="primary" shouldFitContainer onClick={() => openAdd(null)} isDisabled={!!busy}>
-                  Add item
-                </Button>
-              )}
-            </Stack>
+            adding ? (
+              <AddItem
+                key={`add-${adding.n}`}
+                lines={plantLines}
+                defaultLine={adding.line ?? null}
+                onClose={() => setAdding(null)}
+                onCreate={createItem}
+                busy={busy}
+              />
+            ) : null
           }
         />
       ),
@@ -2804,15 +2906,16 @@ function App({ onAskVicis }) {
     {
       id: 'end',
       label: 'End of shift',
+      short: 'End',
       panel: (
         <TwoPanel
-          actLabel="Your part"
-          read={
-            <Stack space="space.300">
+          photos={
               <PhotoSection
                 issues={data.current ? [...(data.current.mustKnow ?? []), ...(data.current.open ?? []), ...(data.current.resolvedThisShift ?? [])] : [...openItems, ...closed]}
               />
-              <ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />
+          }
+          read={<ShiftSoFar current={data.current} onLoad={loadCurrent} busy={busy} />}
+          more={
               <LeftForNext
                 notes={data.myNotes}
                 timeZone={tz}
@@ -2822,7 +2925,6 @@ function App({ onAskVicis }) {
                 onRemove={removeNote}
                 busy={busy}
               />
-            </Stack>
           }
           act={
             <Stack space="space.200">
@@ -2849,38 +2951,21 @@ function App({ onAskVicis }) {
       label: 'Settings',
       panel: (
         <TwoPanel
-          actLabel="Your part"
           read={
             <Stack space="space.300">
-              {isAdmin && data.settings ? (
+              {settingsLeft ? null : <Box xcss={partPane(partWidth)}>{settingsActions}</Box>}
+              {canSet ? (
                 <PlantSettings
                   settings={data.settings}
                   clock={clock}
                   ai={data.ai}
-                  seedCount={data.setup?.seedCount ?? 0}
                   onSave={saveSettings}
-                  onReset={setupDemo}
+                  saver={settingsSaver}
                   busy={busy}
                   progress={progress}
+                  savedAt={savedAt}
                 />
               ) : null}
-              {isAdmin ? <SignoffHistory timeZone={tz} /> : null}
-              <Section title="Saved handovers">
-                <Text>
-                  Each handover is saved as a Confluence page when its shift ends.
-                </Text>
-                {brief.confluenceUrl ? (
-                  <Inline>
-                    <LinkButton href={brief.confluenceUrl} target="_blank">
-                      {`See the saved copy for the ${brief.shift.name.toLowerCase()} shift`}
-                    </LinkButton>
-                  </Inline>
-                ) : (
-                  <Text size="small" color="color.text.subtle">
-                    No saved copy for this shift yet. If none ever appear, ask a Jira admin to install Vicis Works in Confluence.
-                  </Text>
-                )}
-              </Section>
               {rovoReady === false ? (
                 <Section title="Ask Vicis">
                   <Text>
@@ -2891,35 +2976,103 @@ function App({ onAskVicis }) {
               ) : null}
             </Stack>
           }
-          act={
-            <Stack space="space.200">
-              <Section title="Up to date">
-                <Text>
-                  {`Last checked Jira: ${formatTime(brief.generatedAt, tz)}, plant time (${clock.zone}).`}
-                </Text>
-                <Inline>
-                  <LoadingButton onClick={regenerate} isLoading={busy === 'regenerate'} isDisabled={!!busy}>
-                    Check Jira again
-                  </LoadingButton>
-                </Inline>
-              </Section>
-              {isAdmin && data.settings ? null : (
-                <Text size="small" color="color.text.subtle">
-                  The plant's time zone, shifts and lines are set by a Jira admin, in this tab.
-                </Text>
-              )}
-            </Stack>
-          }
+          act={settingsLeft ? settingsActions : null}
         />
       ),
     },
   ];
 
+  const startTab = data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0;
+  const openTab = (index) => {
+    setTabAt(index);
+    // End of shift and Open problems both show this shift so far: read it again when it's over a minute old.
+    if (['end', 'lines'].includes(tabs[index]?.id) && !calls.includes('currentShift') && !(Date.now() - new Date(data.current?.generatedAt ?? 0) < 60000)) readAgain();
+    // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
+    if (tabs[index]?.id === 'end') readNotes();
+    // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
+    if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
+      invoke('setupStatus')
+        .then((r) => setData((d) => ({ ...d, setup: r.setup })))
+        .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
+    }
+  };
+  const openTabId = (id) => openTab(tabs.findIndex((t) => t.id === id));
+
+  // ── Voice (#232): the popup's rules read this, and each thing said is done by the same functions
+  // the buttons use, so Jira's permissions and the read-and-sign check apply in the same way. ──
+  const speakItems = [...new Map([...lineItems, ...openItems].map((i) => [i.key, i])).values()];
+  const mine = taken && !!data.me && brief.acknowledgement?.accountId === data.me;
+  const voiceBoard = {
+    projectKey: data.settings?.projectKey ?? mustKnow[0]?.key?.replace(/-\d+$/, '') ?? speakItems[0]?.key?.replace(/-\d+$/, '') ?? 'PLANT',
+    items: speakItems.map((i) => ({ key: i.key, summary: i.summary, machine: i.machine ?? '', line: i.line ?? '' })),
+    machines: [...new Set(speakItems.map((i) => i.machine).filter(Boolean))],
+    lines: plantLines,
+    mustKnow: mustKnow.map((i) => i.key),
+    reads: [...myReads],
+    taken,
+    mine,
+    canAsk: !!rovoReady,
+  };
+  const VOICE = {
+    comment: async (a) => (await saveNote({ text: a.text, issueKey: a.issueKey })) && `Comment added to ${a.issueKey}.`,
+    note: async (a) => (await saveNote({ text: a.text })) && 'Comment saved for the next shift.',
+    report: async (a) => {
+      const made = await createItem(a.report, { keepForm: true });
+      return made && `${made.key} reported on ${made.line}.`;
+    },
+    read: async (a) => (await toggleRead(a.issueKey, true)) && `${a.issueKey} marked as read.`,
+    turn: async () => {
+      const result = await takeTurn();
+      if (result?.board) return { ok: false, message: `${NEW_SHIFT.title}. ${NEW_SHIFT.message}` };
+      return result && turnSaid(result, data.me);
+    },
+    back: async () => {
+      const result = await giveBack();
+      return result && backSaid(result);
+    },
+    refresh: async () => (await regenerate()) && 'Jira checked again.',
+    show: (a) => {
+      openTabId('lines');
+      setAsked({ find: a.find });
+      return 'Shown on Open problems.';
+    },
+    tab: (a) => {
+      openTabId(a.tab);
+      return 'Opened.';
+    },
+    draft: () => {
+      openTabId('end');
+      // A draft someone has changed is theirs: a new one would replace their words.
+      if (data.draft && kept.get(`draft:${data.draft.at}`, data.draft.text) !== data.draft.text) {
+        return { ok: false, message: 'You have a draft on End of shift. Post or discard it first.' };
+      }
+      draftNote();
+      return 'The draft opens on End of shift.';
+    },
+    ask: async (a) => {
+      setWatchNotesUntil(Date.now() + 15 * 60 * 1000);
+      await rovo.open({ ...VICIS, prompt: a.text });
+      return 'Vicis opens beside the board.';
+    },
+  };
+  const voiceDo = async (action) => {
+    problemSaid.current = null;
+    try {
+      const said = await VOICE[action?.kind]?.(action);
+      if (said) return typeof said === 'string' ? { ok: true, message: said } : said;
+    } catch (err) {
+      problemSaid.current = friendly('doing what was said', err);
+    }
+    // The popup shows the problem, so the board doesn't show it a second time.
+    setError(null);
+    return { ok: false, message: problemSaid.current ?? "That didn't work. Try again, or do it on the board." };
+  };
+
   return (
     <Stack space="space.300">
       <Inline space="space.100" alignBlock="center" shouldWrap>
         <Text>
-          Handed over from the <Strong>{brief.shift.label}</Strong>
+          Handed over from the <Strong>{whole(brief.shift.label)}</Strong>
         </Text>
         {counts.safety ? <Lozenge appearance="removed">{plural(counts.safety, 'safety issue')}</Lozenge> : null}
       </Inline>
@@ -2934,28 +3087,36 @@ function App({ onAskVicis }) {
 
       {problem}
 
+      {spoken.length ? (
+        <SectionMessage appearance="success" title="Done">
+          {spoken.map((m, i) => (
+            <Text key={i}>{m}</Text>
+          ))}
+        </SectionMessage>
+      ) : null}
+
+      {speaking ? (
+        <VoicePopup
+          board={voiceBoard}
+          onDo={voiceDo}
+          onClose={(did) => {
+            setSpeaking(false);
+            setSpoken(did);
+          }}
+        />
+      ) : null}
+
       {/* Views of the same handover, one per job, instead of one long page. Panels stay mounted,
           so a half-written note survives a look at the board. */}
       <Tabs
         id="vicis-views"
         shouldUnmountTabPanelOnChange={false}
-        defaultSelected={data.focus === 'end' ? Math.max(0, tabs.findIndex((t) => t.id === 'end')) : 0}
-        onChange={(index) => {
-          // End of shift and Lines both show this shift so far: load it without another click.
-          if (['end', 'lines'].includes(tabs[index]?.id) && !data.current && busy !== 'currentShift') loadCurrent();
-          // Notes may have been left elsewhere (Rovo, another tab) since the board loaded.
-          if (tabs[index]?.id === 'end') readNotes();
-          // Settings needs the demo issue count for Reset demo story; it isn't loaded with the board.
-          if (tabs[index]?.id === 'settings' && isAdmin && !data.setup) {
-            invoke('setupStatus')
-              .then((r) => setData((d) => ({ ...d, setup: r.setup })))
-              .catch((err) => console.warn('Vicis Works: reading the demo status failed', err));
-          }
-        }}
+        selected={tabAt ?? startTab}
+        onChange={openTab}
       >
         <TabList>
           {tabs.map((t) => (
-            <Tab key={t.id}>{t.label}</Tab>
+            <Tab key={t.id}>{(shortTabs && t.short) || t.label}</Tab>
           ))}
         </TabList>
         {tabs.map((t) => (
@@ -2971,14 +3132,16 @@ function App({ onAskVicis }) {
 /** The page frame: the header on every screen, with Ask Vicis once there is a handover to ask about. */
 function Root() {
   const [askVicis, setAskVicis] = useState(null);
+  const [speak, setSpeak] = useState(null);
   return (
     <Stack space="space.300">
-      <PageHeader onAskVicis={askVicis} />
-      <App onAskVicis={setAskVicis} />
+      <PageHeader onAskVicis={askVicis} onSpeak={speak} />
+      <App onAskVicis={setAskVicis} onSpeak={setSpeak} />
       {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
       <Inline alignInline="center">
         <Text size="small" color="color.text.subtlest">
-          Shift handover for factory lines. The next supervisor knows what matters before taking over.
+          Shift handover for factory lines. The next supervisor knows what matters before taking over.{' '}
+          <Link href={`${SITE}/`} openNewTab>Visit our website</Link>
         </Text>
       </Inline>
     </Stack>
@@ -2989,7 +3152,9 @@ ForgeReconciler.render(
   <React.StrictMode>
     <Inline alignInline="center">
       <Box xcss={page}>
-        <Root />
+        <LayoutProvider>
+          <Root />
+        </LayoutProvider>
       </Box>
     </Inline>
   </React.StrictMode>,

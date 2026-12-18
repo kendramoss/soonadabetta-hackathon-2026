@@ -117,9 +117,19 @@ const plantJira = ({ admin = true, browse = true, comment = true, permissionsSta
     };
   }
   if (/\/rest\/api\/3\/issue\/PLANT-\d+\/comment$/.test(call.path)) return { status: 201, body: { id: '1' } };
+  // Whether an issue is still in the plant, and which app this is (#256).
+  const asked = /^\/rest\/api\/3\/issue\/(PLANT-\d+)\?fields=project$/.exec(call.path)?.[1];
+  if (asked) return { body: { key: asked } };
+  if (call.path === '/rest/api/3/myself') return { body: { accountId: 'app-vicis' } };
   if (call.path === '/rest/api/3/search/jql') return { body: { issues: [] } };
   if (call.path === '/rest/api/3/serverInfo') return { body: { baseUrl: 'https://plant.example' } };
   return { status: 404, body: {} };
+};
+
+/** A Confluence that saves every page. */
+const savingWiki = ({ path, method }) => {
+  if (path.startsWith('/wiki/api/v2/spaces?')) return { body: { results: [{ id: '5' }] } };
+  return { body: method === 'GET' ? { results: [] } : { _links: { base: 'https://x/wiki', webui: '/p' } } };
 };
 
 beforeEach(async () => {
@@ -152,7 +162,7 @@ test('leaveNote drafted: keeps line breaks, allows a longer note, never on an is
   assert.ok(result.note.text.startsWith('Night shift handover.\n- PLANT-50 leak.\n- PLANT-51 hold.\n'));
   assert.equal(calls.filter((c) => c.path.endsWith('/comment')).length, 0, 'not posted on the issue');
   await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(600), now: NOW }), /under 500/);
-  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(1600), drafted: true, now: NOW }), /under 1500/);
+  await assert.rejects(leaveNote('acc-1', { text: 'x'.repeat(2100), drafted: true, now: NOW }), /under 2000/);
 });
 
 test('notes saved at the same moment are both kept (#91)', async () => {
@@ -362,18 +372,20 @@ test('read ticks refuse bad issue keys and unknown shifts', async () => {
 });
 
 test('plant memory for one issue: same machine, same kind, earlier, newest fix first', () => {
-  const issue = { key: 'PLANT-25', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
+  const issue = { key: 'PLANT-25', summary: 'Moulder-07 overheating', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-12-08T00:00:00Z' };
   const past = [
-    { key: 'PLANT-34', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
-    { key: 'PLANT-35', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
-    { key: 'PLANT-36', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
-    { key: 'PLANT-37', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-34', summary: 'Moulder-07 tripped on zone 3 temperature', machine: 'moulder-07', category: 'line-down', openedAt: '2026-11-20T00:00:00Z', resolvedAt: '2026-11-21T00:00:00Z', lastComment: 'Replaced TC-3.' },
+    { key: 'PLANT-35', summary: 'Moulder-07 overheating, zone 3', machine: 'moulder-07', category: 'breakdown', openedAt: '2026-10-01T00:00:00Z', resolvedAt: '2026-10-02T00:00:00Z', lastComment: 'Cleaned filter.' },
+    { key: 'PLANT-36', summary: 'Moulder-07 hot surface', machine: 'moulder-07', category: 'safety', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
+    { key: 'PLANT-37', summary: 'Dryer-2 overheating', machine: 'dryer-2', category: 'breakdown', openedAt: '2026-11-25T00:00:00Z', resolvedAt: '2026-11-26T00:00:00Z' },
   ];
   const memory = memoryFor(issue, past, new Date('2026-12-08T03:00:00Z'));
   assert.equal(memory.count, 2);
   assert.equal(memory.last.key, 'PLANT-34');
   assert.equal(memory.last.fix, 'Replaced TC-3.');
   assert.equal(memoryFor({ ...issue, machine: null }, past, new Date()), null);
+  assert.equal(memoryFor({ ...issue, summary: 'Moulder-07 slow ejector, cavity 4' }, past, new Date('2026-12-08T03:00:00Z')), null, 'another fault on the machine is not the same one (#225)');
+  assert.equal(memoryFor({ ...issue, machine: 'moulder-7' }, past, new Date('2026-12-08T03:00:00Z')).count, 2, 'moulder-7 is Moulder-07');
 });
 
 test('the issue glance says when an issue is not in the plant project', async () => {
@@ -447,12 +459,27 @@ test('takeTurn from Rovo or MCP: each Must know item must be confirmed as read f
   assert.deepEqual(none.needsRead.map((i) => i.key), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
   assert.equal(store.has(`ack:PLANT:${shift.key}`), false, 'nothing recorded');
   // Keys outside Must know are ignored; confirmed ones are kept as the person's read ticks.
+  assert.deepEqual(store.get(`shown:PLANT:${shift.key}:acc-1`), ['PLANT-1', 'PLANT-2', 'PLANT-3']);
   const some = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-1', 'PLANT-9'], now: NOW });
   assert.deepEqual(some.needsRead.map((i) => i.key), ['PLANT-2', 'PLANT-3']);
   assert.deepEqual(store.get(`reads:PLANT:${shift.key}:acc-1`), ['PLANT-1']);
   const all = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: ['PLANT-2', 'PLANT-3'], now: NOW });
   assert.equal(all.alreadyTaken, false);
   assert.equal(all.accountId, 'acc-1');
+});
+
+test('takeTurn: confirmations sent before the app gave this person the list do not count (#223)', async () => {
+  const shift = getPreviousShift(NOW);
+  const keys = ['PLANT-1', 'PLANT-2'];
+  store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, NOW.toISOString()), mustKnow: keys.map((key) => ({ key, summary: key, category: 'safety' })) });
+  const early = await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: keys, now: NOW });
+  assert.equal(early.tooEarly, true);
+  assert.deepEqual(early.needsRead.map((i) => i.key), keys);
+  assert.ok(!store.has(`ack:PLANT:${shift.key}`));
+  assert.ok(!store.has(`reads:PLANT:${shift.key}:acc-1`), 'no tick is kept');
+  // The list went to acc-1, not to acc-2.
+  assert.equal((await takeTurn('acc-2', { shiftKey: shift.key, confirmedRead: keys, now: NOW })).tooEarly, true);
+  assert.equal((await takeTurn('acc-1', { shiftKey: shift.key, confirmedRead: keys, now: NOW })).accountId, 'acc-1');
 });
 
 const breakdown = {
@@ -489,6 +516,32 @@ test('createItem: only from a template, with its labels, line and structured des
   assert.match(JSON.stringify(fields.description), /Raised by Siti Rahman with the Breakdown template/);
 });
 
+test('showPhotos: puts photos in reports the app raised, and leaves other people\'s issues alone', async () => {
+  const context = { accountId: 'acc-1' };
+  const issue = (accountType) => (call) => {
+    if (call.path.startsWith('/rest/api/2/issue/PLANT-7')) {
+      if (call.method === 'PUT') return { status: 204 };
+      return { body: { fields: { description: '*Safety*', creator: { accountType, accountId: accountType === 'app' ? 'app-vicis' : 'acc-9' }, attachment: [
+        { id: '1', filename: 'old.jpg', mimeType: 'image/jpeg', created: '2026-12-17T01:00:00Z' },
+        { id: '2', filename: 'new.jpg', mimeType: 'image/jpeg', created: '2026-12-17T02:00:00Z' },
+        { id: '3', filename: 'plan.pdf', mimeType: 'application/pdf', created: '2026-12-17T03:00:00Z' },
+      ] } } };
+    }
+    return plantJira()(call);
+  };
+  calls.length = 0;
+  jira = issue('app');
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: true });
+  assert.equal(calls.find((c) => c.method === 'PUT').body.fields.description, '!new.jpg|width=400,height=300!\n\n*Safety*\n\n!old.jpg|width=320,height=240!');
+  calls.length = 0;
+  jira = issue('atlassian');
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), { shown: false });
+  assert.deepEqual(await resolvers.showPhotos({ payload: { issueKey: 'OTHER-7' }, context }), { shown: false });
+  assert.equal(calls.filter((c) => c.method === 'PUT' || c.path.includes('OTHER-7')).length, 0);
+  jira = plantJira({ browse: false });
+  await assert.rejects(resolvers.showPhotos({ payload: { issueKey: 'PLANT-7' }, context }), /access/);
+});
+
 test('createItem refuses no template, missing answers, unknown lines, and people who cannot create', async () => {
   jira = creatingJira();
   const context = { accountId: 'acc-1' };
@@ -518,6 +571,7 @@ test('scheduler: a published handover costs no Jira call; one built by the board
   // Built by the board without its Confluence page: the next run publishes it.
   store.set(`brief:PLANT:${shift.key}`, { ...emptyBrief(shift, soon.toISOString()), publishedAt: null, confluenceUrl: null });
   store.delete(`published:PLANT:${shift.key}`);
+  wiki = savingWiki; // published only when the page is saved (#259)
   const run = await runScheduledHandover(soon);
   assert.equal(run.generated, shift.key);
   assert.ok(store.get(`brief:PLANT:${shift.key}`).publishedAt, 'marked as published');
@@ -681,6 +735,7 @@ test('demo setup puts the made-up photos on the oil leak and Moulder-07, and onl
   const files = uploads.map((u) => u.body.get('file'));
   assert.ok(files.every((f) => f.type === 'image/jpeg' && f.size > 10000), 'the pictures themselves are sent');
   assert.equal(files.at(-1).name, 'oil-leak-conveyor-2-demo.jpg', 'the wide shot last, so it is newest and leads');
+  assert.ok(calls.findIndex((c) => c.path.startsWith('/rest/api/2/issue/')) > calls.findLastIndex((c) => c.path.endsWith('/attachments')), 'shown in the report once they are all there');
   calls.length = 0;
   await setupIssue(shift.key, story.findIndex((item) => !item.photos));
   assert.equal(calls.filter((c) => c.path.endsWith('/attachments')).length, 0, 'other items get none');
@@ -688,18 +743,18 @@ test('demo setup puts the made-up photos on the oil leak and Moulder-07, and onl
 
 test('demo setup: the board has the whole story even when the search finds nothing yet (#181)', async () => {
   const now = new Date();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
-  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: new Date(now - 40 * 86400000).toISOString() });
+  const open = rawIssue(101, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: new Date(getPreviousShift(now).end - 3600000).toISOString() });
+  const fixed = rawIssue(102, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: new Date(now - 40 * 86400000).toISOString() });
   const deleted = rawIssue(99, ['safety', 'vicis-seed']); // from an earlier story; the search still shows it
   jira = laggingJira([open, fixed], [deleted]);
   const context = { accountId: 'acc-1' };
-  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['1', '2', 'x', null] };
+  const payload = { step: 'finish', shiftKey: getPreviousShift(now).key, issueIds: ['101', '102', 'x', null] };
   const { brief } = await resolvers.demoSetup({ payload, context });
-  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-1']);
-  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-2', 'and plant memory finds the earlier fix');
+  assert.deepEqual(brief.open.map((i) => i.key), ['PLANT-101']);
+  assert.equal(brief.open[0].seenBefore.last.key, 'PLANT-102', 'and plant memory finds the earlier fix');
   // The live view right after it, too.
   const { current } = await resolvers.currentShift({ payload: undefined, context });
-  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-1']);
+  assert.deepEqual(current.open.map((i) => i.key), ['PLANT-101']);
 });
 
 test('the saved Confluence page has the notes left for the next shift, after Must know (#182)', async () => {
@@ -747,8 +802,8 @@ test('new issues are read by ID for a day, once each, and only from this plant (
 test('new issues are found by key and in past fixes while the search is behind (#183)', async () => {
   const now = new Date();
   const ago = (days) => new Date(now - days * 86400000).toISOString();
-  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { opened: ago(0.1) });
-  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { done: true, opened: ago(40) });
+  const open = rawIssue(1, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 overheating, barrel zone 3 alarm', opened: ago(0.1) });
+  const fixed = rawIssue(2, ['breakdown', 'machine-moulder-07', 'vicis-seed'], { summary: 'Moulder-07 temperature alarm', done: true, opened: ago(40) });
   const deleted = [];
   const lagging = laggingJira([open, fixed]);
   jira = (call) => {
@@ -847,14 +902,30 @@ test('past the search limit: it stops there and points to Jira for the rest (#16
   jira = busyJira(1300);
   const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
   assert.equal(searchesFor(), SEARCH_MAX / 100);
-  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis reads the 1,000 latest/);
+  assert.match(current.limitNote, /^1000 more open items are not in this handover\. Vicis Works reads the 1,000 latest/);
   // Jira can't count: still says something is missing.
   jira = busyJira(1300, { count: null });
   const again = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
   assert.match(again.current.limitNote, /^Some open items are not in this handover/);
 });
 
+test('past the search limit, an old open safety item still comes first, by label or by issue type', async () => {
+  const old = (key, fields) => ({ key, fields: { summary: key, status: { name: 'To Do', statusCategory: { key: 'new' } }, labels: [], created: '2026-06-01T00:00:00Z', updated: '2026-06-01T00:00:00Z', ...fields } });
+  const latest = busyJira(1300);
+  jira = (call) => {
+    if (call.path === '/rest/api/3/project/PLANT') return { body: { id: '10001', key: 'PLANT', issueTypes: [{ name: 'Task' }, { name: 'Safety' }] } };
+    const jql = call.path === '/rest/api/3/search/jql' ? call.body.jql : '';
+    if (jql.includes('statusCategory != Done AND labels in ("safety", "line-down")')) return { body: { issues: [old('PLANT-9001', { labels: ['safety'] })] } };
+    if (jql.includes('issuetype in ("Safety")')) return { body: { issues: [old('PLANT-9002', { issuetype: { name: 'Safety' } }), old('PLANT-9001', { labels: ['safety'] })] } };
+    return latest(call);
+  };
+  const { current } = await resolvers.currentShift({ context: { accountId: 'acc-1' } });
+  assert.deepEqual(current.mustKnow.slice(0, 2).map((i) => i.key).sort(), ['PLANT-9001', 'PLANT-9002']);
+  assert.equal(current.open.filter((i) => i.key === 'PLANT-9001').length, 1, 'found twice, shown once');
+});
+
 test('scheduler: after publishing, later runs read the small mark, not the handover (#170)', async () => {
+  wiki = savingWiki; // published only when the page is saved (#259)
   const soon = new Date(getPreviousShift(NOW).end.getTime() + 10 * 60 * 1000);
   const shift = getPreviousShift(soon);
   assert.equal((await runScheduledHandover(soon)).generated, shift.key);
