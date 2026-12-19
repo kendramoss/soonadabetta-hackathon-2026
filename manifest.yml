@@ -12,6 +12,18 @@ modules:
       # The mark on its own, no backdrop: Jira shows it beside the board in the Apps menu.
       icon: resource:icons;vicis-mark.png
 
+  # ── The same board as a tab in the plant's Jira space (#267). It shows in every space: in another one,
+  #    the board says which space it is for. ──
+  jira:projectPage:
+    - key: vicis-shift-board-space
+      resource: board
+      render: native
+      layout: basic
+      resolver:
+        function: resolver
+      title: Shift Board
+      icon: resource:icons;vicis-mark.png
+
   # ── Plant memory on the Jira issue itself: how this machine's problem was fixed before ──
   jira:issueGlance:
     - key: vicis-plant-memory

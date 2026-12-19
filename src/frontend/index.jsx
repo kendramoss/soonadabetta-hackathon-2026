@@ -34,7 +34,7 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, requestJira, rovo } from '@forge/bridge';
+import { invoke, requestJira, rovo, view } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
@@ -2231,14 +2231,18 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   );
 }
 
-function App({ onAskVicis, onSpeak }) {
-  const { shortTabs, twoPanels, part: partWidth } = useLayout();
+function App({ onAskVicis, onSpeak, onPlant }) {
+  const { shortTabs, twoPanels, mobile, part: partWidth } = useLayout();
   const settingsSaver = useRef(null); // the settings form's save, for the button beside it
   const [cardKey, setCardKey] = useState(null); // the Must know card on show, on a computer (#249)
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
-  const [error, setError] = useState(null); // { message, retry }
+  const [error, setError] = useState(null); // { message, retry, from, form }
+  const plantKey = data?.settings?.projectKey;
+  useEffect(() => {
+    if (plantKey) onPlant?.(plantKey);
+  }, [plantKey]);
   const [calls, setCalls] = useState([]); // names of the calls in flight
   const busy = busyWith(calls);
   const begin = (name) => setCalls((c) => beginCall(c, name));
@@ -2323,7 +2327,7 @@ function App({ onAskVicis, onSpeak }) {
       // Retrying can't fix a refused permission or a bad input.
       const retry = form || userMessage(raw) ? null : () => run(name, payload, label, { call }).then(apply(name, payload));
       problemSaid.current = message;
-      const problem = { message, retry, from: name };
+      const problem = { message, retry, from: name, form };
       setError((e) => (behind && e && e.from !== name ? e : problem));
       // The Must know list or the turn changed elsewhere: show it as it is now, or there is no way on.
       if (boardIsBehind(raw)) {
@@ -3095,6 +3099,7 @@ function App({ onAskVicis, onSpeak }) {
     return { ok: false, message: problemSaid.current ?? "That didn't work. Try again, or do it on the board." };
   };
 
+  const formBelow = mobile && !!error?.form;
   return (
     <Stack space="space.300">
       <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -3112,7 +3117,8 @@ function App({ onAskVicis, onSpeak }) {
         </Inline>
       ) : null}
 
-      {problem}
+      {/* On a phone a form runs long, so its own problem shows under it, beside its button (#261). */}
+      {formBelow ? null : problem}
 
       {spoken.length ? (
         <SectionMessage appearance="success" title="Done">
@@ -3152,7 +3158,23 @@ function App({ onAskVicis, onSpeak }) {
           </TabPanel>
         ))}
       </Tabs>
+      {formBelow ? problem : null}
     </Stack>
+  );
+}
+
+/**
+ * As a tab in a Jira space (#267), the board shows in every space. In one that isn't the plant's, one line
+ * says which space it is for. The board itself is the same everywhere.
+ */
+function OtherSpace({ space, plant }) {
+  if (!space || !plant || space === plant) return null;
+  return (
+    <SectionMessage appearance="information">
+      <Text>
+        This board is for the {plant} space, not {space}. <Link href={`/browse/${plant}`}>Open {plant}</Link>
+      </Text>
+    </SectionMessage>
   );
 }
 
@@ -3160,10 +3182,19 @@ function App({ onAskVicis, onSpeak }) {
 function Root() {
   const [askVicis, setAskVicis] = useState(null);
   const [speak, setSpeak] = useState(null);
+  const [space, setSpace] = useState(null); // the Jira space this tab is open in, if it is one
+  const [plant, setPlant] = useState(null);
+  useEffect(() => {
+    view
+      .getContext()
+      .then((c) => setSpace(c?.extension?.type === 'jira:projectPage' ? c.extension.project?.key ?? null : null))
+      .catch(() => setSpace(null));
+  }, []);
   return (
     <Stack space="space.300">
       <PageHeader onAskVicis={askVicis} onSpeak={speak} />
-      <App onAskVicis={setAskVicis} onSpeak={setSpeak} />
+      <OtherSpace space={space} plant={plant} />
+      <App onAskVicis={setAskVicis} onSpeak={setSpeak} onPlant={setPlant} />
       {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
       <Inline alignInline="center">
         <Text size="small" color="color.text.subtlest">
