@@ -1,0 +1,2 @@
+{ "name": "vicis-demo-video", "private": true, "type": "module",
+  "dependencies": {"@fontsource/figtree":"^5.3.1","@fontsource/jetbrains-mono":"^5.3.1","puppeteer-core":"^26.3.0","three":"^0.187.0"} }

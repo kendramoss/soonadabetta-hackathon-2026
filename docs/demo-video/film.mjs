@@ -1,0 +1,10 @@
+import p from 'puppeteer-core';import{spawn}from'child_process';import fs from'fs';import http from'http';
+const port=8100+(+process.argv[2]||0);const ty={js:'text/javascript',html:'text/html',json:'application/json',png:'image/png',woff2:'font/woff2'};
+http.createServer((q,r)=>{try{const f=q.url.split('?')[0].slice(1)||'index.html',d=fs.readFileSync(f);r.writeHead(200,{'content-type':ty[f.split('.').pop()]||'text/plain'});r.end(d)}catch{r.writeHead(404);r.end()}}).listen(port);
+const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--hide-scrollbars','--ignore-gpu-blocklist']});
+const g=await b.newPage();g.on('pageerror',e=>console.log('ERR',e.message));g.on('console',m=>m.type()=='error'&&console.log(m.text()));await g.setViewport({width:1920,height:1080});await g.goto(`http://localhost:${port}/`);await g.waitForFunction('window.READY',{timeout:60000});
+const c=await g.createCDPSession();const snap=async t=>{await g.evaluate(t=>render(t),t);return Buffer.from((await c.send('Page.captureScreenshot',{format:'jpeg',quality:92})).data,'base64')};
+if(process.argv[3]=='stills'){for(const t of process.argv.slice(4)){const s=Date.now();fs.writeFileSync(`st_${(+t).toFixed(2).padStart(5,'0')}.jpg`,await snap(+t));console.log(t,Date.now()-s,'ms')}}
+else{const[f0,f1]=process.argv.slice(3).map(Number),o=`part${process.argv[2]}`;const ff=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate','30','-i','-','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p','-c:v','libx264','-crf','18','-preset','veryfast','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',`${o}.tmp.mp4`],{stdio:['pipe','inherit','inherit']});
+for(let f=f0;f<f1;f++){if(!ff.stdin.write(await snap(f/30)))await new Promise(r=>ff.stdin.once('drain',r));if(f%150==0)console.log(o,f)}ff.stdin.end();const x=await new Promise(r=>ff.on('close',r));if(x==0)fs.renameSync(`${o}.tmp.mp4`,`${o}.mp4`);console.log(o,'done',x)}
+await b.close();process.exit();
