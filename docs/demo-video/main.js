@@ -90,7 +90,7 @@ const OP={};
  for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
 // The crew (#268): big heads with eyes that show how they feel. CHAR picks the look: a round (eyes with whites
 // and lids), b big-eyed cartoon (large shiny eyes, strong brows), c pebble (black oval eyes, no whites).
-const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'cap',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
+const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'tuft',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
 // Faces are drawn, not modelled: a canvas painted on the front of the head, redrawn when the mood changes.
 // a: dark oval eyes with a shine; b: white eyes with a brown iris.
 const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0},
@@ -153,7 +153,12 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
  const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
  // hair modes (?hairmode=): none, cap (smooth hair showing under the helmet), tufts (cap plus rounded bangs)
- if(HMODE!='none'){const shell=(r,t0,t1,front)=>part(new THREE.SphereGeometry(r,40,16,front?0:Math.PI/2+.9,front?Math.PI*2:Math.PI*2-1.8,t0,t1-t0),hm,0,hc,head);
+ // tuft: just a few pointed locks poking out under the helmet brim, nothing else
+ if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
+  for(let k=0;k<n;k++){const ph=Math.PI/2+off+(k-(n-1)/2)*.2,th=.93,r=R*1.01,tf=new THREE.Group();
+   tf.position.set(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);tf.lookAt(tf.position.clone().multiplyScalar(2).setY(tf.position.y*2-hc));head.add(tf);
+   const c=new THREE.Mesh(new THREE.ConeGeometry(.045,.13,12),hm);c.rotation.x=Math.PI/2;c.position.y=-.05;c.rotateX(Math.PI);c.rotation.set(Math.PI,0,(k-(n-1)/2)*.35+off*.4);c.position.set(0,-.045,0);c.scale.z=.5;tf.add(c)}}
+ else if(HMODE!='none'){const shell=(r,t0,t1,front)=>part(new THREE.SphereGeometry(r,40,16,front?0:Math.PI/2+.9,front?Math.PI*2:Math.PI*2-1.8,t0,t1-t0),hm,0,hc,head);
   shell(R*1.015,.6,1.06,1);
   const deep={short:1.55,bob:1.85,pony:1.5,curly:1.55,bun:1.5,buzz:1.35,long:1.9}[hr.back];shell(R*1.015,.6,deep,0);
   if(hr.back=='pony'){const q=part(new THREE.CapsuleGeometry(.075,.3,6,12),hm,0,hc-.1,head,-R*1.08);q.rotation.x=-.3}
