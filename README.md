@@ -2,7 +2,7 @@
 
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-**[▶ Watch the 2½-minute demo](https://youtu.be/iEeDldVoerc)**
+**[Watch the demo video](https://youtu.be/iEeDldVoerc)**
 
 When a shift ends, Vicis Works turns the plant's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. An open safety issue stays on that list, shift after shift, until it is closed.
 
@@ -207,14 +207,9 @@ Vicis Works is built to be run by agents as well as people. Its eight actions ar
 
 ![A draft agent in Rovo Studio using three of these tools: asked to brief on the last shift, it lists the Must know items with links to the Jira issues](docs/screenshots/studio-agent.png)
 
-Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. A skill file, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. An example exchange in Claude Code:
+Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. A skill file, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. Here is how it goes when a supervisor takes the turn through an AI agent:
 
-> **User:** I'm taking over.
-> *The agent calls `take-the-turn`. Nothing is recorded: the three Must know items come back to be read first.*
-> **Agent:** Before you take the turn, please confirm you've read: the oil leak beside Conveyor-2, the quality hold on batch 4471, and Moulder-07's overheating.
-> **User:** I've read all three.
-> *The agent calls `take-the-turn` with the three keys in `mustKnowRead`.*
-> **Agent:** Done: you've taken the turn for the night shift's handover.
+![Taking the turn through an AI agent: the supervisor says they are taking over, the agent calls take-the-turn, the app answers Not recorded and lists three items, the supervisor confirms all three, and only then is the turn recorded](docs/diagrams/mcp.svg)
 
 Set your MCP client to ask you before a write. The server refuses `take-the-turn` until every current Must know item is marked as read, on the board or in `mustKnowRead`. It counts a key in `mustKnowRead` only if it has already sent that item to that person's agent. The skill file tells agents never to fill it in for the person.
 
@@ -239,17 +234,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com → your site �
 
 No outside servers: the app declares no external network access (speaking uses the browser's own speech service, outside the app; the popup says so), runs on Forge's `nodejs22.x` runtime, and the Forge CLI reports it as eligible for Runs on Atlassian.
 
-```
-Jira (PLANT project)                      Vicis Works (Forge)
- issues · components = lines   ──JQL──▶   handover.js ──▶ brief.js (ranking rules)
- labels = category / machine                   │                 │
- comments = shift notes                        ▼                 ▼
-                                          Forge KVS        Shift Board (UI Kit)
-                                               │
-                         Rovo agent ◀── actions ──▶ rovo:mcp tools
-                                               │
-                                     Confluence handover pages
-```
+![Built on Atlassian, with no outside servers: one Forge app reads the Jira plant project, keeps its data in Forge storage, saves handover pages to Confluence, and serves the Shift Board, the Rovo agent and the MCP tools](docs/diagrams/platform.svg)
 
 | Concept | In Jira |
 |---|---|
