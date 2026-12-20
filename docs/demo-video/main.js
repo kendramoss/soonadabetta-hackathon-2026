@@ -90,7 +90,7 @@ const OP={};
  for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
 // The crew (#268): big heads with eyes that show how they feel. CHAR picks the look: a round (eyes with whites
 // and lids), b big-eyed cartoon (large shiny eyes, strong brows), c pebble (black oval eyes, no whites).
-const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'tuft',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
+const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'swoop',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
 // Faces are drawn, not modelled: a canvas painted on the front of the head, redrawn when the mood changes.
 // a: dark oval eyes with a shine; b: white eyes with a brown iris.
 const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0},
@@ -102,7 +102,7 @@ const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 // hair: colour, front (bangs painted on the face) and back (3D under the helmet)
-const HAIRS=[{col:'#2a1c14',bang:'side',back:'short'},{col:'#151313',bang:'blunt',back:'bob'},{col:'#24160f',bang:'part',back:'pony'},
+const HAIRS=[{col:'#4e2f18',bang:'side',back:'short'},{col:'#5c3a1f',bang:'blunt',back:'long'},{col:'#24160f',bang:'part',back:'pony'},
  {col:'#1d1714',bang:'curly',back:'curly'},{col:'#c79a55',bang:'side',back:'bun'},{col:'#8d8d8d',bang:'none',back:'buzz'},
  {col:'#7a2f1c',bang:'blunt',back:'long'},{col:'#3a2618',bang:'part',back:'short'}];
 function drawBangs(c,W,H,hr){const m=W/2,col=hr.col;c.fillStyle=col;
@@ -153,8 +153,22 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
  const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
  // hair modes (?hairmode=): none, cap (smooth hair showing under the helmet), tufts (cap plus rounded bangs)
- // tuft: just a few pointed locks poking out under the helmet brim, nothing else
- if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
+ // swoop: one smooth piece of hair under the helmet; the fringe sweeps across the forehead,
+ // longest on one side and stopping above the brows, and the hair covers the sides of the head
+ if(HMODE=='swoop'){const side=me%2?1:-1,long=hr.back=='long'||hr.back=='bob'||hr.back=='pony',TH=long?2.75:1.85;
+  const geo=new THREE.SphereGeometry(1,72,56,0,Math.PI*2,.5,TH-.5),P=geo.attributes.position,v=new THREE.Vector3();
+  const lerp=(a,b,f)=>a+(b-a)*Math.min(1,Math.max(0,f)),sm=f=>{f=Math.min(1,Math.max(0,f));return f*f*(3-2*f)};
+  // lower edge of the hair by angle round the head (0 = middle of the face): the fringe falls from the parting
+  // to the far temple; at the sides and back it covers the head (short) or hangs straight down (long)
+  const fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));return .96+.52*f*f},sideE=long?TH:1.78;
+  const edge=d=>{const a=Math.abs(d);return a<1.0?fr(d):lerp(fr(Math.sign(d)*1.0),sideE,(a-1.0)/(long?.3:.5))};
+  for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const th0=Math.acos(Math.max(-1,Math.min(1,v.y))),ph=Math.atan2(v.z,-v.x);let d=ph-Math.PI/2;d=Math.atan2(Math.sin(d),Math.cos(d));
+   const th=Math.min(th0,edge(d)),r=R*(1.03+.05*sm((th-.88)/.45));
+   if(th<=1.45)P.setXYZ(i,-Math.cos(ph)*Math.sin(th)*r,Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);
+   else{const r0=r*Math.sin(1.45),y=Math.cos(1.45)*r-(th-1.45)*R*1.25,k=1-.12*sm((th-1.45)/1.2);P.setXYZ(i,-Math.cos(ph)*r0*k,y,Math.sin(ph)*r0*k)}}
+  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)}
+ // tuft: a few pointed locks under the brim
+ else if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
   for(let k=0;k<n;k++){const ph=Math.PI/2+off+(k-(n-1)/2)*.2,th=.93,r=R*1.01,tf=new THREE.Group();
    tf.position.set(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);tf.lookAt(tf.position.clone().multiplyScalar(2).setY(tf.position.y*2-hc));head.add(tf);
    const c=new THREE.Mesh(new THREE.ConeGeometry(.045,.13,12),hm);c.rotation.x=Math.PI/2;c.position.y=-.05;c.rotateX(Math.PI);c.rotation.set(Math.PI,0,(k-(n-1)/2)*.35+off*.4);c.position.set(0,-.045,0);c.scale.z=.5;tf.add(c)}}
