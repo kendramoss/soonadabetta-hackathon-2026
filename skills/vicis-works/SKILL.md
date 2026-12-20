@@ -5,7 +5,7 @@ description: Run a factory shift handover with the Vicis Works MCP tools. Brief 
 
 # Vicis Works: shift handover skill
 
-Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes eight MCP tools through `rovo:mcp`: five that read and three that write. This skill tells any agent how to use them well.
+Vicis Works is an Atlassian Forge app. It reads a plant's Jira project (`PLANT` by default) and Confluence space, and exposes eight MCP tools through `rovo:mcp`: four that read, one that formats a note and saves nothing, and three that write. This skill tells any agent how to use them well.
 
 ## Tools
 
