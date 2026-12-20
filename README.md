@@ -88,7 +88,7 @@ It runs entirely on Atlassian, with no outside servers. If you choose to speak t
 
 **How it differs:** factory shift logbooks are usually a separate system, so a plant that works in Jira would type things twice. The shift handover apps we found for Jira (checked December 2026) are made for IT support teams. Vicis Works is made for the shift change on a production line. The app records a takeover only after each Must know item is marked as read, and the same rule holds when an AI agent gives the briefing.
 
-![The Shift Board on the demo plant: two of the five Must know items are ticked as read (the oil leak is card 4), so Take the turn is still locked](docs/screenshots/shift-board.png)
+![The Shift Board on the demo plant: two of the three Must know items are ticked as read, so Take the turn is still locked. The photos are AI-generated](docs/screenshots/shift-board.png)
 
 **Try it:** [how to install and use it](#how-to-install-and-use-it). Ask Vicis needs Rovo; the board works without it. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, a `SKILL.md` for agents, and eligible for Runs on Atlassian.
 
@@ -271,6 +271,7 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | Forge module | What it does in Vicis Works |
 |---|---|
 | `jira:globalPage` (UI Kit) | The Shift Board |
+| `jira:projectPage` | The same Shift Board as a tab in the plant's Jira space |
 | `jira:issueGlance` | *Happened before?* on each plant issue |
 | `jira:issuePanel` | The photos on an issue, shown as they are on the board |
 | UI Kit `Frame` | Two small pages inside the board: the photo viewer, and the popup that listens to speech |
@@ -312,7 +313,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 - **Fast first screen.** The board shows the stored handover at once and refreshes it from Jira in the background until the turn is taken; independent reads run in parallel.
 - **Plant time.** Shifts follow the plant's own time zone, daylight saving included, with three 8-hour or two 12-hour shifts starting at any hour.
 - **A layout that measures itself.** Atlassian's UI Kit has no media queries, and the app's code runs in a hidden frame. Jira keeps that frame as wide as its content area, so the board reads the frame's width and works out its columns, panels and photo sizes from it ([`src/lib/layout.js`](src/lib/layout.js)). What someone is typing is kept outside the form, so it survives the change ([`src/lib/kept.js`](src/lib/kept.js)).
-- **Tested.** 301 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
+- **Tested.** 303 `node:test` cases run offline with `npm test`, Forge APIs mocked: shift maths across time zones, ranking and the safety gate, plant memory, rough-note write-ups, Confluence pages, permissions, read-and-sign through agents, simultaneous turns, and the board and actions. The MCP tools are also run against the development app from Claude Code.
 
 **The work behind it** (as of 18 December 2026)
 
@@ -417,7 +418,7 @@ Shift handover is where plants lose what they learned. A fix found at 3 AM is fo
 ### Project layout
 
 ```
-manifest.yml               Forge modules: global page, issue glance, photos panel, scheduled triggers, workflow checks, Rovo agent, actions, rovo:mcp
+manifest.yml               Forge modules: global page, space tab, issue glance, photos panel, scheduled triggers, workflow checks, Rovo agent, actions, rovo:mcp
 src/index.js               Forge entry points (scheduler, Rovo actions / MCP tools)
 src/lib/                   Pure logic (shifts, brief ranking, the demo story), unit tested, no Forge imports
 src/services/              Jira search, storage, Confluence, handover, notes and turn, permissions, settings, demo setup
