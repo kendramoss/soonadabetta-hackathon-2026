@@ -10,6 +10,7 @@ When a shift ends, Vicis Works turns the plant's Jira issues into a short handov
 
 | What | Link |
 |---|---|
+| Guide for judges | [JUDGES.md](JUDGES.md) |
 | Demo video | https://youtu.be/iEeDldVoerc |
 | Install Vicis Works | https://kendramoss.github.io/vicis-works/install/ |
 | Website | https://kendramoss.github.io/vicis-works/ |
