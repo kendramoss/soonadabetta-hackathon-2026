@@ -36,7 +36,15 @@ test('a new page never overwrites the same date in another year (#253)', async (
   pages.push({ id: '1', title: 'Handover: Afternoon shift · Fri 18 Dec, 15:00–23:00', body: { storage: { value: 'from 2020' } }, createdAt: '2020-12-18T15:02:00Z', version: { number: 1 } });
   await H.runScheduledHandover(new Date());
   assert.equal(pages[0].body.storage.value, 'from 2020');
-  assert.equal(pages[1].title, 'Handover: Afternoon shift · Fri 18 Dec 2026, 15:00–23:00');
+  assert.equal(pages[1].title, 'Handover: Afternoon shift · Fri 18 Dec 2026, 3:00 PM–11:00 PM');
+});
+
+test('a page made before AM/PM times, with a 24-hour title, is updated under that title, not doubled', async () => {
+  pages.push({ id: '1', title: 'Handover: Afternoon shift · Fri 18 Dec 2026, 15:00–23:00', body: { storage: { value: 'old' } }, createdAt: '2026-12-18T15:01:00Z', version: { number: 1 } });
+  await board.regenerate('boss');
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].title, 'Handover: Afternoon shift · Fri 18 Dec 2026, 15:00–23:00');
+  assert.match(pages[0].body.storage.value, /Must know/);
 });
 
 test('a page the version in production made for this shift is updated, not doubled (#253)', async () => {

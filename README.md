@@ -1,5 +1,8 @@
 # Vicis Works
 
+<<<<<<< HEAD
+=======
+>>>>>>> origin/develop
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
 When a shift ends, Vicis Works turns the plant's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. An open safety issue stays on that list, shift after shift, until it is closed.
@@ -270,7 +273,7 @@ Jira (PLANT project)                      Vicis Works (Forge)
 
 The numbers are from this repository.
 
-- **301 automated tests**, run with one command, `npm test`.
+- **303 automated tests**, run with one command, `npm test`.
 - **More than 200 issues closed** since 7 December. Problems found while testing are written down as issues, even the ones fixed the same hour.
 - **45 open problems at once.** The demo plant was filled with 54 extra made-up issues with the mess real people make. It showed faults a tidy demo hides, now fixed: moulder-7 and moulder-07 counted as two machines, and the same problem reported twice showed as two cards ([#225](https://github.com/kendramoss/soonadabetta-hackathon-2026/issues/225)).
 - **672 layouts measured.** Seven views of the board were resized from 1,500 down to 280 pixels in a local preview on 17 December, looking for anything that spills out of its box. From 300 pixels up, nothing did.

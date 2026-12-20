@@ -606,7 +606,7 @@ test('built-in AI: a daily limit per site; past it the rules do the work (#130)'
   assert.deepEqual(await aiChat({ system: 's', user: 'u', now: NOW }), { capped: true, limit: 0 });
   const tidy = await tidyMyNote({ text: 'chk m7 b4 4pm', now: NOW });
   assert.equal(tidy.by, 'rules');
-  assert.equal(tidy.text, 'Check m7 before 16:00.');
+  assert.equal(tidy.text, 'Check m7 before 4:00 PM.');
   assert.match(tidy.capped, /turned off in Plant settings/);
   assert.equal((await aiUsage(NOW)).used, 0, 'nothing counted when nothing was called');
   await assert.rejects(saveSettings({ aiDailyLimit: 501 }), /0 to 500/);

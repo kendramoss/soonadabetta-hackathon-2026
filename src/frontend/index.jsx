@@ -34,11 +34,12 @@ import ForgeReconciler, {
   User,
   xcss,
 } from '@forge/react';
-import { invoke, requestJira, rovo } from '@forge/bridge';
+import { invoke, requestJira, rovo, view } from '@forge/bridge';
 import { PRIORITIES, TEMPLATES } from '../lib/templates.js';
 import { groupReports } from '../lib/similar.js';
 import { createKept } from '../lib/kept.js';
 import { photoNames } from '../lib/reportPhotos.js';
+import { LOGO, MARK_FIXED, MARK_NEW, MARK_SPEAK } from './marks.js';
 import { boardFor, cardHeight, columnsOf } from '../lib/layout.js';
 import { pageOf, soFarItems } from '../lib/soFar.js';
 import { machineNames, SORTS, columnItems, filterItems, sortItems } from '../lib/openItems.js';
@@ -232,8 +233,12 @@ function PhotoPicker({ onChange, initial = [], description = 'Pictures up to 10 
 
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
-// For a short line on a narrow screen: "23:00–07:00" and "Conveyor-2" stay in one piece at its end.
-const whole = (text) => String(text ?? '').replace(/(\d)–(?=\d)/g, '$1\u2060–\u2060').replace(/(\w)-(?=\d)/g, '$1\u2011');
+// For a short line on a narrow screen: "11:00 PM–7:00 AM" and "Conveyor-2" stay in one piece at its end.
+const whole = (text) =>
+  String(text ?? '')
+    .replace(/(\d) ([AP]M)\b/g, '$1\u00a0$2')
+    .replace(/([\dM])–(?=\d)/g, '$1\u2060–\u2060')
+    .replace(/(\w)-(?=\d)/g, '$1\u2011');
 // A machine label as the plant writes it: moulder-07 → Moulder-07.
 const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 /** A Jira comment as Vicis shows it: "Raj (outgoing supervisor): text" → the text, then who. */
@@ -662,7 +667,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           minimumRows={4}
           maxHeight={GROWS}
           defaultValue={text}
-          placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
+          placeholder="e.g. Stores promised the ABS top-up by 4:00 PM. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
         <SpeakHint />
@@ -884,7 +889,7 @@ function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress, sav
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
-  const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
+  const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`, value: h }));
   const save = () =>
     onSave({
       timeZone,
@@ -1173,7 +1178,26 @@ const GROWS = '2000px';
 const SITE = 'https://kendramoss.github.io/vicis-works';
 const helpPanel = (w) => cached(`help${w}`, () => ({ padding: 'space.200', maxWidth: `${w}px` }));
 // Scrolls inside the popup: taller than the window, its last lines couldn't be reached (#177).
-const helpText = xcss({ maxHeight: '400px', overflow: 'auto' });
+const helpText = xcss({ maxHeight: '480px', overflow: 'auto' });
+const helpCard = xcss({ backgroundColor: 'color.background.accent.blue.subtlest', borderRadius: 'border.radius.200', padding: 'space.100' });
+const helpCardText = xcss({ flexGrow: 1, minWidth: '0' });
+
+/** One thing that can come up during a shift: a mark, what happened, and what to do. */
+function HelpCard({ mark, title, children }) {
+  return (
+    <Box xcss={helpCard}>
+      <Inline space="space.100" alignBlock="start">
+        <Image src={mark} alt="" width="24px" />
+        <Box xcss={helpCardText}>
+          <Stack space="space.0">
+            <Strong>{title}</Strong>
+            <Text>{children}</Text>
+          </Stack>
+        </Box>
+      </Inline>
+    </Box>
+  );
+}
 
 /** The help panel: the steps for each supervisor, short enough to read at the start of a shift. */
 function HelpContent({ width, canAsk }) {
@@ -1185,21 +1209,25 @@ function HelpContent({ width, canAsk }) {
           <Stack space="space.200">
             <Stack space="space.050">
               <Strong>Starting your shift</Strong>
-              <Text>1. Read each Must know card and tick it.</Text>
-              {/* Without Rovo there is no Ask Vicis button. */}
-              <Text>{canAsk ? '2. Not clear? Click Ask Vicis.' : '2. Not clear? Click its number to open it in Jira.'}</Text>
-              <Text>3. Click Take the turn. Now you're in charge.</Text>
+              <List type="ordered">
+                <ListItem>Read each Must know card and tick it.</ListItem>
+                {/* Without Rovo there is no Ask Vicis button. */}
+                <ListItem>{canAsk ? 'Not clear? Click Ask Vicis.' : 'Not clear? Click its number to open it in Jira.'}</ListItem>
+                <ListItem>Click Take the turn. Now you're in charge.</ListItem>
+              </List>
             </Stack>
-            <Stack space="space.050">
+            <Stack space="space.075">
               <Strong>During your shift</Strong>
-              <Text>New problem? Open problems, then New report.</Text>
-              <Text>Hands full? Tap the microphone and say what you want done.</Text>
-              <Text>Fixed one? Click its number, such as PLANT-12, and close it in Jira.</Text>
+              <HelpCard mark={MARK_NEW} title="New problem">Open problems, then New report.</HelpCard>
+              <HelpCard mark={MARK_SPEAK} title="Hands full">Tap the microphone and say what you want done.</HelpCard>
+              <HelpCard mark={MARK_FIXED} title="Fixed one">Click its number, such as PLANT-12, and close it in Jira.</HelpCard>
             </Stack>
             <Stack space="space.050">
               <Strong>Ending your shift</Strong>
-              <Text>1. Open End of shift and click Draft handover, or write your own comment.</Text>
-              <Text>2. Check it, then post it.</Text>
+              <List type="ordered">
+                <ListItem>Open End of shift and click Draft handover, or write your own comment.</ListItem>
+                <ListItem>Check it, then post it.</ListItem>
+              </List>
             </Stack>
             {/* With a mouse, the tags say this when the pointer is on them. */}
             {twoPanels ? null : (
@@ -1230,7 +1258,10 @@ function PageHeader({ onAskVicis, onSpeak }) {
   // One row, or the buttons under the title: the same elements, so an open help panel stays open.
   return (
     <Inline spread="space-between" alignBlock="center" space="space.200" rowSpace="space.150" shouldWrap={header === 'stack'}>
-      <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
+      <Inline space="space.100" alignBlock="center">
+        <Image src={LOGO} alt="" width={header === 'stack' ? '24px' : '32px'} />
+        <Heading size={header === 'stack' ? 'medium' : 'large'}>Vicis Works · Shift Board</Heading>
+      </Inline>
       <Inline space="space.100" alignBlock="center">
         {onSpeak ? <MicButton onClick={onSpeak} /> : null}
         {onAskVicis ? <Button onClick={onAskVicis}>Ask Vicis</Button> : null}
@@ -2204,14 +2235,18 @@ function LineBoard({ lines, items, machines = {}, canAdd, onAdd, adding = false,
   );
 }
 
-function App({ onAskVicis, onSpeak }) {
-  const { shortTabs, twoPanels, part: partWidth } = useLayout();
+function App({ onAskVicis, onSpeak, onPlant }) {
+  const { shortTabs, twoPanels, mobile, part: partWidth } = useLayout();
   const settingsSaver = useRef(null); // the settings form's save, for the button beside it
   const [cardKey, setCardKey] = useState(null); // the Must know card on show, on a computer (#249)
   const [data, setData] = useState(null);
   // After Ask Vicis opens, a note left in Rovo should appear here without a reload (#131).
   const [watchNotesUntil, setWatchNotesUntil] = useState(0);
-  const [error, setError] = useState(null); // { message, retry }
+  const [error, setError] = useState(null); // { message, retry, from, form }
+  const plantKey = data?.settings?.projectKey;
+  useEffect(() => {
+    if (plantKey) onPlant?.(plantKey);
+  }, [plantKey]);
   const [calls, setCalls] = useState([]); // names of the calls in flight
   const busy = busyWith(calls);
   const begin = (name) => setCalls((c) => beginCall(c, name));
@@ -2296,7 +2331,7 @@ function App({ onAskVicis, onSpeak }) {
       // Retrying can't fix a refused permission or a bad input.
       const retry = form || userMessage(raw) ? null : () => run(name, payload, label, { call }).then(apply(name, payload));
       problemSaid.current = message;
-      const problem = { message, retry, from: name };
+      const problem = { message, retry, from: name, form };
       setError((e) => (behind && e && e.from !== name ? e : problem));
       // The Must know list or the turn changed elsewhere: show it as it is now, or there is no way on.
       if (boardIsBehind(raw)) {
@@ -3068,6 +3103,7 @@ function App({ onAskVicis, onSpeak }) {
     return { ok: false, message: problemSaid.current ?? "That didn't work. Try again, or do it on the board." };
   };
 
+  const formBelow = mobile && !!error?.form;
   return (
     <Stack space="space.300">
       <Inline space="space.100" alignBlock="center" shouldWrap>
@@ -3085,7 +3121,8 @@ function App({ onAskVicis, onSpeak }) {
         </Inline>
       ) : null}
 
-      {problem}
+      {/* On a phone a form runs long, so its own problem shows under it, beside its button (#261). */}
+      {formBelow ? null : problem}
 
       {spoken.length ? (
         <SectionMessage appearance="success" title="Done">
@@ -3125,7 +3162,23 @@ function App({ onAskVicis, onSpeak }) {
           </TabPanel>
         ))}
       </Tabs>
+      {formBelow ? problem : null}
     </Stack>
+  );
+}
+
+/**
+ * As a tab in a Jira space (#267), the board shows in every space. In one that isn't the plant's, one line
+ * says which space it is for. The board itself is the same everywhere.
+ */
+function OtherSpace({ space, plant }) {
+  if (!space || !plant || space === plant) return null;
+  return (
+    <SectionMessage appearance="information">
+      <Text>
+        This board is for the {plant} space, not {space}. <Link href={`/browse/${plant}`}>Open {plant}</Link>
+      </Text>
+    </SectionMessage>
   );
 }
 
@@ -3133,10 +3186,19 @@ function App({ onAskVicis, onSpeak }) {
 function Root() {
   const [askVicis, setAskVicis] = useState(null);
   const [speak, setSpeak] = useState(null);
+  const [space, setSpace] = useState(null); // the Jira space this tab is open in, if it is one
+  const [plant, setPlant] = useState(null);
+  useEffect(() => {
+    view
+      .getContext()
+      .then((c) => setSpace(c?.extension?.type === 'jira:projectPage' ? c.extension.project?.key ?? null : null))
+      .catch(() => setSpace(null));
+  }, []);
   return (
     <Stack space="space.300">
       <PageHeader onAskVicis={askVicis} onSpeak={speak} />
-      <App onAskVicis={setAskVicis} onSpeak={setSpeak} />
+      <OtherSpace space={space} plant={plant} />
+      <App onAskVicis={setAskVicis} onSpeak={setSpeak} onPlant={setPlant} />
       {/* Footer under every tab: the same one line as the README, landing page and Devpost (#126). */}
       <Inline alignInline="center">
         <Text size="small" color="color.text.subtlest">

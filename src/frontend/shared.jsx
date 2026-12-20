@@ -68,15 +68,19 @@ export const ToolButton = ({ on, onClick, children }) => (
   </Pressable>
 );
 
+/** "Mon 7 Dec, 11:00 PM" in the plant's time zone. */
 export const formatTime = (iso, timeZone = 'Asia/Kuala_Lumpur') =>
-  new Date(iso).toLocaleString('en-GB', {
-    timeZone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  new Date(iso)
+    .toLocaleString('en-GB', {
+      timeZone,
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      hourCycle: 'h12',
+    })
+    .replace(/\b([ap])m\b/i, (m) => m.toUpperCase());
 
 const keyLink = xcss({ padding: 'space.0', backgroundColor: 'color.background.neutral.subtle' });
 export function IssueLink({ issueKey, url, inText = false }) {

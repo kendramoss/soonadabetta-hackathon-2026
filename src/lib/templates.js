@@ -67,7 +67,7 @@ export const TEMPLATES = [
         choices: ['Running normally', 'Running at reduced speed', 'Stopped'],
       },
       { id: 'done', label: 'What has been done so far?', required: true, placeholder: 'Cleaned the barrel cooling fan filter, restarted at 80%' },
-      { ...NEXT, label: 'What must the next shift do?', placeholder: 'Keep at 80% until TC-3 is checked by 09:00' },
+      { ...NEXT, label: 'What must the next shift do?', placeholder: 'Keep at 80% until TC-3 is checked by 9:00 AM' },
     ],
   },
   {

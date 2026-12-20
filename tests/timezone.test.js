@@ -19,7 +19,7 @@ test('shifts are in plant time: 08:00 in Chicago is the morning shift, after the
   const prev = getPreviousShift(at, chicago);
   assert.equal(prev.key, '2026-12-07-C');
   assert.equal(prev.start.toISOString(), '2026-12-08T05:00:00.000Z'); // 23:00 CST on 7 Dec
-  assert.equal(shiftLabel(prev, chicago), 'Night shift · Mon 7 Dec, 23:00–07:00');
+  assert.equal(shiftLabel(prev, chicago), 'Night shift · Mon 7 Dec, 11:00 PM–7:00 AM');
 });
 
 test('a shift key round-trips in another time zone', () => {
