@@ -102,7 +102,7 @@ const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 // hair: colour, front (bangs painted on the face) and back (3D under the helmet)
-const HAIRS=[{col:'#4e2f18',bang:'side',back:'short'},{col:'#5c3a1f',bang:'blunt',back:'long'},{col:'#24160f',bang:'part',back:'pony'},
+const HAIRS=[{col:'#141316',bang:'side',back:'short'},{col:'#141316',bang:'blunt',back:'long'},{col:'#24160f',bang:'part',back:'pony'},
  {col:'#1d1714',bang:'curly',back:'curly'},{col:'#c79a55',bang:'side',back:'bun'},{col:'#8d8d8d',bang:'none',back:'buzz'},
  {col:'#7a2f1c',bang:'blunt',back:'long'},{col:'#3a2618',bang:'part',back:'short'}];
 function drawBangs(c,W,H,hr){const m=W/2,col=hr.col;c.fillStyle=col;
@@ -166,7 +166,12 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
    const th=Math.min(th0,edge(d)),r=R*(1.03+.05*sm((th-.88)/.45));
    if(th<=1.45)P.setXYZ(i,-Math.cos(ph)*Math.sin(th)*r,Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);
    else{const r0=r*Math.sin(1.45),y=Math.cos(1.45)*r-(th-1.45)*R*1.25,k=1-.12*sm((th-1.45)/1.2);P.setXYZ(i,-Math.cos(ph)*r0*k,y,Math.sin(ph)*r0*k)}}
-  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)}
+  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)
+  // pointed tufts growing out of the fringe edge, so it looks cut into pieces
+  const at=(th,ph)=>{const r=R*(1.03+.05*sm((th-.88)/.45));return new THREE.Vector3(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r)};
+  for(let k=0;k<5;k++){const d=(-.7+k*.35)*side,ph=Math.PI/2+d,e=edge(d),len=.045+.025*((k*7+me)%3)/2,
+   a0=at(Math.max(.97,e-.16),ph),a1=at(e+len/R,ph+.09*side),dir=a1.clone().sub(a0),L=dir.length();
+   const cg=new THREE.ConeGeometry(.036,L,10);cg.translate(0,L/2,0);const cn=new THREE.Mesh(cg,hm);cn.position.copy(a0);cn.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());cn.castShadow=true;head.add(cn)}}
  // tuft: a few pointed locks under the brim
  else if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
   for(let k=0;k<n;k++){const ph=Math.PI/2+off+(k-(n-1)/2)*.2,th=.93,r=R*1.01,tf=new THREE.Group();
