@@ -1370,6 +1370,41 @@ function setupProblem(err, button) {
   return `The demo data couldn't be created. Click ${button} to try again: it starts over cleanly.`;
 }
 
+/**
+ * On the setup screen, for a Jira admin: the plant's work is in another project, or its key was typed
+ * wrong. The Settings tab only shows once a project is in use, so without this there is no way back.
+ */
+function OtherProject({ projectKey, busy, onSave }) {
+  const [key, setKey] = useState('');
+  const [space, setSpace] = useState('');
+  return (
+    <Section title="Does your plant use another project?">
+      <Text size="small" color="color.text.subtle">
+        The board looks in {projectKey}. Type the key of the Jira project your plant uses instead.
+      </Text>
+      <FieldRow>
+        <Field third>
+          <Label labelFor="vicis-other-project">Jira project key</Label>
+          <Textfield id="vicis-other-project" onChange={(e) => setKey(e.target.value)} />
+        </Field>
+        <Field third>
+          <Label labelFor="vicis-other-space">Confluence space key (optional)</Label>
+          <Textfield id="vicis-other-space" onChange={(e) => setSpace(e.target.value)} />
+        </Field>
+      </FieldRow>
+      <Inline>
+        <LoadingButton
+          onClick={() => onSave({ projectKey: key, ...(space.trim() ? { confluenceSpaceKey: space } : {}) })}
+          isLoading={busy === 'saveSettings'}
+          isDisabled={!!busy || !key.trim()}
+        >
+          Use this project
+        </LoadingButton>
+      </Inline>
+    </Section>
+  );
+}
+
 /** Offered on a fresh site (a new customer's): creates the demo plant from inside the app (#41). */
 function DemoSetup({ projectKey, projectExists, isAdmin, onStart, progress, busy }) {
   return (
@@ -2599,6 +2634,16 @@ function App({ onAskVicis, onSpeak, onPlant }) {
           progress={progress}
           busy={busy}
         />
+        {isAdmin ? (
+          <OtherProject
+            projectKey={setup?.projectKey ?? 'PLANT'}
+            busy={busy}
+            onSave={async (keys) => {
+              const saved = await run('saveSettings', keys, 'saving the project key');
+              if (saved) await run('getBoard', undefined, 'loading the board').then(apply('getBoard'));
+            }}
+          />
+        ) : null}
       </Stack>
     );
   }
