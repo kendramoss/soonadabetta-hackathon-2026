@@ -51,6 +51,7 @@
 | It lives inside Jira, where the plant already logs its problems. | Easy, as if it's obvious. |
 | When a shift ends, it builds the handover **by itself**. | Normal pace, slower on the last two words. |
 | Nobody has to type it all again. | Small smile. |
+| No new app to learn. No extra forms. Just **less work**, at the busiest moment of the shift. | Easy and plain. This is the convenience: say it like a fact, not a sales pitch. |
 
 ## 4. Know it, then take over (1:08 to 2:06)
 
@@ -125,6 +126,7 @@
 | Say | How to say it |
 | --- | --- |
 | Before I go home, **one click** drafts my handover. | Light. |
+| No copying. No retyping. | Two quick beats, a little pleased. |
 | I check it, I post it, and the next shift **knows**. | Three even steps. Let your voice go down at the end. |
 | (Optional) Supervisors walk the floor, so next, it comes to their phone. | Light and friendly. Short pause after “floor”. |
 
