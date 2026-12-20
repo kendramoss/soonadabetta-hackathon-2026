@@ -52,7 +52,7 @@ const SH=[
  [L[22].t0-.15,'turn',[[0,[2080,1620,1.25]],[L[22].t0+.2,[2090,1600,1.5],1.4]],'The take-over step on the Shift Board, demo data'],
  [L[27].t0-.15,'conf',[[0,[808,420,.9]],[L[27].t0,[808,760,.98],3]],'The posted handover page in Confluence, demo site'],
  [L[28].t0-.15,'phone',[[0,[960,560,.8]],[L[28].t0,[960,540,.86],4]],'Wireframe: the phone layout is not in the released app yet'],
- [w(29,6)-.05,'board',[[0,[1224,700,.6]],[w(29,6),[1224,760,.64],2.2]],'The demo it sets up: Vicis Works Shift Board'],
+ [w(29,5)-.05,'board',[[0,[1224,700,.6]],[w(29,5),[1224,760,.64],2.2]],'The demo it sets up: Vicis Works Shift Board'],
 ];
 const SC=[[0,'s1',2],[L[2].t0-.2,'s1'],[L[4].t0-.15,'s9',1],[L[5].t0-.45,'s9',2],[L[6].t0-.2,'s1'],[L[7].t0-.2,'s2'],[L[9].t0-.2,'s3'],...SH.map((s,i)=>[s[0],'s4',i]),[w(9,5)-.15,'s5',0],[L[11].t1+.4,'s5',1],[L[18].t0-.15,'s6'],[L[23].t0-.15,'s8'],[L[25].t0-.15,'s7',0],[L[29].t0-.15,'s7',1],[L[30].t0-.2,'s1',1],[W(32,0)-.15,'s3',1]].sort((a,b)=>a[0]-b[0]);
 const isDark=(s)=>['s1','s3','s6','s8','s9'].includes(s);
@@ -89,6 +89,11 @@ const OP={};
  const wall=std('#1d232c',.9,.1);box(44,10,.3,wall,0,5,-16);
  OP.win=new THREE.MeshStandardMaterial({color:'#000',emissive:'#a9c8ee',emissiveIntensity:1});
  for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
+// the Vicis Works logo, painted faintly on the back wall
+{const c=document.createElement('canvas');c.width=1024;c.height=256;const x=c.getContext('2d'),sq=(cy,f)=>{x.save();x.translate(128,cy);x.rotate(Math.PI/4);x.fillStyle=f;x.beginPath();x.roundRect(-50,-50,100,100,23);x.fill();x.restore()};
+ sq(94,'#5b9bff');sq(160,'#3ccf8e');x.fillStyle='#e8eef6';x.font='800 124px F';x.textBaseline='middle';x.fillText('Vicis Works',262,134);
+ const m=new THREE.CanvasTexture(c);m.colorSpace=THREE.SRGBColorSpace;m.anisotropy=8;const mt=new THREE.MeshBasicMaterial({map:m,transparent:true,opacity:.24,depthWrite:false,fog:false});
+ for(const[x0,y0]of[[-9,4.9],[9.5,4.9]]){const g=add(new THREE.PlaneGeometry(6,1.5),mt,x0,y0,-15.8);g.castShadow=g.receiveShadow=false}}
 // The crew (#268): big heads with eyes that show how they feel. CHAR picks the look: a round (eyes with whites
 // and lids), b big-eyed cartoon (large shiny eyes, strong brows), c pebble (black oval eyes, no whites).
 const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'swoop',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
@@ -363,8 +368,8 @@ function s2(t){const f=cl((t-w(7,1))/((w(7,7)-w(7,1))*.6));const n=Math.round(10
 function s3(t,end){const a=end?W(32,0)-.1:L[9].t0-.1,x=O((t-a)/.8),y=O((t-a-.1)/.8);$('m1').setAttribute('transform',`translate(${-14*(1-x)} 0)`);$('m2').setAttribute('transform',`translate(${14*(1-y)} 0)`);$('m1').style.opacity=x;$('m2').style.opacity=y;$('m3').style.opacity=cl((t-a-.55)/.25);
  const z=1+.04*cl((t-a)/4);$('mark').style.transform=`translateY(${end?-130:0}px) scale(${(end?.8:1)*z})`;
  $('nm').style.top=(end?690:800)+'px';$('tg').style.top=(end?835:945)+'px';$('nm').style.opacity=Q(t,a+(end?.25:.6),.5);$('nm').style.transform=`translateY(${26*(1-Q(t,a+(end?.25:.6),.5))}px)`;
- $('tg').innerHTML=end?`Your turn. <b style="color:#57d9a3;font-weight:800;display:inline-block;opacity:${Q(t,W(34,0)-.04,.16)};transform:scale(${1.18-.18*Q(t,W(34,0)-.04,.3)})">Fully known.</b>`:'Shift handover for factory lines, inside Jira';$('tg').style.color=end?'#fff':'#a9b4c2';$('tg').style.fontSize=end?'56px':'40px';$('tg').style.opacity=end?Q(t,W(33,0),.5):Q(t,a+1,.5)}
-function shot(t,i){const[a,im,ks,src]=SH[i];for(const k in IM)$('w_'+k).style.display=k==im?'block':'none';const f=K(t,ks),q=O((t-a)/.6),z=f[2];
+ $('tg').innerHTML=end?`Your turn, <b style="color:#57d9a3;font-weight:800;display:inline-block;opacity:${Q(t,W(33,2)-.04,.16)};transform:scale(${1.18-.18*Q(t,W(33,2)-.04,.3)})">fully known.</b>`:'Shift handover for factory lines, inside Jira';$('tg').style.color=end?'#fff':'#a9b4c2';$('tg').style.fontSize=end?'56px':'40px';$('tg').style.opacity=end?Q(t,W(33,0),.5):Q(t,a+1,.5)}
+function shot(t,i){const ac=Q(t,w(22,18)-.1,.4)*(SH[i][0]==L[22].t0-.15?1:0);$('acc').style.opacity=ac;$('acc').style.transform=`translateY(${50*(1-ac)}px)`;$('win').style.opacity=1-.82*ac;const[a,im,ks,src]=SH[i];for(const k in IM)$('w_'+k).style.display=k==im?'block':'none';const f=K(t,ks),q=O((t-a)/.6),z=f[2];
  const d=K(t+.02,ks),v=Math.hypot((d[0]-f[0])*z,(d[1]-f[1])*z);$('w_'+im).style.transform=`translate(${800-f[0]*z}px,${376-f[1]*z}px) scale(${z})`;$('w_'+im).style.filter=v>14?`blur(${Math.min(3,(v-14)/14)/z}px)`:'';
  $('win').style.transform=`perspective(2200px) translateY(${50*(1-q)}px) rotateX(${7*(1-q)}deg) scale(${.95+.05*q})`;$('s4src').textContent=src;
  for(const h of HL){const on=t>=h.a&&t<h.a+3.2;h.d.style.display=on?'block':'none';h.d.style.width=h.w*Q(t,h.a,.4)+'px'}}
@@ -375,7 +380,7 @@ function s6(t){const s="Take over the shift for me.",f=cl((t-w(19,1))/(L[19].t1-
  const n=Q(t,w(20,4)-.03,.25);$('no').style.opacity=n;$('no').style.transform=`scale(${1.25-.25*n})`;[...$('lst').children].forEach((e,i)=>{const q=Q(t,L[21].t0+.3+i*.35,.3);e.style.opacity=q;e.style.transform=`translateX(${30*(1-q)}px)`});
  $('term').style.transform=`scale(${.96+.04*O((t-L[18].t0+.15)/.6)+.015*cl((t-L[18].t0)/8)})`}
 function cur(x,y,s=1){$('cur').style.display='block';$('cur').style.transform=`translate(${x}px,${y}px) scale(${s})`}
-function s7(t,x){const st=x?L[29].t0:L[25].t0,c=x?w(29,1)+.05:w(25,4)+.05,d=t>c?Math.max(0,1-(t-c)/.2):cl((t-c+.1)/.1);
+function s7(t,x){const st=x?L[29].t0:L[25].t0,c=x?w(29,3)+.05:w(25,4)+.05,d=t>c?Math.max(0,1-(t-c)/.2):cl((t-c+.1)/.1);
  $('btn').textContent=x?'Set up demo data':'Draft handover';$('s7src').textContent=x?'Illustration of the button on the Shift Board':'Illustration of the button on the Shift Board, end of shift';
  $('btn').style.transform=`scale(${(.9+.1*Q(t,st-.15,.4))*(1-.05*d)})`;const p=P(t,st-.15,.4);cur(1500-360*p,900-290*p,1.4-.15*d);
  const dn=x?0:Q(t,c+.25,.5);$('drf').style.opacity=dn;$('drf').style.transform=`translateY(${40*(1-dn)}px)`;$('btn').style.top=(500-200*dn)+'px'}
@@ -393,7 +398,7 @@ function s9(t,x){const show=(id,on)=>{$(id).style.display=on?'block':'none'};
 // scene 6: rough notes into a clear report (recreated)
 const RAW="c2 leaking again oil under belt told maint they said tmrw. running slow, dont run fast";
 $('mb').innerHTML='<i style="display:block;width:7px;border-radius:4px;background:#fff"></i>'.repeat(9);
-function s8(t){const mi=Q(t,w(23,11),.3),sp=t<L[23].t1+.1?1:.25;$('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=8+sp*38*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px');
+function s8(t){const mi=Q(t,w(23,15)-.05,.3),sp=t<L[23].t1+.1?1:.25;$('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=8+sp*38*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px');
 const f=cl((t-L[23].t0-.3)/1.6);$('raw').textContent=RAW.slice(0,Math.round(f*RAW.length));
  const r=Q(t,L[24].t0-.1,.6);$('rep').style.opacity=r;$('rep').style.transform=`translateY(${50*(1-r)}px)`;$('raw').parentNode.style.opacity=1-.45*r;
  const y=Q(t,w(24,14),.4);$('save').style.opacity=y;$('save').style.transform=`scale(${1.15-.15*y})`}

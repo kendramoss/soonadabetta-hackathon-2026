@@ -94,14 +94,15 @@ t=np.arange(int(.35*SR))/SR;buzz=np.sign(np.sin(2*np.pi*110*t))*np.exp(-t*7)*.5;
 for i in range(3): put(pop(800+i*120),L[21]['t0']+.3+i*.35,.18,.4+.1*i)
 
 # Take the turn, and the closing line: a bright three-note chime
-for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(34,0)+i*.1,.09,.4+.1*i)
+for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(33,2)+i*.1,.09,.4+.1*i)
 # The "Set up demo data" button: a solid click
-for tt in (W(25,4),W(29,1)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
+for tt in (W(25,4),W(29,3)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
 put(pop(900),W(25,4)+.35,.2)  # the draft appears
 # Jira's logo, then ours; the "How it works" words; the microphone
 for tt,f in ((W(9,6)-.05,620),(W(9,6)+.55,830)): put(pop(f),tt,.2)
 for i in range(3): put(pop(700+i*130),L[11]['t1']+.5+i*.14,.2,.4+.1*i)
-put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,11)+.05,.12)
+put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,15)+.05,.12)
+put(pop(820),W(22,18)-.05,.2);put(thud(),W(22,24),.2)  # the accountability card
 # The new crew is happy: a bright rising run, bells on top, and a short cheer (cheer.py)
 h0=W(31,3)+.18
 for i,f in enumerate((523,659,784,1046,1318)): put(tone(f,1.6,3)+.35*tone(f*2,1.6,5),h0+i*.085,.13,.3+.1*i)

@@ -17,7 +17,7 @@ L=[
 (2,'grave',.5,"Britain's safety regulator|says many accidents|happened because|a handover *failed.*","Britain's safety regulator says many accidents happened because a handover failed."),
 (3,'warm',.3,"*Vicis Works*|does the handover,|on *Jira,*|where the factory already|logs its problems.","Vicis Works does the handover, on Jira, where the factory already logs its problems."),
 (3,'delight',.3,"When a shift ends,|it builds the handover|*by itself.*","When a shift ends, it builds the handover by itself!"),
-(3,'light',1.5,"No new app to learn.|No extra forms.|Just *less work,*|at the busiest moment|of the shift.","No new app to learn. No extra forms. Just less work, at the busiest moment of the shift."),
+(3,'light',1.5,"No new app to learn.|No extra forms.|Just *less work,*|at the end of the shift.","No new app to learn. No extra forms. Just less work, at the end of the shift."),
 (4,'calm',.3,"The morning supervisor|opens Vicis.|Photos come first,|so they *see*|the problem.","The morning supervisor opens Vicis. Photos come first, so they see the problem."),
 (4,'certain',.3,"Then the few things|they *must* know,|one card at a time.","Then the few things they must know, one card at a time."),
 (4,'calm',.3,"Each card says|what happened,|and what to *do*|about it.","Each card says what happened, and what to do about it."),
@@ -27,25 +27,24 @@ L=[
 (5,'light',.3,"Vicis works with|*AI agents* too.","Vicis works with AI agents too."),
 (5,'unsure',.1,"But ask an AI agent|to take over the shift|for you...","But ask an AI agent to take over the shift for you..."),
 (5,'certain',.5,"and the app|says *no.*","and the app says no."),
-(5,'certain',.3,"It shows what|a *person*|has to read first.","It shows what a person has to read first."),
-(5,'warm',.5,"An AI agent can brief you.|But only a person|who has read the list|can *take over.*","An AI agent can brief you. But only a person who has red the list, can take over."),
-(6,'tired',.6,"At the end|of a long night,|notes get *messy.*|Type them,|or just *say them.*","At the end of a long night, notes get messy. Type them, or just say them."),
+(5,'certain',.3,"It shows what|a *person*|has to check|and agree to|before taking over.","It shows what a person has to check and agree to before taking over."),
+(5,'warm',.5,"An AI agent can brief you.|But only a person|who has checked|and agreed|can *take over.*|Their name goes on it.|That's *accountability.*","An AI agent can brief you. But only a person who has checked and agreed can take over. Their name goes on it. That's accountability."),
+(6,'tired',.6,"At the end|of a long night,|notes get *messy.*|Workers can either type|or *voice them*|on the app.","At the end of a long night, notes get messy. Workers can either type, or voice them, on the app."),
 (6,'delight',.5,"Vicis turns them|into a *clear report,*|and nothing is saved|until you say *yes.*","Vicis turns them into a clear report! And nothing is saved, until you say yes."),
 (7,'light',.2,"Before going home,|*one click*|drafts the handover.","Before going home, one click drafts the handover."),
 (7,'delight',.3,"No copying.|No retyping.","No copying. No retyping."),
 (7,'certain',.3,"Check it, post it,|and the next shift *knows.*","Check it, post it, and the next shift knows."),
 (7,'light',.5,"Supervisors walk the floor,|so next, it comes|to their *phone.*","Supervisors walk the floor, so next, it comes to their phone."),
-(8,'delight',.5,"*One click*|sets up this demo,|so you can try it|*yourself.*","One click sets up this demo, so you can try it yourself."),
+(8,'delight',.5,"We offer|a *one-click* demo,|so you can try it|*yourself.*","We offer a one-click demo, so you can try it yourself."),
 (9,'calm',1.1,"Next shift change,|the new crew walks in.","Next shift change, the new crew walks in."),
 (9,'warm',1.5,"This time,|they *know.*","This time, they know."),
 (9,'warm',.2,"*Vicis* Works.","Vicis Works."),
-(9,'warm',.2,"Your turn.",None),
-(9,'proud',2.5,"*Fully known.*","Fully, known."),
+(9,'proud',2.5,"Your turn,|*fully known.*","Your turn, fully known."),
 ]
 REF=124  # Hz: the M1 voice's usual median pitch in this script
 # Mood: (speed, pitch shift in semitones, level in dB). Small moves; the text does most of the acting.
 MOOD={'calm':(.95,0,0),'light':(1.0,.3,0),'grave':(.92,-.8,-1),'certain':(.97,-.3,.5),'unsure':(.93,.2,-1),
-      'warm':(.95,.4,0),'delight':(1.03,1.2,1.5),'surprise':(1.0,.9,1),'tired':(.92,-.5,-1.5),'stress':(.82,-1.2,1),'slow':(.5,0,0),'proud':(.7,0,2.5)}
+      'warm':(.95,.4,0),'delight':(1.03,1.2,1.5),'surprise':(1.0,.9,1),'tired':(.92,-.5,-1.5),'stress':(.82,-1.2,1),'slow':(.5,0,0),'proud':(.82,0,2.5)}
 SR=44100
 norm=lambda s:re.sub(r"[^a-z0-9]","",s.lower().replace('80%','eighty').replace('1,000','thousand'))
 # Lines that say the same as last time keep their recording; delete voice.wav to record everything again.
