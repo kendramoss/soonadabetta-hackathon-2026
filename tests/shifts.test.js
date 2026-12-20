@@ -56,7 +56,7 @@ test('resolveShift selectors', () => {
 });
 
 test('label is readable', () => {
-  assert.equal(shiftLabel(getShiftByKey('2026-12-07-C')), 'Night shift · Mon 7 Dec, 23:00–07:00');
+  assert.equal(shiftLabel(getShiftByKey('2026-12-07-C')), 'Night shift · Mon 7 Dec, 11:00 PM–7:00 AM');
 });
 
 test('on the days the clocks change, shifts still start and end at the plant\'s wall-clock hours', () => {
@@ -69,7 +69,7 @@ test('on the days the clocks change, shifts still start and end at the plant\'s 
     for (const day of days) {
       const [a, b, c] = ['A', 'B', 'C'].map((id) => getShiftByKey(`${day}-${id}`, cfg));
       const hours = (s) => [s.start, s.end].map((d) => formatLocal(d, cfg).split(', ')[1]).join('-');
-      assert.deepEqual([a, b, c].map(hours), ['07:00-15:00', '15:00-23:00', '23:00-07:00'], `${timeZone} ${day}`);
+      assert.deepEqual([a, b, c].map(hours), ['7:00 AM-3:00 PM', '3:00 PM-11:00 PM', '11:00 PM-7:00 AM'], `${timeZone} ${day}`);
       // No gap and no overlap, and the same shift is found from a moment inside it.
       assert.equal(a.end.getTime(), b.start.getTime());
       assert.equal(b.end.getTime(), c.start.getTime());

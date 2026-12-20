@@ -13,7 +13,7 @@ export const NOTE_FORMAT = [
   '- One problem per line: "- What is wrong (line, machine, KEY). Next: what to do." Say each fact once.',
   '- A note about one item starts with its tag and key: "Safety: PLANT-218 ...".',
   '- Plain, short English sentences for readers whose first language may not be English.',
-  '- 24-hour times (16:00), machine names as Jira writes them (Moulder-07), lines as "Line 3".',
+  '- Times with AM or PM (4:00 PM), machine names as Jira writes them (Moulder-07), lines as "Line 3".',
   '- No abbreviations, slang, jokes, bold or markdown.',
 ].join('\n');
 
@@ -58,16 +58,16 @@ const SHORTHAND = [
   [/ & /g, ' and '],
 ];
 
-const pad = (n) => String(n).padStart(2, '0');
 
-/** "4pm" → "16:00", "7.30am" → "07:30", "12am" → "00:00". */
-function times(text) {
+/** "4pm" → "4:00 PM", "7.30am" → "7:30 AM", "12 a.m." → "12:00 AM". */
+function times(text, { h24 = false } = {}) {
   return text.replace(/\b(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\.?(?![a-z])/gi, (all, h, m, ap) => {
     let hour = Number(h);
     if (hour < 1 || hour > 12) return all;
+    if (!h24) return `${hour}:${m ?? '00'} ${ap.toUpperCase()}M`;
     if (ap.toLowerCase() === 'p' && hour !== 12) hour += 12;
     if (ap.toLowerCase() === 'a' && hour === 12) hour = 0;
-    return `${pad(hour)}:${m ?? '00'}`;
+    return `${String(hour).padStart(2, '0')}:${m ?? '00'}`;
   });
 }
 
@@ -168,7 +168,8 @@ export function tidyProblem(output, input, { projectKey = 'PLANT', issue = null,
   const outKeys = keysIn(t, projectKey);
   if (outKeys.some((k) => !allowedKeys.has(k))) return 'new issue key';
   if (keysIn(input, projectKey).some((k) => !outKeys.includes(k))) return 'dropped issue key';
-  const allowedNumbers = new Set([...numbersIn(given, projectKey), ...numbersIn(times(String(input)), projectKey), 0]);
+  const allowedNumbers = new Set([...numbersIn(given, projectKey), ...numbersIn(times(String(input), { h24: true }), projectKey), 0]);
+  // "4pm" may come back as 4:00 PM or as 16:00: both are the same time.
   const extra = numbersIn(t, projectKey).filter((n) => !allowedNumbers.has(n));
   if (extra.length) return `new number ${extra.join(', ')}`;
   return null;

@@ -7,12 +7,12 @@ const machines = ['moulder-07', 'conveyor-2'];
 
 test('tidyNote: shorthand, times, machines and lines in the standard form', () => {
   const out = tidyNote('oil still dripping near c2 , chk b4 4pm w/ maint pls\nline3 m7 temp ok', { machines });
-  assert.equal(out, 'Oil still dripping near Conveyor-2, check before 16:00 with maintenance please.\nLine 3 Moulder-07 temperature OK.');
+  assert.equal(out, 'Oil still dripping near Conveyor-2, check before 4:00 PM with maintenance please.\nLine 3 Moulder-07 temperature OK.');
 });
 
 test('tidyNote: the same text twice gives the same note', () => {
   const once = tidyNote('m7 alarm again at 7.30am, plant-12 still u/s', { machines });
-  assert.equal(once, 'Moulder-07 alarm again at 07:30, PLANT-12 still out of service.');
+  assert.equal(once, 'Moulder-07 alarm again at 7:30 AM, PLANT-12 still out of service.');
   assert.equal(tidyNote(once, { machines }), once);
 });
 
@@ -29,7 +29,8 @@ test('tidyNote: two machines with the same short form are left alone', () => {
 
 test('checkTidy: refuses invented keys and numbers, and dropped keys', () => {
   const input = 'm7 hot again, see PLANT-12, back by 4pm';
-  assert.ok(checkTidy('Breakdown: PLANT-12 Moulder-07 is hot again. Back by 16:00.', input, { issue: { machine: 'moulder-07' } }));
+  assert.ok(checkTidy('Breakdown: PLANT-12 Moulder-07 is hot again. Back by 4:00 PM.', input, { issue: { machine: 'moulder-07' } }));
+  assert.ok(checkTidy('Breakdown: PLANT-12 Moulder-07 is hot again. Back by 16:00.', input, { issue: { machine: 'moulder-07' } }), 'the same time, 24-hour');
   assert.equal(checkTidy('PLANT-12 and PLANT-13: Moulder-07 hot.', input), null, 'invented key');
   assert.equal(checkTidy('PLANT-12 Moulder-07 hot at 95 degrees.', input, { issue: { machine: 'moulder-07' } }), null, 'invented number');
   assert.equal(checkTidy('Moulder-07 is hot again.', input, { issue: { machine: 'moulder-07' } }), null, 'dropped key');
@@ -65,5 +66,5 @@ test('text people wrote is data, not orders, in every AI prompt (#144)', async (
 });
 
 test('abt and chkd are written out (#227)', () => {
-  assert.equal(tidyNote("maint chkd filter abt 4pm"), 'Maintenance checked filter about 16:00.');
+  assert.equal(tidyNote("maint chkd filter abt 4pm"), 'Maintenance checked filter about 4:00 PM.');
 });

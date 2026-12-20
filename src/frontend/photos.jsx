@@ -105,7 +105,7 @@ const stripCredit = (photos) => {
 
 /** Who and when, for a caption. Photos the demo setup added say so instead of naming the app. */
 const photoCredit = (photo, tz) =>
-  photo.demo ? 'Demo photo, made up' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
+  photo.demo ? 'Demo photo, AI-generated' : [photo.by, photo.at && formatTime(photo.at, tz)].filter(Boolean).join(' · ');
 
 /**
  * One photo, large, with Previous and Next when the item has more (#199). Fits a laptop screen:
@@ -571,7 +571,7 @@ export function PhotoSection({ issues, onIssue = false }) {
   const onlyDemo = entries.every((e) => e.photo.demo);
   const caption = (
     <Text size="small" color="color.text.subtlest">
-      {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, made up' : null, PHONE ? 'tap a photo to look closer' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
+      {[entries.length > 1 ? `${cur + 1} of ${entries.length}` : null, onlyDemo ? 'Demo photos, AI-generated' : null, PHONE ? 'tap a photo to look closer' : 'click a photo to enlarge'].filter(Boolean).join(' · ')}
     </Text>
   );
   return (
