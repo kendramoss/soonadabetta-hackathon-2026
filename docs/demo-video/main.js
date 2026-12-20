@@ -53,7 +53,7 @@ const SH=[
  [L[28].t0-.15,'phone',[[0,[960,560,.8]],[L[28].t0,[960,540,.86],4]],'Wireframe: the phone layout is not in the released app yet'],
  [w(29,6)-.05,'board',[[0,[1224,700,.6]],[w(29,6),[1224,760,.64],2.2]],'The demo it sets up: Vicis Works Shift Board'],
 ];
-const SC=[[0,'s9',0],[L[2].t0-.2,'s1'],[L[4].t0-.15,'s9',1],[L[5].t0-.45,'s9',2],[L[6].t0-.2,'s1'],[L[7].t0-.2,'s2'],[L[9].t0-.2,'s3'],...SH.map((s,i)=>[s[0],'s4',i]),[L[18].t0-.15,'s6'],[L[23].t0-.15,'s8'],[L[25].t0-.15,'s7',0],[L[29].t0-.15,'s7',1],[L[30].t0-.2,'s1',1],[W(32,0)-.15,'s3',1]].sort((a,b)=>a[0]-b[0]);
+const SC=[[0,'s1',2],[L[2].t0-.2,'s1'],[L[4].t0-.15,'s9',1],[L[5].t0-.45,'s9',2],[L[6].t0-.2,'s1'],[L[7].t0-.2,'s2'],[L[9].t0-.2,'s3'],...SH.map((s,i)=>[s[0],'s4',i]),[L[18].t0-.15,'s6'],[L[23].t0-.15,'s8'],[L[25].t0-.15,'s7',0],[L[29].t0-.15,'s7',1],[L[30].t0-.2,'s1',1],[W(32,0)-.15,'s3',1]].sort((a,b)=>a[0]-b[0]);
 const isDark=(s)=>['s1','s3','s6','s8','s9'].includes(s);
 window.SCENES=SC.map(s=>s[0]);window.DUR=T.dur;
 // ---------- 3D machine
@@ -71,12 +71,69 @@ const sc=document.createElement('canvas');sc.width=1400;sc.height=520;const sg=s
 const dk=new THREE.MeshStandardMaterial({color:'#1b2129',roughness:.6,metalness:.4});box(3.9,1.52,.14,dk,.2,4.0,-1.05);const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.72,1.38),new THREE.MeshBasicMaterial({map:tx,toneMapped:false}));sign.position.set(.2,4.0,-.97);S.add(sign);{const pm=new THREE.MeshStandardMaterial({color:'#7d8794',roughness:.35,metalness:.85});for(const x of[-1.4,1.8]){cyl(.075,3.3,pm,x,1.85,-1.15,'y');box(.4,.06,.4,pm,x,1.08,-1.15);}box(3.4,.08,.08,pm,.2,3.22,-1.12);}
 // background machines
 {let k=0;for(const z of[-6,-10])for(const x of[-9,0,9]){const b=MX.build(false,['#1f5fbf','#2f7d5b','#c8792a','#6b7480'][k++%4]);b.group.position.set(x+1,0,z);S.add(b.group);MX.setLights(b.lights,0,0);}}
-S.add(new THREE.HemisphereLight('#c4d6f2','#2a323d',2.1));const key=new THREE.SpotLight('#ffffff',420,40,.6,.7);key.position.set(5,10,7);key.target.position.set(0,1.5,0);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0004;S.add(key,key.target);
+const hemi=new THREE.HemisphereLight('#c4d6f2','#2a323d',2.1);S.add(hemi);const key=new THREE.SpotLight('#ffffff',420,40,.6,.7);key.position.set(5,10,7);key.target.position.set(0,1.5,0);key.castShadow=true;key.shadow.mapSize.set(2048,2048);key.shadow.bias=-.0004;S.add(key,key.target);
 const rim=new THREE.PointLight('#5b9bff',45,18);rim.position.set(-5,4,-3);S.add(rim);const hot=new THREE.PointLight('#ff5a1f',0,1.6,2);hot.position.set(1.14,2.05,.75);S.add(hot);
 const gc=document.createElement('canvas');gc.width=gc.height=128;{const g=gc.getContext('2d'),q=g.createRadialGradient(64,64,0,64,64,64);q.addColorStop(0,'rgba(255,110,40,.85)');q.addColorStop(.3,'rgba(255,60,10,.28)');q.addColorStop(1,'rgba(255,60,0,0)');g.fillStyle=q;g.fillRect(0,0,128,128)}
 const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(gc),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));glow.position.set(1.14,2.05,.45);glow.scale.set(.95,.95,1);S.add(glow);
 function drawSign(a,b,col,big,side){sg.fillStyle='#07090c';sg.fillRect(0,0,1400,520);sg.textAlign='left';sg.fillStyle='#8d98a6';sg.font='700 62px F';sg.fillText(a,60,105);sg.fillStyle=col;sg.font=`800 ${big}px F`;sg.fillText(b,52,150+big*.92+ (250-big)*.35);if(side){sg.textAlign='right';sg.fillStyle='#2a323d';sg.fillRect(900,175,4,280);side.forEach((l,i)=>{sg.fillStyle=i==2?'#ffb020':'#c3ccd6';sg.font=`700 ${i?54:62}px F`;sg.fillText(l,1340,250+i*95)});sg.textAlign='left'}tx.needsUpdate=true}
-function three(t,end){let h,c;
+
+// ---------- opening (#268): the factory through a whole day, busy. The clock runs from 7:00 AM round to
+// 7:00 AM; the crew's vests change colour with each shift; at 7:00 AM the night worker hands a note to the morning one.
+const OP={};
+{const frame=std('#3a4350',.5,.7),belt=std('#15181d',.8,.1),card=std('#b88a5a',.85,0);
+ box(18,.08,.9,belt,0,1.0,3.9);box(18,.14,.08,frame,0,1.0,3.42);box(18,.14,.08,frame,0,1.0,4.38);
+ for(let x=-8;x<=8;x+=4)for(const z of[3.45,4.35])box(.08,1,.08,frame,x,.5,z);
+ OP.boxes=[...Array(10)].map(()=>box(.5,.36,.5,card,0,1.22,3.9));
+ // the back wall with a row of high windows: their light follows the time of day
+ const wall=std('#1d232c',.9,.1);box(44,10,.3,wall,0,5,-16);
+ OP.win=new THREE.MeshStandardMaterial({color:'#000',emissive:'#a9c8ee',emissiveIntensity:1});
+ for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
+function person(vest){const g=new THREE.Group(),skin=std('#c99a74',.7,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0);
+ const part=(geo,m,x,y,p=g)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,0);o.castShadow=true;p.add(o);return o};
+ const limb=(x,y,len,r,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);part(new THREE.CapsuleGeometry(r,len,4,8),m,0,-len/2-r,q);return q};
+ const legs=[limb(-.12,.95,.68,.09,dark),limb(.12,.95,.68,.09,dark)],arms=[limb(-.33,1.62,.5,.07,v),limb(.33,1.62,.5,.07,v)];
+ part(new THREE.CapsuleGeometry(.25,.5,4,12),v,0,1.33);part(new THREE.SphereGeometry(.15,20,14),skin,0,1.87);
+ const hat=part(new THREE.SphereGeometry(.17,20,10,0,Math.PI*2,0,Math.PI/2),std('#f2f2f2',.4,0),0,1.9);
+ S.add(g);return{g,legs,arms,v}}
+const VEST=['#ffb020','#3ccf8e','#ff6a45']; // morning, afternoon, night
+// walkers: [z, x from, x to, speed, start]; posts: [x, z, facing]
+OP.walk=[[2.3,-8,8,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[2.6,7,-7,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
+OP.post=[[1,-4.7,Math.PI],[-8,-4.7,Math.PI],[10,-4.7,Math.PI],[5.2,1.2,-Math.PI/2]].map(q=>({q,p:person(VEST[0])}));
+OP.a=person(VEST[2]);OP.b=person(VEST[0]);
+OP.note=add(new THREE.BoxGeometry(.32,.42,.012),new THREE.MeshStandardMaterial({color:'#f4f1e8',roughness:.9,emissive:'#f4f1e8',emissiveIntensity:.5}),0,0,0);
+const OPN=[OP.a,OP.b,OP.note,...OP.walk.map(w=>w.p),...OP.post.map(w=>w.p)];
+const pose=(p,x,z,face,step,move)=>{p.g.position.set(x,0,z);p.g.rotation.y=face;const s=Math.sin(step)*.55*move;p.legs[0].rotation.x=s;p.legs[1].rotation.x=-s;p.arms[0].rotation.x=-s*.8;p.arms[1].rotation.x=s*.8};
+// the clock: 7:00 AM at the start, round the whole day to 7:00 AM as line 1 starts
+const hourAt=t=>7+24*E(cl(t/(L[1].t0-.25)));
+const shiftOf=h=>{h=((h%24)+24)%24;return h>=7&&h<15?0:h>=15&&h<23?1:2};
+const SKY=[[0,'#0c1426'],[5,'#0c1426'],[6.5,'#f0a060'],[8,'#a9c8ee'],[16.5,'#a9c8ee'],[18.2,'#e8834a'],[19.6,'#0c1426'],[24,'#0c1426']];
+const skyAt=h=>{h=((h%24)+24)%24;let i=0;while(SKY[i+1][0]<h)i++;const[a,c0]=SKY[i],[b,c1]=SKY[i+1];return new THREE.Color(c0).lerp(new THREE.Color(c1),(h-a)/(b-a))};
+const dayAt=h=>{h=((h%24)+24)%24;return h<5||h>19.6?0:h<8?(h-5)/3:h>16.5?(19.6-h)/3.1:1};
+const fmt=h=>{h=((h%24)+24)%24;const H=Math.floor(h),m=Math.floor((h-H)*60/5)*5;return`${H%12||12}:${String(m).padStart(2,'0')} ${H<12?'AM':'PM'}`};
+const NAMES=['Morning shift','Afternoon shift','Night shift'];
+function opening(t){
+ const h=t<L[1].t0-.25?hourAt(t):31,d=dayAt(h),sky=skyAt(h),sh=shiftOf(h);
+ OP.win.emissive.copy(sky);OP.win.emissiveIntensity=.35+2.2*d;
+ const bg=new THREE.Color('#080b12').lerp(new THREE.Color('#56657a'),d);S.background=bg;S.fog.color.copy(bg);S.fog.far=46;
+ hemi.intensity=1.3+3.2*d;hemi.color.set('#9fb4d8').lerp(sky,.45);key.intensity=300+260*d;
+ for(const b of OP.boxes)b.visible=true;OP.boxes.forEach((b,i)=>{b.position.x=((t*1.35+i*1.8)%18)-9});
+ for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.set(VEST[sh])}
+ OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.set(VEST[sh])});
+ // the handover: from line 1, the night worker meets the incoming morning worker by the machine and gives a note
+ const on=t>=L[1].t0-.6;OP.a.g.visible=OP.b.g.visible=OP.note.visible=on;for(const p of[OP.walk[0].p,OP.walk[3].p,OP.post[3].p])p.g.visible=!on;
+ if(on){const gin=Q(t,L[1].t0-.6,1.6),ax=2.05,bx=3.55-0*gin;pose(OP.a,ax,2.25,Math.PI/2,0,0);
+  const bxw=6.8+(bx-6.8)*gin;pose(OP.b,bxw,2.25,-Math.PI/2,t*6,1-gin);
+  const g=P(t,w(1,5),1.1);OP.a.arms[1].rotation.x=-1.1*Q(t,w(1,2),.5)*(1-P(t,w(1,8),.6));OP.b.arms[0].rotation.x=-1.1*Q(t,w(1,4),.5);
+  OP.note.position.set(ax+.42+(bxw-.42-(ax+.42))*g,1.28+.08*Math.sin(g*Math.PI),2.25+.08);OP.note.rotation.set(-.5,0,.1*Math.sin(g*6))}
+ MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
+ drawSign('MOULDER-07','RUNNING','#3ccf8e',230);
+ const c=K(t,[[0,[10,4.4,15.5,0,2.9,-3]],[.2,[-3,4.2,15,0,2.9,-3],L[1].t0-.6],[L[1].t0-.5,[7.4,2.9,8.2,2.8,1.1,2.25],1.6],[L[1].t0+1.2,[6.6,2.6,6.6,2.8,1.2,2.25],L[1].t1-L[1].t0]]);
+ cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);
+ $('clk').style.display='block';$('ck_t').textContent=fmt(h);$('ck_s').textContent=t>=L[1].t0-.25?'Shift change':NAMES[sh];$('ck_s').style.color=t>=L[1].t0-.25?'#c3ccd6':VEST[sh];
+ [0,1,2].forEach(i=>{$('ck'+i).style.background=i==sh&&t<L[1].t0-.25?VEST[i]:'#2b3440'});$('ck_m').style.left=(((h-7)%24+24)%24)/24*300+'px';$('s1src').textContent='Illustration. The factory and its people are made up.'}
+function dayReset(){S.background.set('#11151b');S.fog.color.set('#11151b');S.fog.far=28;hemi.intensity=2.1;hemi.color.set('#c4d6f2');key.intensity=420;OP.win.emissive.set('#0c1426');OP.win.emissiveIntensity=.25;
+ for(const o of OPN)(o.g||o).visible=false;OP.walk.concat(OP.post).forEach(w=>{w.p.g.visible=false});$('clk').style.display='none';$('s1src').textContent='Illustration. Machine and plant are made up.'}
+function three(t,end){if(end===2)return opening(t);dayReset();let h,c;
  if(!end){h=Q(t,w(2,4),.5);
   if(t<L[6].t0-.3)drawSign('MOULDER-07',t<w(2,4)?'RUNNING':'OVERHEATED',t<w(2,4)?'#3ccf8e':'#ff6a45',t<w(2,4)?230:200);
   else drawSign('WHAT THE MORNING SHIFT WAS TOLD','NOTHING','#7d8794',230);
