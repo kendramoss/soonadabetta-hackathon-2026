@@ -14,6 +14,8 @@ pip install numpy scipy soundfile librosa sherpa-onnx
 Check single frames first: `node film.mjs 0 stills 2.5 44.9`.
 
 Python packages can go in a venv; point `PY` at it, e.g. `PY=~/.venvs/vicis-video/bin/python ./build.sh`.
+
+Set `GPU=1` to draw on the graphics card (Vulkan). It is about 25 times faster than the default software drawing and looks the same.
 Add music with `MUSIC=bright`, `lofi`, `pulse` or `warm`: original music made by `music.py`, `MUSIC_DB` (default -6) under the voice. The demo uses `MUSIC=lofi`.
 `python3 music.py warm 32 sample.wav` writes a sample on its own.
 
