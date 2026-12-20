@@ -2,6 +2,8 @@
 
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
+**[▶ Watch the 2½-minute demo](https://youtu.be/iEeDldVoerc)**
+
 When a shift ends, Vicis Works turns the plant's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. An open safety issue stays on that list, shift after shift, until it is closed.
 
 <img src="docs/brand/vicis-works-logo.png" alt="Vicis Works" width="100%">
