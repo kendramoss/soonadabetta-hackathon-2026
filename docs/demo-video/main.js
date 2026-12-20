@@ -93,25 +93,40 @@ const OP={};
 const QS=new URLSearchParams(location.search),CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
 // Faces are drawn, not modelled: a canvas painted on the front of the head, redrawn when the mood changes.
 // a: dark oval eyes with a shine; b: white eyes with a brown iris.
-const MOODS={neutral:{open:.92,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0},
+const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0},
  tired:{open:.42,droop:.6,tilt:.45,up:-.25,bags:.7,smile:0,mouth:-.35,o:0,hd:.16},
  exhausted:{open:.14,droop:.9,tilt:.7,up:-.45,bags:1,smile:0,mouth:-.15,o:.45,hd:.3},
- focused:{open:.66,droop:-.25,tilt:-.65,up:-.35,bags:0,smile:0,mouth:-.05,o:0,hd:.04},
+ focused:{open:.72,droop:0,tilt:-.12,up:-.1,bags:0,smile:0,mouth:0,o:0,hd:.1},
  happy:{open:.9,droop:0,tilt:.1,up:.6,bags:0,smile:1,mouth:.95,o:0,hd:-.05},
  worried:{open:1,droop:-.1,tilt:.95,up:.75,bags:0,smile:0,mouth:-.6,o:.25,hd:0}};
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
-function drawFace(c,W,H,st,skin,p,look){c.clearRect(0,0,W,H);const ink='#1b1d22';c.lineCap=c.lineJoin='round';
+// hair: colour, front (bangs painted on the face) and back (3D under the helmet)
+const HAIRS=[{col:'#2a1c14',bang:'side',back:'short'},{col:'#151313',bang:'blunt',back:'bob'},{col:'#24160f',bang:'part',back:'pony'},
+ {col:'#1d1714',bang:'curly',back:'curly'},{col:'#c79a55',bang:'side',back:'bun'},{col:'#8d8d8d',bang:'none',back:'buzz'},
+ {col:'#7a2f1c',bang:'blunt',back:'long'},{col:'#3a2618',bang:'part',back:'short'}];
+function drawBangs(c,W,H,hr){const m=W/2,col=hr.col;c.fillStyle=col;
+ const shade=new THREE.Color(col).multiplyScalar(.6).getStyle();
+ // sideburns at the edges of the face, joining the back hair
+ const sb=hr.back=='buzz'?110:hr.back=='bob'||hr.back=='long'?260:180;c.fillRect(0,0,26,sb);c.fillRect(W-26,0,26,sb);c.fillRect(0,0,W,22);
+ c.beginPath();
+ if(hr.bang=='blunt'){c.moveTo(0,0);c.lineTo(0,92);for(let k=0;k<=12;k++){const x=20+(W-40)*k/12;c.lineTo(x,96+(k%2?-8:4))}c.lineTo(W,0)}
+ else if(hr.bang=='side'){c.moveTo(0,0);c.lineTo(0,105);c.quadraticCurveTo(m-120,98,m-40,60);c.quadraticCurveTo(m+80,20,W,28);c.lineTo(W,0)}
+ else if(hr.bang=='part'){c.moveTo(0,0);c.lineTo(0,110);c.quadraticCurveTo(m-120,70,m-8,6);c.lineTo(m+8,6);c.quadraticCurveTo(m+120,70,W,110);c.lineTo(W,0)}
+ else if(hr.bang=='curly'){c.moveTo(0,0);c.lineTo(W,0);c.lineTo(W,40);for(let k=8;k>=0;k--){const x=20+(W-40)*k/8;c.arc(x,52+(k%2)*10,30,0,Math.PI)}}
+ else{c.moveTo(0,0);c.lineTo(W,0);c.lineTo(W,14);c.lineTo(0,14)}
+ c.closePath();c.fill();
+ // a few strands so it reads as hair
+ if(hr.bang!='none'&&hr.bang!='curly'){c.strokeStyle=shade;c.lineWidth=5;for(let k=-3;k<=3;k++){const x=m+k*52;c.beginPath();c.moveTo(x,4);c.quadraticCurveTo(x+(hr.bang=='side'?28:k*4),30,x+(hr.bang=='side'?46:k*7),hr.bang=='side'?Math.max(30,70-k*10):hr.bang=='part'?40+Math.abs(k)*14:78);c.stroke()}}}
+function drawFace(c,W,H,st,skin,p,look,hr){c.clearRect(0,0,W,H);const ink='#1b1d22';c.lineCap=c.lineJoin='round';if(hr)drawBangs(c,W,H,hr);
  const B=st=='b',ey=H*.55,rx=B?40:36,ry=B?33:47,gap=B?84:94;
- // cheeks: a soft warm patch under each eye (less when tired)
- for(const sd of[-1,1]){const g=c.createRadialGradient(W/2+sd*(gap+18),ey+ry+16,0,W/2+sd*(gap+18),ey+ry+16,44);g.addColorStop(0,`rgba(240,110,100,${.32*(1-.6*p.bags)})`);g.addColorStop(1,'rgba(240,110,100,0)');c.fillStyle=g;c.fillRect(0,0,W,H)}
  for(const sd of[-1,1]){const x=W/2+sd*gap;
   if(p.smile>.5){c.strokeStyle=ink;c.lineWidth=15;c.beginPath();c.moveTo(x-rx*.95,ey+10);c.quadraticCurveTo(x,ey-ry*1.05,x+rx*.95,ey+10);c.stroke()}
   else{const lx=look*rx*.28;
    const lid=ey-ry+2*ry*(1-p.open),edge=xx=>{const u=(xx-x)/rx;return lid+p.droop*ry*.5*u*sd+(p.open<.97?ry*.16*(1-u*u):0)};
    c.save();c.beginPath();c.ellipse(x,ey,rx,ry,0,0,Math.PI*2);c.clip();
    if(p.open<.97){c.beginPath();c.moveTo(x-rx-6,ey+ry+6);c.lineTo(x+rx+6,ey+ry+6);for(let k=20;k>=0;k--){const xx=x-rx-6+(2*rx+12)*k/20;c.lineTo(xx,edge(xx))}c.closePath();c.clip()}
-   if(!B){c.fillStyle=ink;c.fillRect(x-rx,ey-ry,2*rx,2*ry);c.fillStyle='#fff';c.beginPath();c.ellipse(x-rx*.3+lx*.5,ey-ry*.36,rx*.3,ry*.24,-.4,0,7);c.fill();c.globalAlpha=.85;c.beginPath();c.arc(x+rx*.32+lx*.5,ey+ry*.3,rx*.12,0,7);c.fill();c.globalAlpha=1}
+   if(!B){c.fillStyle=ink;c.fillRect(x-rx,ey-ry,2*rx,2*ry);}
    else{c.fillStyle='#fbfaf6';c.fillRect(x-rx,ey-ry,2*rx,2*ry);c.fillStyle='#6b4428';c.beginPath();c.arc(x+lx,ey+3,ry*.78,0,7);c.fill();c.fillStyle=ink;c.beginPath();c.arc(x+lx,ey+3,ry*.4,0,7);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(x+lx-ry*.25,ey-ry*.2,ry*.2,0,7);c.fill()}
    c.restore();
    if(p.open<.97){
@@ -126,7 +141,7 @@ function drawFace(c,W,H,st,skin,p,look){c.clearRect(0,0,W,H);const ink='#1b1d22'
  if(p.o>.15){c.fillStyle='#6a2c30';c.beginPath();c.ellipse(W/2,my+4,9+8*p.o,6+14*p.o,0,0,7);c.fill();c.lineWidth=7;c.stroke()}
  else{c.beginPath();c.moveTo(W/2-mw,my);c.quadraticCurveTo(W/2,my+p.mouth*28,W/2+mw,my);c.stroke()}}
 const SKIN=['#c99a74','#8d5a3b','#e8c2a0','#b07c55'];let nP=0;
-function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
+function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
  const part=(geo,m,x,y,p=g,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
  const limb=(x,y,len,r,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);part(new THREE.CapsuleGeometry(r,len,4,8),m,0,-len/2-r,q);return q};
  // a short body under a big head
@@ -136,6 +151,15 @@ function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=
  const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);
  const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.29),std('#f2f2f2',.35,0),0,R*.95+.01,head);
  const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
+ const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
+ const shell=(r,t0,t1,front)=>part(new THREE.SphereGeometry(r,32,16,front?0:Math.PI/2+.79,front?Math.PI*2:Math.PI*2-1.58,t0,t1-t0),hm,0,hc,head);
+ shell(R*1.012,.6,.97,1); // band all round under the helmet
+ const deep={short:1.5,bob:1.95,pony:1.45,curly:1.5,bun:1.45,buzz:1.3,long:2.0}[hr.back];
+ shell(R*1.012,.6,deep,0);if(hr.back=='bob'||hr.back=='long')shell(R*1.06,1.0,deep,0);
+ if(hr.back=='long'){const q=part(new THREE.CapsuleGeometry(.2,.42,4,12),hm,0,hc-.42,head,-R*.62);q.scale.set(1.5,1,.55)}
+ if(hr.back=='pony'){const q=part(new THREE.CapsuleGeometry(.08,.34,4,10),hm,0,hc-.12,head,-R*1.08);q.rotation.x=-.35;part(new THREE.SphereGeometry(.06,10,8),hm,0,hc+.08,head,-R*1.0)}
+ if(hr.back=='bun')part(new THREE.SphereGeometry(.15,16,12),hm,0,hc+R*Math.cos(1.25),head,-R*Math.sin(1.25)-.07);
+ if(hr.back=='curly')for(let k=0;k<11;k++){const ph=Math.PI/2+1.0+k*(2*Math.PI-2.0)/10,th=1.15+(k%2)*.25;part(new THREE.SphereGeometry(.085,10,8),hm,-Math.cos(ph)*Math.sin(th)*R*1.02,hc+Math.cos(th)*R*1.02,head,Math.sin(ph)*Math.sin(th)*R*1.02)}
  const FW=512,FH=420,fc=document.createElement('canvas');fc.width=FW;fc.height=FH;const fx=fc.getContext('2d'),ftx=new THREE.CanvasTexture(fc);ftx.colorSpace=THREE.SRGBColorSpace;ftx.anisotropy=8;
  const fm=new THREE.MeshStandardMaterial({map:ftx,transparent:true,roughness:.6,metalness:0,polygonOffset:true,polygonOffsetFactor:-2});
  const fp=new THREE.Mesh(new THREE.SphereGeometry(R*1.003,40,24,Math.PI/2-.8,1.6,Math.PI/2-.62,1.3),fm);fp.position.set(0,R*.95,0);head.add(fp);
@@ -143,13 +167,13 @@ function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=
  // mood: a name from MOODS, or tiredness 0..1; look: glance sideways (-1..1)
  const face=(t,mood='neutral',look=0)=>{let p={...moodOf(MOODQ||mood)};const bl=!MOODQ&&((t*.31+me*.613)%1)<.05;if(bl&&p.smile<.5)p.open=Math.min(p.open,.04);
   head.rotation.x=p.hd;head.rotation.z=.04*p.bags*Math.sin(t*.7+me);
-  const k=JSON.stringify(p,(a,v)=>typeof v=='number'?Math.round(v*40)/40:v)+Math.round(look*10);if(k!=key){key=k;drawFace(fx,FW,FH,CHAR,skinHex,p,look);ftx.needsUpdate=true}};
+  const k=JSON.stringify(p,(a,v)=>typeof v=='number'?Math.round(v*40)/40:v)+Math.round(look*10);if(k!=key){key=k;drawFace(fx,FW,FH,CHAR,skinHex,p,look,hr);ftx.needsUpdate=true}};
  S.add(g);return{g,legs,arms,v,face,head}}
 const VEST=['#ffb020','#3ccf8e','#ff6a45']; // morning, afternoon, night
 // walkers: [z, x from, x to, speed, start]; posts: [x, z, facing]
 OP.walk=[[2.45,-9,9,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[2.95,8,-8,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
 OP.post=[[1,-4.7,Math.PI],[-8,-4.7,Math.PI],[10,-4.7,Math.PI],[-5.2,1.2,Math.PI/2]].map(q=>({q,p:person(VEST[0])}));
-OP.a=person(VEST[2]);OP.b=person(VEST[0]);
+OP.a=person(VEST[2],+(QS.get('hair')??0));OP.b=person(VEST[0],+(QS.get('hair2')??1));
 OP.note=add(new THREE.BoxGeometry(.32,.42,.012),new THREE.MeshStandardMaterial({color:'#f4f1e8',roughness:.9,emissive:'#f4f1e8',emissiveIntensity:.5}),0,0,0);
 const OPN=[OP.a,OP.b,OP.note,...OP.walk.map(w=>w.p),...OP.post.map(w=>w.p)];
 const pose=(p,x,z,face,step,move)=>{p.g.position.set(x,0,z);p.g.rotation.y=face;const s=Math.sin(step)*.55*move;p.legs[0].rotation.x=s;p.legs[1].rotation.x=-s;p.arms[0].rotation.x=-s*.8;p.arms[1].rotation.x=s*.8};
