@@ -88,16 +88,44 @@ const OP={};
  const wall=std('#1d232c',.9,.1);box(44,10,.3,wall,0,5,-16);
  OP.win=new THREE.MeshStandardMaterial({color:'#000',emissive:'#a9c8ee',emissiveIntensity:1});
  for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
-function person(vest){const g=new THREE.Group(),skin=std('#c99a74',.7,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0);
- const part=(geo,m,x,y,p=g)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,0);o.castShadow=true;p.add(o);return o};
+// The crew (#268): big heads with eyes that show how they feel. CHAR picks the look: a round (eyes with whites
+// and lids), b big-eyed cartoon (large shiny eyes, strong brows), c pebble (black oval eyes, no whites).
+const CHAR=new URLSearchParams(location.search).get('char')||'a';
+const CH={a:{R:.36,er:.085,pr:.045,ex:.14,ey:-.03,white:1,brow:[.13,.026],shine:0},
+ b:{R:.42,er:.125,pr:.078,ex:.175,ey:-.05,white:1,brow:[.16,.036],shine:1},
+ c:{R:.38,er:.075,pr:0,ex:.145,ey:-.03,white:0,brow:0,shine:0}}[CHAR];
+const SKIN=['#c99a74','#8d5a3b','#e8c2a0','#b07c55'];let nP=0;
+function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
+ const part=(geo,m,x,y,p=g,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
  const limb=(x,y,len,r,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);part(new THREE.CapsuleGeometry(r,len,4,8),m,0,-len/2-r,q);return q};
- const legs=[limb(-.12,.95,.68,.09,dark),limb(.12,.95,.68,.09,dark)],arms=[limb(-.33,1.62,.5,.07,v),limb(.33,1.62,.5,.07,v)];
- part(new THREE.CapsuleGeometry(.25,.5,4,12),v,0,1.33);part(new THREE.SphereGeometry(.15,20,14),skin,0,1.87);
- const hat=part(new THREE.SphereGeometry(.17,20,10,0,Math.PI*2,0,Math.PI/2),std('#f2f2f2',.4,0),0,1.9);
- S.add(g);return{g,legs,arms,v}}
+ // a short body under a big head
+ const legs=[limb(-.11,.78,.5,.085,dark),limb(.11,.78,.5,.085,dark)],arms=[limb(-.3,1.36,.4,.065,v),limb(.3,1.36,.4,.065,v)];
+ part(new THREE.CapsuleGeometry(.23,.36,4,14),v,0,1.1);
+ const R=CH.R,head=new THREE.Group();head.position.set(0,1.46,0);g.add(head);
+ const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);if(CHAR=='c')hd.scale.set(1,.94,.92);
+ const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.34),std('#f2f2f2',.35,0),0,R*1.02,head);
+ const brim=part(new THREE.CylinderGeometry(R*1.02,R*1.02,.025,32),std('#f2f2f2',.35,0),0,R*1.5,head,.05);
+ const white=new THREE.MeshStandardMaterial({color:'#fbfbf8',roughness:.3,emissive:'#ffffff',emissiveIntensity:.12}),blk=new THREE.MeshStandardMaterial({color:'#15171b',roughness:.25});
+ const shineM=new THREE.MeshBasicMaterial({color:'#fff'}),bagM=std(new THREE.Color(SKIN[me%4]).multiplyScalar(.72),.8,0);
+ const eyes=[-1,1].map(sd=>{const e=new THREE.Group(),y=R*.95+CH.ey,z=Math.sqrt(R*R-CH.ex*CH.ex-CH.ey*CH.ey)-CH.er*.35;e.position.set(sd*CH.ex,y,z);e.rotation.y=sd*Math.atan2(CH.ex,z)*.8;head.add(e);
+  let ball,pup=null,sh=null;
+  if(CH.white){ball=part(new THREE.SphereGeometry(CH.er,24,16),white,0,0,e);pup=part(new THREE.SphereGeometry(CH.pr,20,14),blk,0,0,e,CH.er-CH.pr*.55);
+   if(CH.shine){sh=part(new THREE.SphereGeometry(CH.pr*.32,10,8),shineM,CH.pr*.35,CH.pr*.4,e,CH.er+.004)}}
+  else{ball=part(new THREE.SphereGeometry(CH.er,24,16),blk,0,0,e);ball.scale.set(.75,1.35,.55)}
+  const lid=part(new THREE.SphereGeometry(CH.er*1.14,24,12,0,Math.PI*2,0,Math.PI/2),skin,0,0,e);if(!CH.white)lid.scale.set(.85,1.5,.75);
+  const bag=part(new THREE.SphereGeometry(CH.er*.9,16,8),bagM,0,-CH.er*1.05,e,-CH.er*.15);bag.scale.set(1.15,.35,.5);
+  let brow=null;if(CH.brow){brow=part(new THREE.BoxGeometry(CH.brow[0],CH.brow[1],.03),blk,0,CH.er*1.75,e,CH.er*.4)}
+  return{e,lid,pup,sh,brow,bag,sd}});
+ // mood: tired 0..1 (heavy lids, sloped brows, bags, head down), look: pupils' sideways glance
+ const face=(t,tired=0,look=0)=>{const bl=((t*.37+me*.61)%1)<.045?1:0,open=Math.max(0,(1-.62*tired)*(1-bl)-.04);
+  head.rotation.x=.22*tired;head.rotation.z=.05*tired*Math.sin(t*.7+me);
+  for(const q of eyes){q.lid.rotation.x=-1.05+(Math.PI/2+1.05)*(1-open);q.bag.visible=tired>.3;
+   if(q.pup)q.pup.position.x=look*CH.er*.35;if(q.sh)q.sh.position.x=look*CH.er*.35+CH.pr*.35;
+   if(q.brow){q.brow.rotation.z=q.sd*-.38*tired;q.brow.position.y=CH.er*(1.75-.25*tired)}}};
+ S.add(g);return{g,legs,arms,v,face,head}}
 const VEST=['#ffb020','#3ccf8e','#ff6a45']; // morning, afternoon, night
 // walkers: [z, x from, x to, speed, start]; posts: [x, z, facing]
-OP.walk=[[5.6,-9,9,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[6.2,8,-8,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
+OP.walk=[[2.45,-9,9,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[2.95,8,-8,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
 OP.post=[[1,-4.7,Math.PI],[-8,-4.7,Math.PI],[10,-4.7,Math.PI],[-5.2,1.2,Math.PI/2]].map(q=>({q,p:person(VEST[0])}));
 OP.a=person(VEST[2]);OP.b=person(VEST[0]);
 OP.note=add(new THREE.BoxGeometry(.32,.42,.012),new THREE.MeshStandardMaterial({color:'#f4f1e8',roughness:.9,emissive:'#f4f1e8',emissiveIntensity:.5}),0,0,0);
@@ -111,6 +139,8 @@ const skyAt=h=>{h=((h%24)+24)%24;let i=0;while(SKY[i+1][0]<h)i++;const[a,c0]=SKY
 const dayAt=h=>{h=((h%24)+24)%24;return h<5||h>19.6?0:h<8?(h-5)/3:h>16.5?(19.6-h)/3.1:1};
 const fmt=h=>{h=((h%24)+24)%24;const H=Math.floor(h),m=Math.floor((h-H)*60/5)*5;return`${H%12||12}:${String(m).padStart(2,'0')} ${H<12?'AM':'PM'}`};
 const NAMES=['Morning shift','Afternoon shift','Night shift'];
+// how far into its shift the clock is, as tiredness: fresh for the first half, heavy-eyed by the end
+const tiredAt=h=>{h=((h%24)+24)%24;const st=[7,15,23][shiftOf(h)];return E(cl(((((h-st)%24)+24)%24/8-.45)/.55))};
 // vest colour: fades into the next shift's colour over the last 1.2 clock hours of a shift, never a jump
 const vestAt=h=>{h=((h%24)+24)%24;const sh=shiftOf(h),end=[15,23,7][sh],left=((end-h)%24+24)%24,f=cl(1-left/1.2);return new THREE.Color(VEST[sh]).lerp(new THREE.Color(VEST[(sh+1)%3]),E(f))};
 function opening(t){
@@ -120,20 +150,20 @@ function opening(t){
  const bg=new THREE.Color('#080b12').lerp(new THREE.Color('#56657a'),d);S.background=bg;S.fog.color.copy(bg);S.fog.far=46;
  hemi.intensity=1.3+3.2*d;hemi.color.set('#9fb4d8').lerp(sky,.45);key.intensity=300+260*d;
  for(const b of OP.boxes)b.visible=true;OP.boxes.forEach((b,i)=>{b.position.x=((t*1.35+i*1.8)%18)-9});
- for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.copy(vestAt(h))}
- OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.copy(vestAt(h))});
+ for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.copy(vestAt(h));w.p.face(t,.7*tiredAt(h))}
+ OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.copy(vestAt(h));w.p.face(t,.7*tiredAt(h),.4*Math.sin(t*.8+i))});
  // the handover: from line 1, the night worker meets the incoming morning worker by the machine and gives a note
  // the night worker is at the machine all day (vest follows the shift); the morning one walks in from off-screen
- const on=t>=L[1].t0-.6,ax=2.05;OP.a.g.visible=true;OP.b.g.visible=OP.note.visible=on;
- pose(OP.a,ax,2.25,on?Math.PI/2:Math.PI,0,0);if(on)OP.a.v.color.set(VEST[2]);else OP.a.v.color.copy(h>5?new THREE.Color(VEST[2]):vestAt(h));
+ const on=t>=L[1].t0-.6,ax=2.05,HZ=5.1;OP.a.g.visible=true;OP.b.g.visible=OP.note.visible=on;
+ pose(OP.a,ax,HZ,on?Math.PI/2-.95:Math.PI,0,0);OP.a.face(t,on?1:tiredAt(h)*(h>21?1:.4),on?.5:0);if(on)OP.a.v.color.set(VEST[2]);else OP.a.v.color.copy(h>=29?new THREE.Color(VEST[2]):vestAt(h));
  if(!on){OP.a.arms[0].rotation.x=-.9-.25*Math.sin(t*3);OP.a.arms[1].rotation.x=-.9-.25*Math.sin(t*3+1.5)}
  if(on){const gin=E(cl((t-L[1].t0+.6)/2.2)),bx=3.55;
-  const bxw=12+(bx-12)*gin;pose(OP.b,bxw,2.25,-Math.PI/2,t*6,1-gin);
+  const bxw=12+(bx-12)*gin;pose(OP.b,bxw,HZ,-Math.PI/2+.95*gin,t*6,1-gin);OP.b.face(t,0,-.5);
   const g=P(t,w(1,5),1.1);OP.a.arms[1].rotation.x=-1.1*Q(t,w(1,2),.5)*(1-P(t,w(1,8),.6));OP.b.arms[0].rotation.x=-1.1*Q(t,w(1,4),.5);
-  OP.note.position.set(ax+.42+(bxw-.42-(ax+.42))*g,1.28+.08*Math.sin(g*Math.PI),2.25+.08);OP.note.rotation.set(-.5,0,.1*Math.sin(g*6))}
+  OP.note.position.set(ax+.4+(bxw-.4-(ax+.4))*g,1.12+.08*Math.sin(g*Math.PI),HZ+.28);OP.note.rotation.set(-.5,0,.1*Math.sin(g*6))}
  MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
  drawSign('MOULDER-07','RUNNING','#3ccf8e',230);
- const c=K(t,[[0,[10,4.4,15.5,0,2.9,-3]],[.2,[-3,4.2,15,0,2.9,-3],L[1].t0-.6],[L[1].t0-.5,[7.4,2.9,8.2,2.8,1.1,2.25],1.6],[L[1].t0+1.2,[6.6,2.6,6.6,2.8,1.2,2.25],L[1].t1-L[1].t0]]);
+ const c=K(t,[[0,[10,4.4,15.5,0,2.9,-3]],[.2,[-3,4.2,15,0,2.9,-3],L[1].t0-.6],[L[1].t0-.5,[3.3,2.3,9.4,2.8,1.7,5.1],1.6],[L[1].t0+1.2,[2.95,2.05,8.2,2.8,1.75,5.1],L[1].t1-L[1].t0]]);
  cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);
  $('clk').style.display='block';$('ck_t').textContent=fmt(h);$('ck_s').textContent=t>=L[1].t0-.25?'Shift change':NAMES[sh];$('ck_s').style.color=t>=L[1].t0-.25?'#c3ccd6':VEST[sh];
  [0,1,2].forEach(i=>{$('ck'+i).style.background=i==sh&&t<L[1].t0-.25?VEST[i]:'#2b3440'});$('ck_m').style.left=(((h-7)%24+24)%24)/24*300+'px';$('s1src').textContent='Illustration. The factory and its people are made up.'}
