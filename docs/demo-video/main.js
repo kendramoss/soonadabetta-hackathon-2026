@@ -48,13 +48,10 @@ const SH=[
  [L[10].t0-.15,'conf',[[0,[808,420,.98]],[w(10,3),[808,900,.98],1.1],[w(10,6)-.15,[556,378,1.4],.7]],'The handover page it built in Confluence, demo site'],
  [L[11].t0-.2,'board',[[0,[1224,760,.58]],[L[11].t0+.2,[1224,800,.66],4]],'Vicis Works Shift Board, demo data'],
  [L[12].t0-.2,'board',[[0,cb],[w(12,5),[695,820,.95],.8],[w(12,10),[600,800,1.28],1.1],[L[13].t0-.1,[2090,560,1.12],.8],[L[14].t0,[2090,620,1.25],.7],[L[15].t0,[2090,1080,1.5],.8],[L[16].t0-.05,[2090,1450,1.35],.7]],'Vicis Works Shift Board, demo data'],
- [L[17].t0-.12,'turn',[[0,[2080,1620,1.15]],[L[17].t0+.1,[2090,1600,1.5],1.2]],'Vicis Works Shift Board, demo data'],
- [L[22].t0-.15,'turn',[[0,[2080,1620,1.25]],[L[22].t0+.2,[2090,1600,1.5],1.4]],'The take-over step on the Shift Board, demo data'],
  [L[27].t0-.15,'conf',[[0,[808,420,.9]],[L[27].t0,[808,760,.98],3]],'The posted handover page in Confluence, demo site'],
- [L[28].t0-.15,'phone',[[0,[960,560,.8]],[L[28].t0,[960,540,.86],4]],'Wireframe: the phone layout is not in the released app yet'],
  [w(29,5)-.05,'board',[[0,[1224,700,.6]],[w(29,5),[1224,760,.64],2.2]],'The demo it sets up: Vicis Works Shift Board'],
 ];
-const SC=[[0,'s1',2],[L[2].t0-.2,'s1'],[L[4].t0-.15,'s9',1],[L[5].t0-.45,'s9',2],[L[6].t0-.2,'s1'],[L[7].t0-.2,'s2'],[L[9].t0-.2,'s3'],...SH.map((s,i)=>[s[0],'s4',i]),[w(9,5)-.15,'s5',0],[L[11].t1+.4,'s5',1],[L[18].t0-.15,'s6'],[L[23].t0-.15,'s8'],[L[25].t0-.15,'s7',0],[L[29].t0-.15,'s7',1],[L[30].t0-.2,'s1',1],[W(32,0)-.15,'s3',1]].sort((a,b)=>a[0]-b[0]);
+const SC=[[0,'s1',2],[L[2].t0-.2,'s1'],[L[4].t0-.15,'s9',1],[L[5].t0-.45,'s9',2],[L[6].t0-.2,'s1'],[L[7].t0-.2,'s2'],[L[9].t0-.2,'s3'],...SH.map((s,i)=>[s[0],'s4',i]),[w(9,5)-.15,'s5',0],[L[11].t1+.4,'s5',1],[L[16].t0-.15,'s10',0],[L[18].t0-.15,'s6'],[L[22].t0-.15,'s10',1],[L[28].t0-.15,'s10',2],[L[23].t0-.15,'s8'],[L[25].t0-.15,'s7',0],[L[29].t0-.15,'s7',1],[L[30].t0-.2,'s1',1],[W(32,0)-.15,'s3',1]].sort((a,b)=>a[0]-b[0]);
 const isDark=(s)=>['s1','s3','s6','s8','s9'].includes(s);
 window.SCENES=SC.map(s=>s[0]);window.DUR=T.dur;
 // ---------- 3D machine
@@ -369,16 +366,31 @@ function s3(t,end){const a=end?W(32,0)-.1:L[9].t0-.1,x=O((t-a)/.8),y=O((t-a-.1)/
  const z=1+.04*cl((t-a)/4);$('mark').style.transform=`translateY(${end?-130:0}px) scale(${(end?.8:1)*z})`;
  $('nm').style.top=(end?690:800)+'px';$('tg').style.top=(end?835:945)+'px';$('nm').style.opacity=Q(t,a+(end?.25:.6),.5);$('nm').style.transform=`translateY(${26*(1-Q(t,a+(end?.25:.6),.5))}px)`;
  $('tg').innerHTML=end?`Your turn, <b style="color:#57d9a3;font-weight:800;display:inline-block;opacity:${Q(t,W(33,2)-.04,.16)};transform:scale(${1.18-.18*Q(t,W(33,2)-.04,.3)})">fully known.</b>`:'Shift handover for factory lines, inside Jira';$('tg').style.color=end?'#fff':'#a9b4c2';$('tg').style.fontSize=end?'56px':'40px';$('tg').style.opacity=end?Q(t,W(33,0),.5):Q(t,a+1,.5)}
-function shot(t,i){const ac=Q(t,w(22,18)-.1,.4)*(SH[i][0]==L[22].t0-.15?1:0);$('acc').style.opacity=ac;$('acc').style.transform=`translateY(${50*(1-ac)}px)`;$('win').style.opacity=1-.82*ac;const[a,im,ks,src]=SH[i];for(const k in IM)$('w_'+k).style.display=k==im?'block':'none';const f=K(t,ks),q=O((t-a)/.6),z=f[2];
+function shot(t,i){const[a,im,ks,src]=SH[i];for(const k in IM)$('w_'+k).style.display=k==im?'block':'none';const f=K(t,ks),q=O((t-a)/.6),z=f[2];
  const d=K(t+.02,ks),v=Math.hypot((d[0]-f[0])*z,(d[1]-f[1])*z);$('w_'+im).style.transform=`translate(${800-f[0]*z}px,${376-f[1]*z}px) scale(${z})`;$('w_'+im).style.filter=v>14?`blur(${Math.min(3,(v-14)/14)/z}px)`:'';
  $('win').style.transform=`perspective(2200px) translateY(${50*(1-q)}px) rotateX(${7*(1-q)}deg) scale(${.95+.05*q})`;$('s4src').textContent=src;
  for(const h of HL){const on=t>=h.a&&t<h.a+3.2;h.d.style.display=on?'block':'none';h.d.style.width=h.w*Q(t,h.a,.4)+'px'}}
-const KEYS=[['PLANT-358','Hydraulic oil leak on walkway beside Conveyor-2'],['PLANT-359','Quality hold: short shots on batch 4471'],['PLANT-357','Moulder-07 overheating, barrel zone 3 alarm']];
-$('lst').innerHTML=KEYS.map(k=>`<div style="white-space:nowrap"><span style="color:#7d8794">☐</span> <span style="color:#8db9ff">${k[0]}</span>  ${k[1]}</div>`).join('');
-function s6(t){const s="Take over the shift for me.",f=cl((t-w(19,1))/(L[19].t1-w(19,1)));$('ty').textContent=s.slice(0,Math.round(f*s.length));$('ca').style.opacity=(t*2%1)<.6?1:0;$('tl').style.opacity=Q(t,L[19].t1,.2);
- $('again').style.opacity=0;$('term').style.opacity=1;
- const n=Q(t,w(20,4)-.03,.25);$('no').style.opacity=n;$('no').style.transform=`scale(${1.25-.25*n})`;[...$('lst').children].forEach((e,i)=>{const q=Q(t,L[21].t0+.3+i*.35,.3);e.style.opacity=q;e.style.transform=`translateX(${30*(1-q)}px)`});
- $('term').style.transform=`scale(${.96+.04*O((t-L[18].t0+.15)/.6)+.015*cl((t-L[18].t0)/8)})`}
+// ---------- the real recordings (recframes.sh). A recording's own time follows the narrator: map is [video time, recording time].
+const RN=await (await fetch('a/rec/n.json')).json(),RI={};
+await Promise.all(['tick','agent','no','notes','rep','phone'].flatMap(k=>{RI[k]=[];return[...Array(RN[k])].map((_,i)=>new Promise(r=>{const q=new Image();q.onload=q.onerror=r;q.src=`a/rec/${k}/${String(i+1).padStart(4,'0')}.jpg`;RI[k].push(q)}))}));
+const frameOf=(k,t,map)=>{let v=map[0][1];for(let i=1;i<map.length;i++){const[a,x]=map[i-1],[b,y]=map[i];if(t>=b)v=y;else{if(t>a)v=x+(y-x)*(t-a)/(b-a);break}}return RI[k][cl(Math.round(v*20),0,RN[k]-1)]};
+// draws recording k into panel id; ys moves the view down the recording: [video time, [top, 1], seconds]
+function rcd(id,t,k,map,ys,wd){const im=frameOf(k,t,map),c=$('r'+id),s=im.width/wd,H=760*s;if(c.width!=wd*2){c.width=wd*2;c.height=1520}
+ const x=c.getContext('2d');x.imageSmoothingQuality='high';const y=cl(K(t,ys)[0],0,im.height-H);x.drawImage(im,0,y,im.width,H,0,0,c.width,c.height);$('rw'+id).style.width=wd+'px'}
+// the panel sits in the middle, and moves left while there is something to show beside it
+function place(id,t,wd,a,b){const m=P(t,a,.45)*(b?1-P(t,b,.45):1);$('rw'+id).style.left=(960-wd/2)+(420-(960-wd/2))*m+'px'}
+function s6(t){const a=w(19,1),e=L[19].t1,n0=w(20,4);
+ if(t<e+1.05)rcd('6',t,'agent',[[L[18].t0,1.0],[a,1.45],[e-.05,3.3],[e+.1,3.55],[e+.3,4.6],[e+.5,8.4],[e+1.05,8.6]],[[0,[330,1]],[e+.12,[20,1],.35]],700);
+ else rcd('6',t,'no',[[e+1.05,.45],[e+1.5,1.4],[e+1.65,1.9],[e+1.75,3.5],[n0-.35,9.1],[n0+.25,10.1],[L[21].t1,12.3]],[[0,[20,1]],[n0-.6,[125,1],.4]],700);
+ const n=Q(t,n0-.03,.25);place('6',t,700,n0-.35);$('no').style.opacity=n;$('no').style.transform=`scale(${1.25-.25*n})`}
+function s10(t,x){$('rw10').style.display=x==2?'none':'block';$('phf').style.display=x==2?'block':'none';
+ $('s10src').textContent=x==2?'Real recording: the board on a phone, demo data':'Real recording on the demo Jira site. Name blurred, waiting sped up.';
+ if(x==2){const c=$('rp').getContext('2d'),a=L[28].t0;c.drawImage(frameOf('phone',t,[[a+.2,.2],[L[28].t1+.6,4.2]]),0,0,585,1266);$('phf').style.transform=`translateY(${60*(1-O((t-a+.15)/.6))}px) scale(.76)`;return}
+ place('10',t,800,1e9);
+ if(x==0){const a=L[16].t0,d=L[17].t0-a,c=w(17,4);
+  rcd('10',t,'tick',[[a-.15,1.9],[a+.25*d,3.5],[a+.29*d,4.1],[a+.5*d,7.1],[a+.54*d,7.7],[a+.8*d,11.4],[a+.92*d,12.7],[c,15.3],[c+.12,15.7],[w(17,5)+.15,18.9],[w(17,5)+.3,19.6],[L[18].t0,20.1]],[[0,[60,1]],[a+.54*d,[560,1],.35],[c-.45,[1013,1],.4]],800)}
+ else if(t<w(22,6)-.08)rcd('10',t,'agent',[[L[22].t0,1.25],[L[22].t0+2,1.4]],[[0,[0,1]]],800);
+ else{const c=w(22,14),e=w(22,16);rcd('10',t,'tick',[[w(22,6)-.08,9.2],[c,11.3],[c+.15,11.6],[c+.3,14.9],[c+.45,15.6],[e-.1,18.9],[e+.05,19.6],[L[23].t0,20.1]],[[0,[560,1]],[c+.1,[1013,1],.4]],800)}}
 function cur(x,y,s=1){$('cur').style.display='block';$('cur').style.transform=`translate(${x}px,${y}px) scale(${s})`}
 function s7(t,x){const st=x?L[29].t0:L[25].t0,c=x?w(29,3)+.05:w(25,4)+.05,d=t>c?Math.max(0,1-(t-c)/.2):cl((t-c+.1)/.1);
  $('btn').textContent=x?'Set up demo data':'Draft handover';$('s7src').textContent=x?'Illustration of the button on the Shift Board':'Illustration of the button on the Shift Board, end of shift';
@@ -396,19 +408,20 @@ function s9(t,x){const show=(id,on)=>{$(id).style.display=on?'block':'none'};
  if(x==2){const a=L[5].t0-.45,q=Q(t,a,.8);$('i_empty').style.opacity=q;$('i_empty').style.transform=`translateY(${30*(1-q)}px) scale(${1+.03*cl((t-a)/3)})`;$('s9src').textContent=''}
 }
 // scene 6: rough notes into a clear report (recreated)
-const RAW="c2 leakign agian, oil under teh belt, told maint they said tmrw ok so anyway its runing slow, dont run fast";
-$('mb').innerHTML='<i style="display:block;width:7px;border-radius:4px;background:#fff"></i>'.repeat(9);
-function s8(t){const mi=Q(t,w(23,19)-.05,.3),sp=t<L[23].t1+.1?1:.25;$('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=8+sp*38*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px');
-const f=cl((t-L[23].t0-.3)/(w(23,13)+.5-L[23].t0-.3));$('raw').textContent=RAW.slice(0,Math.round(f*RAW.length));
- const r=Q(t,L[24].t0-.1,.6);$('rep').style.opacity=r;$('rep').style.transform=`translateY(${50*(1-r)}px)`;$('raw').parentNode.style.opacity=1-.45*r;
- const y=Q(t,w(24,14),.4);$('save').style.opacity=y;$('save').style.transform=`scale(${1.15-.15*y})`}
+$('mb').innerHTML='<i style="display:block;width:9px;border-radius:5px;background:#fff"></i>'.repeat(9);
+function s8(t){const a=L[23].t0,s=L[23].t1;
+ // typed while the narrator talks about it, sent, then the report it wrote, then its Confirm button
+ if(t<w(24,7))rcd('8',t,'notes',[[a,.6],[w(23,13)+.5,5.45],[s+.1,5.6],[s+.3,6.5],[w(24,2),11.2],[w(24,3),11.7],[w(24,7),14]],[[0,[330,1]],[s+.15,[40,1],.4]],700);
+ else rcd('8',t,'rep',[[w(24,7),.5],[w(24,13),3.1],[w(24,14)+2,3.9]],[[0,[40,1]],[w(24,11),[98,1],.6]],700);
+ const mi=Q(t,w(23,19)-.05,.3)*(1-P(t,s+.2,.3)),sp=t<s+.1?1:.25;place('8',t,700,w(23,19)-.35,s+.1);
+ $('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=10+sp*48*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px')}
 // Jira first, then Vicis Works; and the "How it works" card before the walkthrough (text only, no voice)
 function s5(t,x){$('jv').style.display=x?'none':'flex';$('how').style.display=x?'block':'none';$('s5src').textContent=x?'':'Vicis Works is an independent app for Jira. Jira is a trademark of Atlassian.';
  const up=(id,a,dy=40)=>{const q=Q(t,a,.4);$(id).style.opacity=q;$(id).style.transform=`translateY(${dy*(1-q)}px) scale(${.9+.1*q})`};
  if(!x){up('jl',w(9,6)-.12);$('jd').style.opacity=Q(t,w(9,6)+.4,.25);up('vl',w(9,6)+.48)}
  else{const a=L[11].t1+.45;for(const i of[0,1,2]){$('h'+i).style.display='inline-block';up('h'+i,a+i*.14)}$('hu').style.width=800*P(t,a+.45,.5)+'px'}}
-window.render=t=>{let i=0;while(i+1<SC.length&&t>=SC[i+1][0])i++;const[a,s,x]=SC[i];for(const k of['s1','s2','s3','s4','s5','s6','s7','s8','s9'])$(k).style.display=k==s?'block':'none';$('cur').style.display='none';
- ({s1:()=>three(t,x),s2:()=>s2(t),s3:()=>s3(t,x),s4:()=>shot(t,x),s5:()=>s5(t,x),s6:()=>s6(t),s7:()=>s7(t,x),s8:()=>s8(t),s9:()=>s9(t,x)})[s]();
+window.render=t=>{let i=0;while(i+1<SC.length&&t>=SC[i+1][0])i++;const[a,s,x]=SC[i];for(const k of['s1','s2','s3','s4','s5','s6','s7','s8','s9','s10'])$(k).style.display=k==s?'block':'none';$('cur').style.display='none';
+ ({s1:()=>three(t,x),s2:()=>s2(t),s3:()=>s3(t,x),s4:()=>shot(t,x),s5:()=>s5(t,x),s6:()=>s6(t),s7:()=>s7(t,x),s8:()=>s8(t),s9:()=>s9(t,x),s10:()=>s10(t,x)})[s]();
  const b=SC[i+1]?.[0]??1e9,o=cl((t-b+.12)/.12),n=1-cl((t-a)/.16);const q=i?Math.max(o,n):o;$(s).style.filter=q>0.01?`blur(${q*14}px)`:'';$(s).style.opacity=1-.35*q;
  document.body.style.background=isDark(s)?'#0b0d10':'#f0f3f6';caption(t,isDark(s))};
 window.READY=1;

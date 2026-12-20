@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 # The phone clip goes after the main video (clip.sh makes it); the mix runs on under it.
 TAIL=0; [ -f a/phone-clip.mp4 ] && TAIL=$(ffprobe -v error -show_entries format=duration -of csv=p=0 a/phone-clip.mp4)
 N=$(${PY:-python3} -c "import json;print(round(json.load(open('timing.json'))['dur']*30))")
+./recframes.sh
 # Four parts and the sound, side by side.
 rm -f part1.mp4 part2.mp4 part3.mp4 part4.mp4 mix.wav
 TAIL=$TAIL ${PY:-python3} sfx.py &

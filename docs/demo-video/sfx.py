@@ -48,7 +48,7 @@ for l in L:
 # Line numbers follow gen.py (script v4)
 for t in [L[i]['t0']-.25 for i in (2,3,4,6,7,9,10,11,12,17,18,22,23,25,27,28,29,30)]+[W(9,5)-.3,W(9,10)-.3,L[11]['t1']+.3,W(32,0)-.3]: put(whoosh(),t-.14,.2)
 # Highlight boxes on the app shots: a small UI click
-for t in (W(10,7),W(13,5),W(14,6),W(16,1),W(17,4)): put(click(3000),t+.02,.22,.6)
+for t in (W(10,7),W(13,5),W(14,6)): put(click(3000),t+.02,.22,.6)
 
 # Factory floor in the machine scenes: mains hum, air, and a moulding cycle (clamp clank, injection hiss) every 2.8 s
 def floor(t0,t1):
@@ -89,12 +89,15 @@ def typing(s_,t0,t1):
 typing("Take over the shift for me.",W(19,1),L[19]['t1'])
 # Rough notes typed fast, then the clean report pops in
 typing("c2 leakign agian, oil under teh belt, told maint they said tmrw ok so anyway its runing slow, dont run fast",L[23]['t0']+.3,W(23,13)+.5)
-put(pop(650),L[24]['t0']-.05,.22);put(click(3000),W(24,14)+.02,.22,.6)
+put(pop(650),W(24,3)-.1,.22);put(click(3000),W(24,14)+.02,.22,.6)
 t=np.arange(int(.35*SR))/SR;buzz=np.sign(np.sin(2*np.pi*110*t))*np.exp(-t*7)*.5;put(lp(buzz,2500),W(20,4)+.02,.14,.5)
-for i in range(3): put(pop(800+i*120),L[21]['t0']+.3+i*.35,.18,.4+.1*i)
+# The three ticks and Take the turn, on the recording's own clicks (see s10 in main.js)
+_a=L[16]['t0'];_d=L[17]['t0']-_a
+for i,f in enumerate((.25,.5,.8)): put(click(2400),_a+f*_d,.3);put(pop(800+i*120),_a+f*_d+.03,.2,.4+.1*i)
+put(click(1800)*1.4,W(17,4),.35);put(click(1800)*1.4,L[19]['t1']+1.5,.35)  # and the agent's Confirm button
 
 # Take the turn, and the closing line: a bright three-note chime
-for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(33,2)+i*.1,.09,.4+.1*i)
+for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),W(17,5)+.3+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(33,2)+i*.1,.09,.4+.1*i)
 # The "Set up demo data" button: a solid click
 for tt in (W(25,4),W(29,3)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
 put(pop(900),W(25,4)+.35,.2)  # the draft appears
@@ -102,7 +105,7 @@ put(pop(900),W(25,4)+.35,.2)  # the draft appears
 for tt,f in ((W(9,6)-.05,620),(W(9,6)+.55,830)): put(pop(f),tt,.2)
 for i in range(3): put(pop(700+i*130),L[11]['t1']+.5+i*.14,.2,.4+.1*i)
 put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,19)+.05,.12)
-put(pop(820),W(22,18)-.05,.2);put(thud(),W(22,24),.2)  # the accountability card
+put(pop(820),W(22,14),.2);put(thud(),W(22,24),.2)
 # The new crew is happy: a bright rising run, bells on top, and a short cheer (cheer.py)
 h0=W(31,3)+.18
 for i,f in enumerate((523,659,784,1046,1318)): put(tone(f,1.6,3)+.35*tone(f*2,1.6,5),h0+i*.085,.13,.3+.1*i)

@@ -1,5 +1,5 @@
 import p from 'puppeteer-core';import{spawn}from'child_process';import fs from'fs';import http from'http';
-const port=8100+(+process.argv[2]||0);const ty={js:'text/javascript',html:'text/html',json:'application/json',png:'image/png',woff2:'font/woff2'};
+const port=8100+(+process.argv[2]||0);const ty={js:'text/javascript',html:'text/html',json:'application/json',png:'image/png',jpg:'image/jpeg',woff2:'font/woff2'};
 http.createServer((q,r)=>{try{const f=q.url.split('?')[0].slice(1)||'index.html',d=fs.readFileSync(f);r.writeHead(200,{'content-type':ty[f.split('.').pop()]||'text/plain'});r.end(d)}catch{r.writeHead(404);r.end()}}).listen(port);
 const b=await p.launch({executablePath:process.env.CHROME||'/usr/bin/google-chrome',args:['--no-sandbox',...(process.env.GPU=='1'?['--use-angle=vulkan','--enable-features=Vulkan']:['--use-angle=swiftshader','--enable-unsafe-swiftshader']),'--hide-scrollbars','--ignore-gpu-blocklist']});
 const g=await b.newPage();g.on('pageerror',e=>console.log('ERR',e.message));g.on('console',m=>m.type()=='error'&&console.log(m.text()));await g.setViewport({width:1920,height:1080});await g.goto(`http://localhost:${port}/${process.env.Q||''}`);await g.waitForFunction('window.READY',{timeout:60000});
