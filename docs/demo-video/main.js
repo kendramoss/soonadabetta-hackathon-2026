@@ -149,6 +149,23 @@ function drawFace(c,W,H,st,skin,p,look,hr){c.clearRect(0,0,W,H);const ink='#1b1d
  if(p.o>.15){c.fillStyle='#6a2c30';c.beginPath();c.ellipse(W/2,my+4,9+8*p.o,6+14*p.o,0,0,7);c.fill();c.lineWidth=7;c.stroke()}
  else{c.beginPath();c.moveTo(W/2-mw,my);c.quadraticCurveTo(W/2,my+p.mouth*28,W/2+mw,my);c.stroke()}}
 const SKIN=['#c99a74','#8d5a3b','#e8c2a0','#b07c55'];let nP=0;
+// Hard hats (?hat=): cap = front peak and one ridge, brim = brim all round and three ridges, vent = no peak, air slots and a chin strap
+const HAT=QS.get('hat')||'cap';
+function hardHat(head,R){const m=new THREE.MeshStandardMaterial({color:'#f4f4f2',roughness:.32,side:THREE.DoubleSide}),dk=std('#30353d',.7,.1),G=new THREE.Group();G.position.set(0,R*.95+.225,0);G.rotation.x=-.05;head.add(G);
+ const A=.385,H=.285,C=.41,add=(geo,mt)=>{const o=new THREE.Mesh(geo,mt);o.castShadow=true;G.add(o);return o};
+ add(new THREE.SphereGeometry(1,56,24,0,Math.PI*2,0,Math.PI/2).scale(A,H,C),m);
+ // lip round the rim: w(a) is how far it sticks out at angle a (0 = front), dipping slightly outwards
+ const lip=w=>{const n=96,pos=[],ix=[];for(let k=0;k<=n;k++){const a=k/n*Math.PI*2,sx=Math.sin(a),cz=Math.cos(a),q=w(a),d=q*.22;
+   for(const[e,y]of[[-.012,.016],[q*.6,.012-d*.5],[q,.004-d],[q,-.012-d],[-.012,-.014]])pos.push(sx*(A+e),y,cz*(C+e))}
+  for(let k=0;k<n;k++)for(let r=0;r<4;r++){const o=k*5+r;ix.push(o,o+5,o+1,o+1,o+5,o+6)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(ix);g.computeVertexNormals();add(g,m)};
+ // a line on the shell from front to back, x across (-1..1)
+ const ridge=(x,r,f,b,mt,lift=0)=>{const pts=[];for(let k=0;k<=24;k++){const t=f+(b-f)*k/24,c=Math.sqrt(1-x*x);pts.push(new THREE.Vector3(x*A,Math.sin(t)*H*c+lift,Math.cos(t)*C*c))}
+  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),32,r,10),mt)};
+ if(HAT=='cap'){lip(a=>.02+.13*Math.pow(Math.max(0,Math.cos(a)),1.3));ridge(0,.042,.35,2.75,m,.002)}
+ if(HAT=='brim'){lip(()=>.095);for(const x of[-.36,0,.36])ridge(x,.03,.4,2.74,m,.004)}
+ if(HAT=='vent'){lip(()=>.014);for(const x of[-.55,-.2,.2,.55])ridge(x,.014,.75,1.35,dk,-.004);
+  const pts=[];for(let k=0;k<=30;k++){const a=-2.2+4.4*k/30;pts.push(new THREE.Vector3(Math.sin(a)*R*.975,-.225-Math.cos(a)*R*.975,.1))}add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,.011,8),dk)}}
 function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
  const part=(geo,m,x,y,p=g,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
  const limb=(x,y,len,r,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);part(new THREE.CapsuleGeometry(r,len,4,8),m,0,-len/2-r,q);return q};
@@ -157,8 +174,7 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  part(new THREE.CapsuleGeometry(.23,.36,4,14),v,0,1.1);
  const R=.4,head=new THREE.Group();head.position.set(0,1.46,0);g.add(head);
  const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);
- const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.29),std('#f2f2f2',.35,0),0,R*.95+.01,head);
- const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
+ hardHat(head,R);
  const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
  // hair modes (?hairmode=): none, cap (smooth hair showing under the helmet), tufts (cap plus rounded bangs)
  // swoop: one smooth piece of hair under the helmet; the fringe sweeps across the forehead,
