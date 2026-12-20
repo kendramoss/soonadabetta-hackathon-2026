@@ -110,9 +110,11 @@ const HV={top:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.06,.36,.2]],tu2:[[.06,.36
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 // hair: colour, front (bangs painted on the face) and back (3D under the helmet)
-const HAIRS=[{col:'#141316',bang:'side',back:'short'},{col:'#141316',bang:'blunt',back:'long'},{col:'#24160f',bang:'part',back:'pony'},
- {col:'#1d1714',bang:'curly',back:'curly'},{col:'#c79a55',bang:'side',back:'bun'},{col:'#8d8d8d',bang:'none',back:'buzz'},
- {col:'#33201a',bang:'blunt',back:'long'},{col:'#3a2618',bang:'part',back:'short'}];
+// 0 and 1 are the handover pair; the background crew share the rest. back sets the cut, V (optional) its own fringe
+const FLAT=(top,drop=0)=>({top,drop,curve:1.5,sharp:1,tu1:[],tu2:[]});
+const HAIRS=[{col:'#141316',back:'short'},{col:'#141316',back:'long'},
+ {col:'#17141a',back:'bob',V:FLAT(1.22)},{col:'#1d1512',back:'curly',V:FLAT(1.0)},{col:'#4a2c1a',back:'pony'},{col:'#8b8e92',back:'buzz',V:FLAT(1.0)},{col:'#7a3b1e',back:'bob'},
+ {col:'#1b1716',back:'bun',V:FLAT(.96,.2)},{col:'#5b3d25',back:'short'},{col:'#c99c52',back:'pixie',V:{top:1.0,drop:.46,curve:1.3,sharp:1,tu1:[[.1,.2,.14]],tu2:[[.1,.2,.14]]}},{col:'#33201a',back:'long'}];
 function drawBangs(c,W,H,hr){const m=W/2,col=hr.col;c.fillStyle=col;
  const shade=new THREE.Color(col).multiplyScalar(.6).getStyle();
  // sideburns at the edges of the face, joining the back hair
@@ -219,22 +221,31 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  const R=.4,head=new THREE.Group();head.position.set(0,1.46,0);g.add(head);
  const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);
  hardHat(head,R);
- const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
+ const hr=HAIRS[hi??2+me%(HAIRS.length-2)],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
  // hair modes (?hairmode=): none, cap (smooth hair showing under the helmet), tufts (cap plus rounded bangs)
  // swoop: one smooth piece of hair under the helmet; the fringe sweeps across the forehead,
  // longest on one side and stopping above the brows, and the hair covers the sides of the head
- if(HMODE=='swoop'){const side=me%2?1:-1,long=hr.back=='long'||hr.back=='bob'||hr.back=='pony',TH=long?2.75:1.85;
+ if(HMODE=='swoop'){const side=me%2?1:-1,long=hr.back=='long'||hr.back=='bob',TH={long:2.75,bob:2.12}[hr.back]||2.25;
   const geo=new THREE.SphereGeometry(1,240,56,0,Math.PI*2,.5,TH-.5),P=geo.attributes.position,v=new THREE.Vector3();
   const lerp=(a,b,f)=>a+(b-a)*Math.min(1,Math.max(0,f)),sm=f=>{f=Math.min(1,Math.max(0,f));return f*f*(3-2*f)};
   // lower edge of the hair by angle round the head (0 = middle of the face): the fringe falls from the parting
   // to the far temple; at the sides and back it covers the head (short) or hangs straight down (long)
-  const V=HV[QS.get('hv')||'top'],TU=me%2?V.tu2:V.tu1,fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));let e=V.top+V.drop*Math.pow(f,V.curve);for(const[c,dp,w]of TU){const x=d*side-c;e+=dp*Math.pow(Math.max(0,x<0?1-(-x)/(w*3.4):1-x/(w*.12)),V.sharp)}return e},sideE=long?TH:1.78;
-  const edge=d=>{const a=Math.abs(d);return a<1.0?fr(d):lerp(fr(Math.sign(d)*1.0),sideE,(a-1.0)/(long?.3:.5))};
+  const V=hr.V||HV[QS.get('hv')||'top'],TU=me%2?V.tu2:V.tu1,fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));let e=V.top+V.drop*Math.pow(f,V.curve);for(const[c,dp,w]of TU){const x=d*side-c;e+=dp*Math.pow(Math.max(0,x<0?1-(-x)/(w*3.4):1-x/(w*.12)),V.sharp)}return e},sideE=long?TH:{buzz:1.45,pony:1.5,bun:1.5,curly:1.5,pixie:1.85}[hr.back]||1.72,nape=long?TH:{buzz:1.95,pixie:2.22}[hr.back]||2.1;
+  const edge=d=>{const a=Math.abs(d);return a<1.0?fr(d):lerp(fr(Math.sign(d)*1.0),sideE,(a-1.0)/(long?.3:.5))+(nape-sideE)*sm((a-1.6)/.6)};
   for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const th0=Math.acos(Math.max(-1,Math.min(1,v.y))),ph=Math.atan2(v.z,-v.x);let d=ph-Math.PI/2;d=Math.atan2(Math.sin(d),Math.cos(d));
-   const th=Math.min(th0,edge(d)),r=R*(1.03+.05*sm((th-.88)/.45));
-   if(th<=1.45)P.setXYZ(i,-Math.cos(ph)*Math.sin(th)*r,Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);
-   else{const r0=r*Math.sin(1.45),y=Math.cos(1.45)*r-(th-1.45)*R*1.25,k=1-.12*sm((th-1.45)/1.2);P.setXYZ(i,-Math.cos(ph)*r0*k,y,Math.sin(ph)*r0*k)}}
-  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)}
+   const th=Math.min(th0,edge(d)),r=R*(1.03+({buzz:0,pony:.02,bun:.02,bob:.075}[hr.back]??.05)*sm((th-.88)/.45));
+   if(th<=1.45||!long)P.setXYZ(i,-Math.cos(ph)*Math.sin(th)*r,Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);
+   else{const r0=r*Math.sin(1.45),y=Math.cos(1.45)*r-(th-1.45)*R*1.25,k=1-(hr.back=='bob'?.13*sm((th-1.75)/.4):hr.back=='long'?.12*sm((th-1.45)/1.2):.2*sm((th-1.45)/.5));P.setXYZ(i,-Math.cos(ph)*r0*k,y,Math.sin(ph)*r0*k)}}
+  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs);
+  const ball=(x,y,z,sx,sy=sx,sz=sx,m=hm)=>{const o=part(new THREE.SphereGeometry(1,20,14),m,x,hc+y,head,z);o.scale.set(sx,sy,sz);return o},tie=std(['#d8574a','#3f7fd0','#e0a63a'][me%3],.7,0);
+  // ponytail: a tie at the back and one smooth tail that curves down and thins out
+  if(hr.back=='pony'){ball(0,.02,-R*1.1,.062,.062,.05,tie);const c=new THREE.CatmullRomCurve3([[0,.03,-R*1.1],[0,.05,-R*1.32],[0,-.08,-R*1.46],[0,-.26,-R*1.42],[0,-.43,-R*1.3]].map(q=>new THREE.Vector3(...q))),tg=new THREE.TubeGeometry(c,40,1,16),Q=tg.attributes.position;
+   for(let i=0;i<Q.count;i++){const u=Math.floor(i/17)/40,o=c.getPointAt(u),w=.03+.062*Math.sin(Math.PI*Math.pow(u,.65));v.fromBufferAttribute(Q,i).sub(o).multiplyScalar(u>.995?.004:w*(u>.9?Math.sqrt(Math.max(0,(1-u)/.1)):1)).add(o);Q.setXYZ(i,v.x,v.y,v.z)}
+   tg.computeVertexNormals();part(tg,hm,0,hc,head)}
+  if(hr.back=='bun'){ball(0,-.04,-R*1.1,.085,.085,.05,tie);ball(0,-.04,-R*1.32,.135,.125,.12)}
+  // curls: round bumps along the fringe, sides and back
+  if(hr.back=='curly'){const row=(th,n,d0,d1,q)=>{for(let k=0;k<n;k++){const d=d0+(d1-d0)*k/(n-1),a=Math.PI/2+d,rr=R*1.05;ball(-Math.cos(a)*Math.sin(th)*rr,Math.cos(th)*rr,Math.sin(a)*Math.sin(th)*rr,q*(1+.12*Math.sin(k*2.3)))}};
+   row(1.16,7,-.85,.85,.062);row(1.28,11,1.1,5.18,.076);row(1.5,11,1.25,5.03,.085);row(1.78,8,1.85,4.43,.08)}}
  // tuft: a few pointed locks under the brim
  else if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
   for(let k=0;k<n;k++){const ph=Math.PI/2+off+(k-(n-1)/2)*.2,th=.93,r=R*1.01,tf=new THREE.Group();
@@ -298,6 +309,7 @@ function opening(t){
  MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
  drawSign('MOULDER-07','RUNNING','#3ccf8e',230);
  const c=K(t,[[0,[10,4.4,15.5,0,2.9,-3]],[.2,[-3,4.2,15,0,2.9,-3],L[1].t0-.6],[L[1].t0-.5,[3.3,2.3,9.4,2.8,1.7,5.1],1.6],[L[1].t0+1.2,[2.95,2.05,8.2,2.8,1.75,5.1],L[1].t1-L[1].t0]]);
+ if(QS.get('lineup')){const all=[...OP.walk.map(w=>w.p),...OP.post.map(w=>w.p)],ya={front:.35,back:Math.PI+.5}[QS.get('lineup')];OP.a.g.visible=OP.b.g.visible=OP.note.visible=false;all.forEach((p,i)=>{pose(p,-1.0+i*.95,5.4,ya,0,0);p.face(t,'neutral',0)});c.splice(0,6,2.8,2.3,14.6,2.8,1.3,5.4)} // preview: the background crew in a row
  if(MOODQ&&t>L[1].t0)c.splice(0,6,2.8,2.05,8.1,2.8,1.8,5.1); // preview of one mood: close on both faces
 cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);
  $('clk').style.display='block';$('ck_t').textContent=fmt(h);$('ck_s').textContent=t>=L[1].t0-.25?'Shift change':NAMES[sh];$('ck_s').style.color=t>=L[1].t0-.25?'#c3ccd6':VEST[sh];
