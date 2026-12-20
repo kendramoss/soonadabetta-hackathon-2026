@@ -100,7 +100,7 @@ const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0
  happy:{open:.9,droop:0,tilt:.1,up:.6,bags:0,smile:1,mouth:.95,o:0,hd:-.05},
  worried:{open:1,droop:-.1,tilt:.95,up:.75,bags:0,smile:0,mouth:-.6,o:.25,hd:0}};
 // fringe shapes (?hv=): top/drop/curve = how the fringe falls from the parting; tu = points cut into its edge [where, length, width]
-const HV={top:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[-.3,.15,.13]],tu2:[[-.3,.15,.13]]},
+const HV={top:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[-.3,.27,.16]],tu2:[[-.3,.27,.16]]},
  a:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.32,.17,.14]],tu2:[[.05,.17,.14],[.5,.17,.14]]},
  b:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.75,.26,.2]],tu2:[[.8,.28,.22]]},
  c:{top:.98,drop:.42,curve:1.4,sharp:1,tu1:[[.15,.1,.09],[.32,.12,.09]],tu2:[[-.1,.1,.09],[.08,.12,.09]]},
