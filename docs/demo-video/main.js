@@ -150,7 +150,7 @@ function drawFace(c,W,H,st,skin,p,look,hr){c.clearRect(0,0,W,H);const ink='#1b1d
  else{c.beginPath();c.moveTo(W/2-mw,my);c.quadraticCurveTo(W/2,my+p.mouth*28,W/2+mw,my);c.stroke()}}
 const SKIN=['#c99a74','#8d5a3b','#e8c2a0','#b07c55'];let nP=0;
 // Hard hats (?hat=): cap = front peak and one ridge, brim = brim all round and three ridges, vent = no peak, air slots and a chin strap
-const HAT=QS.get('hat')||'cap';
+const HAT=QS.get('hat')||'brim';
 function hardHat(head,R){const m=new THREE.MeshStandardMaterial({color:'#f4f4f2',roughness:.32,side:THREE.DoubleSide}),dk=std('#30353d',.7,.1),G=new THREE.Group();G.position.set(0,R*.95+.225,0);G.rotation.x=-.05;head.add(G);
  const A=.385,H=.285,C=.41,add=(geo,mt)=>{const o=new THREE.Mesh(geo,mt);o.castShadow=true;G.add(o);return o};
  add(new THREE.SphereGeometry(1,56,24,0,Math.PI*2,0,Math.PI/2).scale(A,H,C),m);
