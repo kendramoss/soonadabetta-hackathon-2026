@@ -97,8 +97,8 @@ function person(vest){const g=new THREE.Group(),skin=std('#c99a74',.7,0),dark=st
  S.add(g);return{g,legs,arms,v}}
 const VEST=['#ffb020','#3ccf8e','#ff6a45']; // morning, afternoon, night
 // walkers: [z, x from, x to, speed, start]; posts: [x, z, facing]
-OP.walk=[[2.3,-8,8,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[2.6,7,-7,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
-OP.post=[[1,-4.7,Math.PI],[-8,-4.7,Math.PI],[10,-4.7,Math.PI],[5.2,1.2,-Math.PI/2]].map(q=>({q,p:person(VEST[0])}));
+OP.walk=[[5.6,-9,9,1.15,0],[-3.1,8,-8,.95,.3],[-8.3,-9,9,1.05,.6],[6.2,8,-8,.85,.5],[-12.2,9,-9,1.2,.2]].map(w=>({w,p:person(VEST[0])}));
+OP.post=[[1,-4.7,Math.PI],[-8,-4.7,Math.PI],[10,-4.7,Math.PI],[-5.2,1.2,Math.PI/2]].map(q=>({q,p:person(VEST[0])}));
 OP.a=person(VEST[2]);OP.b=person(VEST[0]);
 OP.note=add(new THREE.BoxGeometry(.32,.42,.012),new THREE.MeshStandardMaterial({color:'#f4f1e8',roughness:.9,emissive:'#f4f1e8',emissiveIntensity:.5}),0,0,0);
 const OPN=[OP.a,OP.b,OP.note,...OP.walk.map(w=>w.p),...OP.post.map(w=>w.p)];
@@ -111,18 +111,24 @@ const skyAt=h=>{h=((h%24)+24)%24;let i=0;while(SKY[i+1][0]<h)i++;const[a,c0]=SKY
 const dayAt=h=>{h=((h%24)+24)%24;return h<5||h>19.6?0:h<8?(h-5)/3:h>16.5?(19.6-h)/3.1:1};
 const fmt=h=>{h=((h%24)+24)%24;const H=Math.floor(h),m=Math.floor((h-H)*60/5)*5;return`${H%12||12}:${String(m).padStart(2,'0')} ${H<12?'AM':'PM'}`};
 const NAMES=['Morning shift','Afternoon shift','Night shift'];
+// vest colour: fades into the next shift's colour over the last 1.2 clock hours of a shift, never a jump
+const vestAt=h=>{h=((h%24)+24)%24;const sh=shiftOf(h),end=[15,23,7][sh],left=((end-h)%24+24)%24,f=cl(1-left/1.2);return new THREE.Color(VEST[sh]).lerp(new THREE.Color(VEST[(sh+1)%3]),E(f))};
 function opening(t){
+ OP.walk.concat(OP.post).forEach(w=>{w.p.g.visible=true});
  const h=t<L[1].t0-.25?hourAt(t):31,d=dayAt(h),sky=skyAt(h),sh=shiftOf(h);
  OP.win.emissive.copy(sky);OP.win.emissiveIntensity=.35+2.2*d;
  const bg=new THREE.Color('#080b12').lerp(new THREE.Color('#56657a'),d);S.background=bg;S.fog.color.copy(bg);S.fog.far=46;
  hemi.intensity=1.3+3.2*d;hemi.color.set('#9fb4d8').lerp(sky,.45);key.intensity=300+260*d;
  for(const b of OP.boxes)b.visible=true;OP.boxes.forEach((b,i)=>{b.position.x=((t*1.35+i*1.8)%18)-9});
- for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.set(VEST[sh])}
- OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.set(VEST[sh])});
+ for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.copy(vestAt(h))}
+ OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.copy(vestAt(h))});
  // the handover: from line 1, the night worker meets the incoming morning worker by the machine and gives a note
- const on=t>=L[1].t0-.6;OP.a.g.visible=OP.b.g.visible=OP.note.visible=on;for(const p of[OP.walk[0].p,OP.walk[3].p,OP.post[3].p])p.g.visible=!on;
- if(on){const gin=Q(t,L[1].t0-.6,1.6),ax=2.05,bx=3.55-0*gin;pose(OP.a,ax,2.25,Math.PI/2,0,0);
-  const bxw=6.8+(bx-6.8)*gin;pose(OP.b,bxw,2.25,-Math.PI/2,t*6,1-gin);
+ // the night worker is at the machine all day (vest follows the shift); the morning one walks in from off-screen
+ const on=t>=L[1].t0-.6,ax=2.05;OP.a.g.visible=true;OP.b.g.visible=OP.note.visible=on;
+ pose(OP.a,ax,2.25,on?Math.PI/2:Math.PI,0,0);if(on)OP.a.v.color.set(VEST[2]);else OP.a.v.color.copy(h>5?new THREE.Color(VEST[2]):vestAt(h));
+ if(!on){OP.a.arms[0].rotation.x=-.9-.25*Math.sin(t*3);OP.a.arms[1].rotation.x=-.9-.25*Math.sin(t*3+1.5)}
+ if(on){const gin=E(cl((t-L[1].t0+.6)/2.2)),bx=3.55;
+  const bxw=12+(bx-12)*gin;pose(OP.b,bxw,2.25,-Math.PI/2,t*6,1-gin);
   const g=P(t,w(1,5),1.1);OP.a.arms[1].rotation.x=-1.1*Q(t,w(1,2),.5)*(1-P(t,w(1,8),.6));OP.b.arms[0].rotation.x=-1.1*Q(t,w(1,4),.5);
   OP.note.position.set(ax+.42+(bxw-.42-(ax+.42))*g,1.28+.08*Math.sin(g*Math.PI),2.25+.08);OP.note.rotation.set(-.5,0,.1*Math.sin(g*6))}
  MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
