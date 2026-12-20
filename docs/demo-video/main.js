@@ -183,17 +183,17 @@ function body(g,v,skin,dark){const refl=new THREE.MeshStandardMaterial({color:'#
  const legs=[-1,1].map(d=>{const q=limb(d*.105,.8,.66,.105,.085,low);
   mesh(new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2).scale(.092,.115,.15),boot,q,0,-.775,.045);mesh(new THREE.CylinderGeometry(1,1,.028,24).scale(.097,1,.156),sole,q,0,-.785,.045);mesh(new THREE.CylinderGeometry(.088,.088,.12,18),boot,q,0,-.68,0);
   if(BODY=='suit')q.cuff(.42,.05,.006,refl);if(BODY=='bib')q.cuff(.6,.06,.014,denim);if(BODY=='vest')q.cuff(.625,.06,.016,dark);return q});
- const arms=[-1,1].map(d=>{const q=limb(d*(BODY=='vest'?.272:.245),1.345,.4,.078,.056,top);q.rotation.z=d*(BODY=='vest'?.24:.17);
-  mesh(new THREE.SphereGeometry(.068,18,14).scale(.9,1.1,.95),BODY=='suit'?glove:skin,q,0,-.45,0);mesh(new THREE.SphereGeometry(.026,10,8).scale(1,1.5,1),BODY=='suit'?glove:skin,q,-d*.03,-.44,.055);
+ const arms=[-1,1].map(d=>{const q=limb(d*(BODY=='vest'?.243:.245),1.335,.4,.078,.056,top);q.rotation.z=d*(BODY=='vest'?.24:.17);
+  mesh(new THREE.SphereGeometry(.07,22,16).scale(.92,1.08,1),BODY=='suit'?glove:skin,q,0,-.445,0);
   if(BODY=='vest'){q.cuff(.375,.05,.013,std('#4d5f7d',.85,0))}if(BODY=='suit'){q.cuff(.21,.045,.005,refl);q.cuff(.38,.05,.014,glove)}
   if(BODY=='bib')q.cuff(.21,.04,.012,v);return q});
  if(BODY=='bib')for(const q of arms)q.children[0].material=v;
  wrap(.74,1.5,0,top);
  if(BODY=='vest'){wrap(.74,.85,.006,dark);
   // the vest is cloth of its own: a loose shell with real thickness, open at the neck, with folds that grow towards the hem
-  v.roughness=.92;const VR=[[.82,.272],[.95,.266],[1.1,.272],[1.24,.276],[1.33,.262],[1.4,.22],[1.46,.16]],cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+  v.roughness=.92;const VR=[[.82,.272],[.95,.266],[1.1,.272],[1.24,.28],[1.34,.287],[1.39,.28],[1.425,.235],[1.45,.15],[1.47,.12]],cl=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
   const vr=y=>{let k=0;while(k<VR.length-2&&y>VR[k+1][0])k++;const a=VR[k],b=VR[k+1],f=cl((y-a[0])/(b[0]-a[0]));return a[1]+(b[1]-a[1])*f},
-   at=(a,y,o)=>{const h=cl((1.22-y)/.4),r=vr(y)+o+h*(.009*Math.sin(a*5+.7)+.005*Math.sin(a*11+y*9))+.003*Math.sin(a*7+y*24);return new THREE.Vector3(Math.sin(a)*r,y,Math.cos(a)*r*.84)},
+   at=(a,y,o)=>{const h=cl((1.22-y)/.4),r=vr(y)+o+h*(.009*Math.sin(a*5+.7)+.005*Math.sin(a*11+y*9))+.003*Math.sin(a*7+y*24);return new THREE.Vector3(Math.sin(a)*r,y,Math.cos(a)*r*(.84-.14*cl((y-1.28)/.16)))},
    neck=y=>.035+.5*Math.pow(cl((y-1.14)/.3),1.25);
   // a piece of cloth between two angles and two heights, t thick, with closed edges
   const cloth=(y0,y1,A,B,o,t,m)=>{const nu=Math.max(6,Math.ceil(Math.abs(B(y0)-A(y0))/.06)),nv=Math.max(3,Math.ceil((y1-y0)/.02)),pos=[],ix=[],P=(u,w,d)=>{const y=y0+(y1-y0)*w/nv,a=A(y),b=B(y);return at(a+(b-a)*u/nu,y,o-d)};
@@ -207,11 +207,7 @@ function body(g,v,skin,dark){const refl=new THREE.MeshStandardMaterial({color:'#
   // edging: up one front edge, round the neck, down the other, and along the hem
   const ed=[],hem=[];for(let k=0;k<=24;k++){const y=.82+.63*k/24;ed.push(at(lo(y),y,-.006))}for(let k=1;k<24;k++)ed.push(at(lo(1.45)+(hi(1.45)-lo(1.45))*k/24,1.45,-.006));for(let k=24;k>=0;k--){const y=.82+.63*k/24;ed.push(at(hi(y),y,-.006))}
   for(let k=0;k<=90;k++)hem.push(at(lo(.82)+(hi(.82)-lo(.82))*k/90,.82,-.008));line(ed,.011,trim);line(hem,.011,trim);
-  const zip=[];for(let k=0;k<=12;k++)zip.push(at(0,.83+.3*k/12,-.004));line(zip,.008,std('#aeb6bf',.35,.7));mesh(new THREE.BoxGeometry(.016,.045,.01),std('#aeb6bf',.35,.7),g,0,1.105,at(0,1.12,0).z+.008);
-  // armholes: a bound edge where each sleeve comes out
-  for(const d of[-1,1]){const o=mesh(new THREE.TorusGeometry(.094,.013,10,32),trim,g,d*.262,1.308,0);o.scale.set(.98,1.25,1);o.rotation.y=Math.PI/2;o.rotation.x=0;o.rotation.z=d*.12}
-  // shirt collar, folded over, open at the front
-  mesh(new THREE.LatheGeometry([[.1,1.48],[.135,1.475],[.16,1.43],[.156,1.42],[.13,1.45],[.1,1.46]].map(q=>new THREE.Vector2(...q)),40,.3,L2-.6),std('#4d5f7d',.85,0),g).scale.z=.9}
+  const zip=[];for(let k=0;k<=12;k++)zip.push(at(0,.83+.3*k/12,-.004));line(zip,.008,std('#aeb6bf',.35,.7));mesh(new THREE.BoxGeometry(.016,.045,.01),std('#aeb6bf',.35,.7),g,0,1.105,at(0,1.12,0).z+.008);}
  if(BODY=='suit'){wrap(.955,1.0,.008,dark);wrap(1.11,1.165,.005,refl);wrap(1.0,1.46,.006,dark,0,.025);wrap(1.4,1.5,.014,v);for(const d of[-1,1])wrap(1.22,1.31,.008,dark,d*.5,.2)}
  if(BODY=='bib'){wrap(.74,1.0,.014,denim);wrap(1.0,1.27,.016,denim,0,.72);wrap(1.08,1.19,.024,std('#3d5c90',.85,0),0,.34);for(const d of[-1,1]){wrap(1.24,1.46,.018,denim,d*.6,.13);wrap(1.0,1.46,.016,denim,Math.PI+d*.42,.13);wrap(1.225,1.265,.026,std('#d9b44a',.35,.6),d*.6,.07)}}
  return{legs,arms}}
