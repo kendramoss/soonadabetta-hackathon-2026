@@ -156,22 +156,17 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  // swoop: one smooth piece of hair under the helmet; the fringe sweeps across the forehead,
  // longest on one side and stopping above the brows, and the hair covers the sides of the head
  if(HMODE=='swoop'){const side=me%2?1:-1,long=hr.back=='long'||hr.back=='bob'||hr.back=='pony',TH=long?2.75:1.85;
-  const geo=new THREE.SphereGeometry(1,72,56,0,Math.PI*2,.5,TH-.5),P=geo.attributes.position,v=new THREE.Vector3();
+  const geo=new THREE.SphereGeometry(1,240,56,0,Math.PI*2,.5,TH-.5),P=geo.attributes.position,v=new THREE.Vector3();
   const lerp=(a,b,f)=>a+(b-a)*Math.min(1,Math.max(0,f)),sm=f=>{f=Math.min(1,Math.max(0,f));return f*f*(3-2*f)};
   // lower edge of the hair by angle round the head (0 = middle of the face): the fringe falls from the parting
   // to the far temple; at the sides and back it covers the head (short) or hangs straight down (long)
-  const fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));return .96+.52*f*f},sideE=long?TH:1.78;
+  const TU=me%2?[.05,.5]:[.32],fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));let e=.96+.52*f*f;for(const c of TU)e+=.17*Math.max(0,1-Math.abs(d*side-c)/.14);return e},sideE=long?TH:1.78;
   const edge=d=>{const a=Math.abs(d);return a<1.0?fr(d):lerp(fr(Math.sign(d)*1.0),sideE,(a-1.0)/(long?.3:.5))};
   for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const th0=Math.acos(Math.max(-1,Math.min(1,v.y))),ph=Math.atan2(v.z,-v.x);let d=ph-Math.PI/2;d=Math.atan2(Math.sin(d),Math.cos(d));
    const th=Math.min(th0,edge(d)),r=R*(1.03+.05*sm((th-.88)/.45));
    if(th<=1.45)P.setXYZ(i,-Math.cos(ph)*Math.sin(th)*r,Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);
    else{const r0=r*Math.sin(1.45),y=Math.cos(1.45)*r-(th-1.45)*R*1.25,k=1-.12*sm((th-1.45)/1.2);P.setXYZ(i,-Math.cos(ph)*r0*k,y,Math.sin(ph)*r0*k)}}
-  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)
-  // pointed tufts growing out of the fringe edge, so it looks cut into pieces
-  const at=(th,ph)=>{const r=R*(1.03+.05*sm((th-.88)/.45));return new THREE.Vector3(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r)};
-  for(let k=0;k<3;k++){const d=(-.35+k*.45)*side,ph=Math.PI/2+d,e=edge(d),len=.06+.03*((k*7+me)%3)/2,
-   a0=at(Math.max(.97,e-.16),ph),a1=at(e+len/R,ph+.09*side),dir=a1.clone().sub(a0),L=dir.length();
-   const pts=[];for(let q=0;q<=12;q++){const u=q/12;pts.push(new THREE.Vector2(.042*Math.pow(1-u,.55)+.0001,u*L))}const cg=new THREE.LatheGeometry(pts,14);const cn=new THREE.Mesh(cg,hm);cn.position.copy(a0);cn.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());cn.castShadow=true;head.add(cn)}}
+  geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)}
  // tuft: a few pointed locks under the brim
  else if(HMODE=='tuft'){const n=2+me%2,off=((me*.37)%1-.5)*.5;
   for(let k=0;k<n;k++){const ph=Math.PI/2+off+(k-(n-1)/2)*.2,th=.93,r=R*1.01,tf=new THREE.Group();
