@@ -46,7 +46,7 @@ for l in L:
         if w['k'] and (i==0 or not l['words'][i-1]['k']): put(tick,w['t']+.02,.09,.5)
 # Scene changes and camera moves: a full stereo whoosh
 # Line numbers follow gen.py (script v4)
-for t in [L[i]['t0']-.25 for i in (2,3,4,6,7,9,10,11,12,17,18,22,23,25,27,28,29,30)]+[W(9,5)-.3,W(32,0)-.3]: put(whoosh(),t-.14,.2)
+for t in [L[i]['t0']-.25 for i in (2,3,4,6,7,9,10,11,12,17,18,22,23,25,27,28,29,30)]+[W(9,5)-.3,W(9,10)-.3,L[11]['t1']+.3,W(32,0)-.3]: put(whoosh(),t-.14,.2)
 # Highlight boxes on the app shots: a small UI click
 for t in (W(10,7),W(13,5),W(14,6),W(16,1),W(17,4)): put(click(3000),t+.02,.22,.6)
 
@@ -98,6 +98,15 @@ for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.
 # The "Set up demo data" button: a solid click
 for tt in (W(25,4),W(29,1)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
 put(pop(900),W(25,4)+.35,.2)  # the draft appears
+# Jira's logo, then ours; the "How it works" words; the microphone
+for tt,f in ((W(9,6)-.05,620),(W(9,6)+.55,830)): put(pop(f),tt,.2)
+for i in range(3): put(pop(700+i*130),L[11]['t1']+.5+i*.14,.2,.4+.1*i)
+put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,11)+.05,.12)
+# The new crew is happy: a bright rising run, bells on top, and a short cheer (cheer.py)
+h0=W(31,3)+.18
+for i,f in enumerate((523,659,784,1046,1318)): put(tone(f,1.6,3)+.35*tone(f*2,1.6,5),h0+i*.085,.13,.3+.1*i)
+for i in range(8): put(tone(2093*(1+.5*(i%3)/2),.5,9),h0+.5+i*.07,.035,(i%4)/3)
+ch,_r=sf.read('cheer.wav');ch=np.stack([librosa.resample(ch[:,k],orig_sr=_r,target_sr=SR) for k in(0,1)],1);put(ch,W(31,3)+.42,.75)
 if TAIL: put(click(1800)*1.4,D0+2.95,.35);put(pop(900),D0+4.95,.2)  # the phone clip: the tap on Draft handover, the draft appearing
 # "But nobody said anything": every effect and the music fall silent just before it, and come back slowly after.
 _t=np.arange(N)/SR;_m0=L[5]['t0']-.7;_m1=L[6]['t0']-.2
