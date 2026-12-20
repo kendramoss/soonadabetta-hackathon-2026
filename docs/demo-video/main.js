@@ -99,6 +99,13 @@ const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0
  focused:{open:.72,droop:0,tilt:-.12,up:-.1,bags:0,smile:0,mouth:0,o:0,hd:.1},
  happy:{open:.9,droop:0,tilt:.1,up:.6,bags:0,smile:1,mouth:.95,o:0,hd:-.05},
  worried:{open:1,droop:-.1,tilt:.95,up:.75,bags:0,smile:0,mouth:-.6,o:.25,hd:0}};
+// fringe shapes (?hv=): top/drop/curve = how the fringe falls from the parting; tu = points cut into its edge [where, length, width]
+const HV={a:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.32,.17,.14]],tu2:[[.05,.17,.14],[.5,.17,.14]]},
+ b:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.75,.26,.2]],tu2:[[.8,.28,.22]]},
+ c:{top:.98,drop:.42,curve:1.4,sharp:1,tu1:[[.15,.1,.09],[.32,.12,.09]],tu2:[[-.1,.1,.09],[.08,.12,.09]]},
+ d:{top:.94,drop:.6,curve:2.4,sharp:1,tu1:[[-.55,.12,.12],[.55,.18,.15]],tu2:[[-.5,.12,.12],[.6,.18,.15]]},
+ e:{top:1.04,drop:.36,curve:1.5,sharp:1,tu1:[[.4,.16,.16]],tu2:[[.35,.16,.16]]},
+ f:{top:.96,drop:.5,curve:2,sharp:.5,tu1:[[.2,.16,.16],[.55,.13,.14]],tu2:[[.3,.16,.16]]}};
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 // hair: colour, front (bangs painted on the face) and back (3D under the helmet)
@@ -160,7 +167,7 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
   const lerp=(a,b,f)=>a+(b-a)*Math.min(1,Math.max(0,f)),sm=f=>{f=Math.min(1,Math.max(0,f));return f*f*(3-2*f)};
   // lower edge of the hair by angle round the head (0 = middle of the face): the fringe falls from the parting
   // to the far temple; at the sides and back it covers the head (short) or hangs straight down (long)
-  const TU=me%2?[.05,.5]:[.32],fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));let e=.96+.52*f*f;for(const c of TU)e+=.17*Math.max(0,1-Math.abs(d*side-c)/.14);return e},sideE=long?TH:1.78;
+  const V=HV[QS.get('hv')||'a'],TU=me%2?V.tu2:V.tu1,fr=d=>{const f=Math.min(1,Math.max(0,(d*side+1.0)/2.0));let e=V.top+V.drop*Math.pow(f,V.curve);for(const[c,dp,w]of TU)e+=dp*Math.pow(Math.max(0,1-Math.abs(d*side-c)/w),V.sharp);return e},sideE=long?TH:1.78;
   const edge=d=>{const a=Math.abs(d);return a<1.0?fr(d):lerp(fr(Math.sign(d)*1.0),sideE,(a-1.0)/(long?.3:.5))};
   for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const th0=Math.acos(Math.max(-1,Math.min(1,v.y))),ph=Math.atan2(v.z,-v.x);let d=ph-Math.PI/2;d=Math.atan2(Math.sin(d),Math.cos(d));
    const th=Math.min(th0,edge(d)),r=R*(1.03+.05*sm((th-.88)/.45));
@@ -185,7 +192,7 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  const fp=new THREE.Mesh(new THREE.SphereGeometry(R*1.003,40,24,Math.PI/2-.8,1.6,Math.PI/2-.62,1.3),fm);fp.position.set(0,R*.95,0);head.add(fp);
  const skinHex='#'+skin.color.getHexString();let key='';
  // mood: a name from MOODS, or tiredness 0..1; look: glance sideways (-1..1)
- const face=(t,mood='neutral',look=0)=>{let p={...moodOf(MOODQ||mood)};const bl=!MOODQ&&((t*.31+me*.613)%1)<.05;if(bl&&p.smile<.5)p.open=Math.min(p.open,.04);
+ const face=(t,mood='neutral',look=0)=>{let p={...moodOf(MOODQ&&MOODQ!='scene'?MOODQ:mood)};const bl=!MOODQ&&((t*.31+me*.613)%1)<.05;if(bl&&p.smile<.5)p.open=Math.min(p.open,.04);
   head.rotation.x=p.hd;head.rotation.z=.04*p.bags*Math.sin(t*.7+me);
   const k=JSON.stringify(p,(a,v)=>typeof v=='number'?Math.round(v*40)/40:v)+Math.round(look*10);if(k!=key){key=k;drawFace(fx,FW,FH,CHAR,skinHex,p,look,hr);ftx.needsUpdate=true}};
  S.add(g);return{g,legs,arms,v,face,head}}
