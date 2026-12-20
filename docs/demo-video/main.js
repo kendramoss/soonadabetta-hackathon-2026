@@ -34,7 +34,7 @@ const HL=[];const hl=(im,x,y,w,h,a)=>{const d=document.createElement('div');d.cl
 const w=W;
 // Line numbers follow gen.py (script v4, #268): 0-6 scene 1, 7-8 scene 2, 9-11 scene 3, 12-17 scene 4,
 // 18-22 scene 5, 23-24 scene 6, 25-28 scene 7, 29 scene 8, 30-33 scene 9.
-hl('conf',36,284,870,54,w(10,7));
+hl('conf',36,335,882,54,w(10,7));
 hl('board',1745,405,690,100,w(13,5));
 hl('board',1745,600,690,90,w(14,6));
 hl('board',1752,918,672,172,w(15,2));
@@ -45,7 +45,7 @@ const cb=[1224,985,.56];
 const SH=[
  [L[3].t0-.15,'oil',[[0,[480,400,1.6]],[L[3].t0,[420,430,1.9],2.5]],'Demo picture, AI-generated'],
  [w(9,10)-.15,'board',[[0,[1224,700,.6]],[w(9,10),[1224,760,.66],2.4]],'Vicis Works on the demo Jira site'],
- [L[10].t0-.15,'conf',[[0,[808,420,.98]],[w(10,3),[808,900,.98],1.1],[w(10,6)-.15,[556,330,1.4],.7]],'The handover page it built in Confluence, demo site'],
+ [L[10].t0-.15,'conf',[[0,[808,420,.98]],[w(10,3),[808,900,.98],1.1],[w(10,6)-.15,[556,378,1.4],.7]],'The handover page it built in Confluence, demo site'],
  [L[11].t0-.2,'board',[[0,[1224,760,.58]],[L[11].t0+.2,[1224,800,.66],4]],'Vicis Works Shift Board, demo data'],
  [L[12].t0-.2,'board',[[0,cb],[w(12,5),[695,820,.95],.8],[w(12,10),[600,800,1.28],1.1],[L[13].t0-.1,[2090,560,1.12],.8],[L[14].t0,[2090,620,1.25],.7],[L[15].t0,[2090,1080,1.5],.8],[L[16].t0-.05,[2090,1450,1.35],.7]],'Vicis Works Shift Board, demo data'],
  [L[17].t0-.12,'turn',[[0,[2080,1620,1.15]],[L[17].t0+.1,[2090,1600,1.5],1.2]],'Vicis Works Shift Board, demo data'],
@@ -396,10 +396,10 @@ function s9(t,x){const show=(id,on)=>{$(id).style.display=on?'block':'none'};
  if(x==2){const a=L[5].t0-.45,q=Q(t,a,.8);$('i_empty').style.opacity=q;$('i_empty').style.transform=`translateY(${30*(1-q)}px) scale(${1+.03*cl((t-a)/3)})`;$('s9src').textContent=''}
 }
 // scene 6: rough notes into a clear report (recreated)
-const RAW="c2 leaking again oil under belt told maint they said tmrw. running slow, dont run fast";
+const RAW="c2 leakign agian, oil under teh belt, told maint they said tmrw ok so anyway its runing slow, dont run fast";
 $('mb').innerHTML='<i style="display:block;width:7px;border-radius:4px;background:#fff"></i>'.repeat(9);
-function s8(t){const mi=Q(t,w(23,15)-.05,.3),sp=t<L[23].t1+.1?1:.25;$('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=8+sp*38*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px');
-const f=cl((t-L[23].t0-.3)/1.6);$('raw').textContent=RAW.slice(0,Math.round(f*RAW.length));
+function s8(t){const mi=Q(t,w(23,19)-.05,.3),sp=t<L[23].t1+.1?1:.25;$('mic').style.opacity=mi;$('mic').style.transform=`scale(${.8+.2*mi})`;[...$('mb').children].forEach((e,i)=>e.style.height=8+sp*38*Math.abs(Math.sin(t*9+i*1.7)*Math.sin(t*5.3+i*.8))+'px');
+const f=cl((t-L[23].t0-.3)/(w(23,13)+.5-L[23].t0-.3));$('raw').textContent=RAW.slice(0,Math.round(f*RAW.length));
  const r=Q(t,L[24].t0-.1,.6);$('rep').style.opacity=r;$('rep').style.transform=`translateY(${50*(1-r)}px)`;$('raw').parentNode.style.opacity=1-.45*r;
  const y=Q(t,w(24,14),.4);$('save').style.opacity=y;$('save').style.transform=`scale(${1.15-.15*y})`}
 // Jira first, then Vicis Works; and the "How it works" card before the walkthrough (text only, no voice)

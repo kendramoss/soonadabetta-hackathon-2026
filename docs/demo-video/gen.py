@@ -29,7 +29,7 @@ L=[
 (5,'certain',.5,"and the app|says *no.*","and the app says no."),
 (5,'certain',.3,"It shows what|a *person*|has to check|and agree to|before taking over.","It shows what a person has to check and agree to before taking over."),
 (5,'warm',.5,"An AI agent can brief you.|But only a person|who has checked|and agreed|can *take over.*|Their name goes on it.|That's *accountability.*","An AI agent can brief you. But only a person who has checked and agreed can take over. Their name goes on it. That's accountability."),
-(6,'tired',.6,"At the end|of a long night,|notes get *messy.*|Workers can either type|or *voice them*|on the app.","At the end of a long night, notes get messy. Workers can either type, or voice them, on the app."),
+(6,'tired',.6,"At the end|of a long night,|notes get *messy.*|People *mistype,*|and *ramble.*|Workers can either type|or *voice them*|on the app.","At the end of a long night, notes get messy. People mistype, and ramble. Workers can either type, or voice them, on the app."),
 (6,'delight',.5,"Vicis turns them|into a *clear report,*|and nothing is saved|until you say *yes.*","Vicis turns them into a clear report! And nothing is saved, until you say yes."),
 (7,'light',.2,"Before going home,|*one click*|drafts the handover.","Before going home, one click drafts the handover."),
 (7,'delight',.3,"No copying.|No retyping.","No copying. No retyping."),
@@ -111,5 +111,15 @@ for li,(sc,mood,pause,cap,spoken) in enumerate(L):
         if c[0].endswith('*'): ink=False
     print(round(t,2),round(D,2),'|',say,'=>',txt)
     aud+= [x,np.zeros(int(pause*SR),'float32')]; t+=D+pause
+# A tiny pause before "fully known": silence at the quietest point between the two words, once per recording.
+BREATH=.22
+z=out[-1]
+if not z.get('breath'):
+    x=aud[-2];c0,c1=z['words'][1]['t']-z['t0']+.12,z['words'][2]['t']-z['t0']+.08
+    n=int(.012*SR);k=min(range(int(c0*SR),int(c1*SR),n//2),key=lambda i:float((x[i-n:i+n]**2).mean()))
+    l,r=x[:k].copy(),x[k:].copy();l[-n:]*=np.linspace(1,0,n);r[:n]*=np.linspace(0,1,n)
+    aud[-2]=np.concatenate([l,np.zeros(int(BREATH*SR),'float32'),r]);z['t1']+=BREATH;z['breath']=BREATH
+    for q in z['words'][2:]: q['t']=round(q['t']+BREATH,3)
+    print('pause at',round(k/SR,2),'s of the last line')
 v=np.concatenate(aud);sf.write('voice.wav',v,SR)
 json.dump(dict(dur=len(v)/SR,lines=out),open('timing.json','w'));print('TOTAL',len(v)/SR)

@@ -88,7 +88,7 @@ def typing(s_,t0,t1):
         if s_[k]!=' ': put(key(),t0+(k+.5)/len(s_)*(t1-t0),.22,.35+.3*rg.random())
 typing("Take over the shift for me.",W(19,1),L[19]['t1'])
 # Rough notes typed fast, then the clean report pops in
-typing("c2 leaking again oil under belt told maint they said tmrw. running slow, dont run fast",L[23]['t0']+.3,L[23]['t0']+1.9)
+typing("c2 leakign agian, oil under teh belt, told maint they said tmrw ok so anyway its runing slow, dont run fast",L[23]['t0']+.3,W(23,13)+.5)
 put(pop(650),L[24]['t0']-.05,.22);put(click(3000),W(24,14)+.02,.22,.6)
 t=np.arange(int(.35*SR))/SR;buzz=np.sign(np.sin(2*np.pi*110*t))*np.exp(-t*7)*.5;put(lp(buzz,2500),W(20,4)+.02,.14,.5)
 for i in range(3): put(pop(800+i*120),L[21]['t0']+.3+i*.35,.18,.4+.1*i)
@@ -101,7 +101,7 @@ put(pop(900),W(25,4)+.35,.2)  # the draft appears
 # Jira's logo, then ours; the "How it works" words; the microphone
 for tt,f in ((W(9,6)-.05,620),(W(9,6)+.55,830)): put(pop(f),tt,.2)
 for i in range(3): put(pop(700+i*130),L[11]['t1']+.5+i*.14,.2,.4+.1*i)
-put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,15)+.05,.12)
+put(tone(880,.25,14)+np.pad(tone(1320,.17,14),(int(.08*SR),0))[:int(.25*SR)],W(23,19)+.05,.12)
 put(pop(820),W(22,18)-.05,.2);put(thud(),W(22,24),.2)  # the accountability card
 # The new crew is happy: a bright rising run, bells on top, and a short cheer (cheer.py)
 h0=W(31,3)+.18
