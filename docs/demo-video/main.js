@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import * as MX from './machine.js';
 const $=i=>document.getElementById(i), T=await (await fetch('timing.json')).json(), L=T.lines;
 const W=(l,w)=>L[l].words[w].t;
@@ -98,6 +99,7 @@ const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0
  exhausted:{open:.14,droop:.9,tilt:.7,up:-.45,bags:1,smile:0,mouth:-.15,o:.45,hd:.3},
  focused:{open:.72,droop:0,tilt:-.12,up:-.1,bags:0,smile:0,mouth:0,o:0,hd:.1},
  happy:{open:.9,droop:0,tilt:.1,up:.6,bags:0,smile:1,mouth:.95,o:0,hd:-.05},
+ pleased:{open:.9,droop:0,tilt:0,up:.45,bags:0,smile:0,mouth:.85,o:0,hd:.13},
  worried:{open:1,droop:-.1,tilt:.95,up:.75,bags:0,smile:0,mouth:-.6,o:.25,hd:0}};
 // fringe shapes (?hv=): top/drop/curve = how the fringe falls from the parting; tu = points cut into its edge [where, length, width]
 const HV={top:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.06,.36,.2]],tu2:[[.06,.36,.2]]},
@@ -108,7 +110,7 @@ const HV={top:{top:.96,drop:.52,curve:2,sharp:1,tu1:[[.06,.36,.2]],tu2:[[.06,.36
  e:{top:1.04,drop:.36,curve:1.5,sharp:1,tu1:[[.4,.16,.16]],tu2:[[.35,.16,.16]]},
  f:{top:.96,drop:.5,curve:2,sharp:.5,tu1:[[.2,.16,.16],[.55,.13,.14]],tu2:[[.3,.16,.16]]}};
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
-const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
+const moodOf=m=>typeof m=='object'?m:typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 // hair: colour, front (bangs painted on the face) and back (3D under the helmet)
 // 0 and 1 are the handover pair; the background crew share the rest. back sets the cut, V (optional) its own fringe
 const FLAT=(top,drop=0)=>({top,drop,curve:1.5,sharp:1,tu1:[],tu2:[]});
@@ -276,6 +278,29 @@ OP.a=person(VEST[2],+(QS.get('hair')??0));OP.b=person(VEST[0],+(QS.get('hair2')?
 OP.note=add(new THREE.BoxGeometry(.32,.42,.012),new THREE.MeshStandardMaterial({color:'#f4f1e8',roughness:.9,emissive:'#f4f1e8',emissiveIntensity:.5}),0,0,0);
 const OPN=[OP.a,OP.b,OP.note,...OP.walk.map(w=>w.p),...OP.post.map(w=>w.p)];
 const pose=(p,x,z,face,step,move)=>{p.g.position.set(x,0,z);p.g.rotation.y=face;const s=Math.sin(step)*.55*move;p.legs[0].rotation.x=s;p.legs[1].rotation.x=-s;p.arms[0].rotation.x=-s*.8;p.arms[1].rotation.x=s*.8};
+// near the end: three of the new crew with the handover open on their phones
+const CREW=[OP.b,OP.walk[1].p,OP.walk[4].p];
+{const pc=document.createElement('canvas');pc.width=420;pc.height=820;const x=pc.getContext('2d'),rr=(a,b,c,d,r,f)=>{x.fillStyle=f;x.beginPath();x.roundRect(a,b,c,d,r);x.fill()},tt=(s,a,b,z,f,wt=700)=>{x.fillStyle=f;x.font=`${wt} ${z}px F`;x.fillText(s,a,b)};
+ x.fillStyle='#f5f7fa';x.fillRect(0,0,420,820);rr(0,0,420,104,0,'#1868db');tt('Vicis Works',28,66,38,'#fff',800);tt('Must know',28,166,40,'#172b4d',800);
+ [['Safety','Oil on the walkway'],['Quality','Batch on hold'],['Machine','Overheated last night']].forEach(([a,b],i)=>{const y=192+i*142;rr(22,y,376,124,18,'#fff');x.strokeStyle='#d5dbe3';x.lineWidth=3;x.stroke();rr(40,y+36,52,52,12,'#22a06b');x.strokeStyle='#fff';x.lineWidth=8;x.lineCap='round';x.beginPath();x.moveTo(53,y+63);x.lineTo(63,y+74);x.lineTo(80,y+50);x.stroke();tt(a,112,y+52,30,'#172b4d',800);tt(b,112,y+92,26,'#505f79',600)});
+ rr(22,636,376,150,18,'#dcfff1');tt('Read 3 of 3',44,694,40,'#216e4e',800);tt('You know it all.',44,746,32,'#216e4e',600);
+ const pt=new THREE.CanvasTexture(pc);pt.colorSpace=THREE.SRGBColorSpace;pt.anisotropy=8;const cs=std('#15181d',.4,.3),sm=new THREE.MeshBasicMaterial({map:pt,toneMapped:false});
+ // the phone sits in the right hand, screen towards the holder's face
+ CREW.forEach(p=>{const f=new THREE.Group(),b=new THREE.Mesh(new RoundedBoxGeometry(.215,.41,.022,4,.011),cs),q=new THREE.Mesh(new THREE.PlaneGeometry(.196,.383),sm);b.castShadow=true;q.position.z=-.0125;q.rotation.y=Math.PI;const ca=new THREE.Mesh(new THREE.CylinderGeometry(.02,.02,.008,16),std('#3a4048',.3,.6));ca.rotation.x=Math.PI/2;ca.position.set(.065,.15,.014);f.add(b,q,ca);f.visible=false;p.g.add(f);p.phone=f})}
+function crewScene(t){dayReset();const d=.9,HZ=5.1,a=L[30].t0-.2,c1=L[30].t1+.12,c2=W(31,2)-.12;
+ OP.win.emissive.copy(skyAt(7.6));OP.win.emissiveIntensity=2.1;const bg=new THREE.Color('#4d5c70');S.background=bg;S.fog.color.copy(bg);S.fog.far=46;hemi.intensity=4.2;hemi.color.set('#b9cdec');key.intensity=540;
+ OP.boxes.forEach((b,i)=>{b.visible=true;b.position.x=((t*1.35+i*1.8)%18)-9});
+ const X=[2.8,1.35,4.25],know=E(cl((t-c2)/.45));
+ CREW.forEach((p,i)=>{p.g.visible=p.phone.visible=true;p.v.color.set(VEST[0]);const go=E(cl((t-a+.95-i*.12)/2.5)),turn=E(cl((t-a-1.0-i*.12)/.8)),x=X[i]+6.2*(1-go);
+  pose(p,x,HZ+[.25,0,0][i],-Math.PI/2+(Math.PI/2+[0,.28,-.28][i])*turn,t*7,(1-go)*Math.min(1,4*(1-go)));
+  p.arms[1].rotation.x=-1.12-.03*Math.sin(t*2+i);p.arms[1].rotation.z=-.18;p.phone.position.set(.16,t>=c1&&t<c2&&!i?1.37:1.3,.47);p.phone.rotation.set(.62,0,0);
+  const m=mixMood(mixMood(MOODS.neutral,MOODS.pleased,E(cl((t-a-.9-i*.15)/.8))),MOODS.happy,know);m.hd+=.06*Math.sin(Math.max(0,t-c2)*7+i)*know*Math.exp(-Math.max(0,t-c2)*1.2);p.face(t,m,0);
+  if(know>0)p.g.position.y=.05*Math.abs(Math.sin(Math.min(Math.PI,(t-c2-i*.08)*6)))*(t>c2+i*.08?1:0)});
+ drawSign('','','#fff',200);CREW[0].head.visible=t<c1||t>=c2; // the middle shot is through their eyes
+ MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
+ const z1=cl((t-a)/(c1-a)),z2=cl((t-c1)/(c2-c1)),z3=cl((t-c2)/2.4),
+  c=t<c1?[2.8,2.35,12.2-1.0*z1,2.8,1.75,5]:t<c2?[2.97,1.99-.03*z2,5.43+.01*z2,2.96,1.46,5.83]:[2.8,2.15,10.4-.6*z3,2.8,1.75,5];
+ const eyes=t>=c1&&t<c2;cam.fov=eyes?50:32;cam.updateProjectionMatrix();cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);if(eyes){cam.fov=32;cam.updateProjectionMatrix()}$('s1src').textContent='Illustration. The factory, its people and the phone screen are drawn.'}
 // the clock: 7:00 AM at the start, round the whole day to 7:00 AM as line 1 starts
 const hourAt=t=>7+24*E(cl(t/(L[1].t0-.25)));
 const shiftOf=h=>{h=((h%24)+24)%24;return h>=7&&h<15?0:h>=15&&h<23?1:2};
@@ -295,16 +320,17 @@ function opening(t){
  const bg=new THREE.Color('#080b12').lerp(new THREE.Color('#56657a'),d);S.background=bg;S.fog.color.copy(bg);S.fog.far=46;
  hemi.intensity=1.3+3.2*d;hemi.color.set('#9fb4d8').lerp(sky,.45);key.intensity=300+260*d;
  for(const b of OP.boxes)b.visible=true;OP.boxes.forEach((b,i)=>{b.position.x=((t*1.35+i*1.8)%18)-9});
- for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.copy(vestAt(h));w.p.face(t,.7*tiredAt(h))}
- OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.copy(vestAt(h));w.p.face(t,.7*tiredAt(h),.4*Math.sin(t*.8+i))});
+ for(const w of OP.walk){const[z,x0,x1,sp,st]=w.w,len=Math.abs(x1-x0),u=((t*sp/len)+st)%2,f=u<1?u:2-u,dir=(u<1?1:-1)*Math.sign(x1-x0);pose(w.p,x0+(x1-x0)*f,z,dir>0?Math.PI/2:-Math.PI/2,t*sp*5.5,1);w.p.v.color.copy(vestAt(h));w.p.face(t,'neutral')}
+ OP.post.forEach((w,i)=>{const[x,z,f]=w.q;pose(w.p,x,z,f,0,0);w.p.arms[0].rotation.x=-.9-.25*Math.sin(t*3+i);w.p.arms[1].rotation.x=-.9-.25*Math.sin(t*3+i+1.5);w.p.v.color.copy(vestAt(h));w.p.face(t,'neutral',.4*Math.sin(t*.8+i))});
  // the handover: from line 1, the night worker meets the incoming morning worker by the machine and gives a note
  // the night worker is at the machine all day (vest follows the shift); the morning one walks in from off-screen
  const on=t>=L[1].t0-.6,ax=2.05,HZ=5.1;OP.a.g.visible=true;OP.b.g.visible=OP.note.visible=on;
- pose(OP.a,ax,HZ,on?Math.PI/2-.95:Math.PI,0,0);OP.a.face(t,on?'tired':tiredAt(h)*(h>21?1:.4),on?.4:0);if(on)OP.a.v.color.set(VEST[2]);else OP.a.v.color.copy(h>=29?new THREE.Color(VEST[2]):vestAt(h));
- if(!on){OP.a.arms[0].rotation.x=-.9-.25*Math.sin(t*3);OP.a.arms[1].rotation.x=-.9-.25*Math.sin(t*3+1.5)}
+ // the night worker turns round from the machine instead of jumping, and droops gradually
+ const turn=E(cl((t-L[1].t0+.6)/.9));pose(OP.a,ax,HZ,Math.PI+(Math.PI/2-.95-Math.PI)*turn,0,0);OP.a.face(t,.6*E(cl((t-1.6)/(L[1].t0+.6-1.6))),.4*turn);if(on)OP.a.v.color.set(VEST[2]);else OP.a.v.color.copy(h>=29?new THREE.Color(VEST[2]):vestAt(h));
+ for(const i of[0,1])OP.a.arms[i].rotation.x=(-.9-.25*Math.sin(t*3+1.5*i))*(1-turn);
  if(on){const gin=E(cl((t-L[1].t0+.6)/2.2)),bx=3.55;
   const bxw=12+(bx-12)*gin;pose(OP.b,bxw,HZ,-Math.PI/2+.95*gin,t*6,1-gin);OP.b.face(t,'neutral',-.4);
-  const g=P(t,w(1,5),1.1);OP.a.arms[1].rotation.x=-1.1*Q(t,w(1,2),.5)*(1-P(t,w(1,8),.6));OP.b.arms[0].rotation.x=-1.1*Q(t,w(1,4),.5);
+  const g=P(t,w(1,5),1.1);OP.a.arms[1].rotation.x+=-1.1*Q(t,w(1,2),.5)*(1-P(t,w(1,8),.6));OP.note.visible=turn>.6;OP.note.scale.setScalar(Math.max(.01,Q(t,L[1].t0+.0,.35)));OP.b.arms[0].rotation.x=-1.1*Q(t,w(1,4),.5);
   OP.note.position.set(ax+.4+(bxw-.4-(ax+.4))*g,1.12+.08*Math.sin(g*Math.PI),HZ+.28);OP.note.rotation.set(-.5,0,.1*Math.sin(g*6))}
  MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
  drawSign('MOULDER-07','RUNNING','#3ccf8e',230);
@@ -315,8 +341,8 @@ cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);
  $('clk').style.display='block';$('ck_t').textContent=fmt(h);$('ck_s').textContent=t>=L[1].t0-.25?'Shift change':NAMES[sh];$('ck_s').style.color=t>=L[1].t0-.25?'#c3ccd6':VEST[sh];
  [0,1,2].forEach(i=>{$('ck'+i).style.background=i==sh&&t<L[1].t0-.25?VEST[i]:'#2b3440'});$('ck_m').style.left=(((h-7)%24+24)%24)/24*300+'px';$('s1src').textContent='Illustration. The factory and its people are made up.'}
 function dayReset(){S.background.set('#11151b');S.fog.color.set('#11151b');S.fog.far=28;hemi.intensity=2.1;hemi.color.set('#c4d6f2');key.intensity=420;OP.win.emissive.set('#0c1426');OP.win.emissiveIntensity=.25;
- for(const o of OPN)(o.g||o).visible=false;OP.walk.concat(OP.post).forEach(w=>{w.p.g.visible=false});$('clk').style.display='none';$('s1src').textContent='Illustration. Machine and plant are made up.'}
-function three(t,end){if(end===2)return opening(t);dayReset();let h,c;
+ for(const o of OPN)(o.g||o).visible=false;for(const p of CREW){p.phone.visible=false;p.head.visible=true;p.g.position.y=0;p.arms[1].rotation.z=.24}OP.walk.concat(OP.post).forEach(w=>{w.p.g.visible=false});$('clk').style.display='none';$('s1src').textContent='Illustration. Machine and plant are made up.'}
+function three(t,end){if(end===2)return opening(t);if(end===1)return crewScene(t);dayReset();let h,c;
  if(!end){h=Q(t,w(2,4),.5);
   if(t<L[6].t0-.3)drawSign('MOULDER-07',t<w(2,4)?'RUNNING':'OVERHEATED',t<w(2,4)?'#3ccf8e':'#ff6a45',t<w(2,4)?230:200);
   else drawSign('WHAT THE MORNING SHIFT WAS TOLD','NOTHING','#7d8794',230);
@@ -337,12 +363,12 @@ function s2(t){const f=cl((t-w(7,1))/((w(7,7)-w(7,1))*.6));const n=Math.round(10
 function s3(t,end){const a=end?W(32,0)-.1:L[9].t0-.1,x=O((t-a)/.8),y=O((t-a-.1)/.8);$('m1').setAttribute('transform',`translate(${-14*(1-x)} 0)`);$('m2').setAttribute('transform',`translate(${14*(1-y)} 0)`);$('m1').style.opacity=x;$('m2').style.opacity=y;$('m3').style.opacity=cl((t-a-.55)/.25);
  const z=1+.04*cl((t-a)/4);$('mark').style.transform=`translateY(${end?-130:0}px) scale(${(end?.8:1)*z})`;
  $('nm').style.top=(end?690:800)+'px';$('tg').style.top=(end?835:945)+'px';$('nm').style.opacity=Q(t,a+(end?.25:.6),.5);$('nm').style.transform=`translateY(${26*(1-Q(t,a+(end?.25:.6),.5))}px)`;
- $('tg').textContent=end?'Your turn, fully known.':'Shift handover for factory lines, inside Jira';$('tg').style.color=end?'#fff':'#a9b4c2';$('tg').style.fontSize=end?'56px':'40px';$('tg').style.opacity=end?Q(t,W(33,0),.5):Q(t,a+1,.5)}
+ $('tg').innerHTML=end?`Your turn. <b style="color:#57d9a3;font-weight:800;display:inline-block;opacity:${Q(t,W(34,0)-.04,.16)};transform:scale(${1.18-.18*Q(t,W(34,0)-.04,.3)})">Fully known.</b>`:'Shift handover for factory lines, inside Jira';$('tg').style.color=end?'#fff':'#a9b4c2';$('tg').style.fontSize=end?'56px':'40px';$('tg').style.opacity=end?Q(t,W(33,0),.5):Q(t,a+1,.5)}
 function shot(t,i){const[a,im,ks,src]=SH[i];for(const k in IM)$('w_'+k).style.display=k==im?'block':'none';const f=K(t,ks),q=O((t-a)/.6),z=f[2];
  const d=K(t+.02,ks),v=Math.hypot((d[0]-f[0])*z,(d[1]-f[1])*z);$('w_'+im).style.transform=`translate(${800-f[0]*z}px,${376-f[1]*z}px) scale(${z})`;$('w_'+im).style.filter=v>14?`blur(${Math.min(3,(v-14)/14)/z}px)`:'';
  $('win').style.transform=`perspective(2200px) translateY(${50*(1-q)}px) rotateX(${7*(1-q)}deg) scale(${.95+.05*q})`;$('s4src').textContent=src;
  for(const h of HL){const on=t>=h.a&&t<h.a+3.2;h.d.style.display=on?'block':'none';h.d.style.width=h.w*Q(t,h.a,.4)+'px'}}
-const KEYS=[['PLANT-346','Hydraulic oil leak on walkway beside Conveyor-2'],['PLANT-347','Quality hold: short shots on batch 4471'],['PLANT-345','Moulder-07 overheating, barrel zone 3 alarm']];
+const KEYS=[['PLANT-358','Hydraulic oil leak on walkway beside Conveyor-2'],['PLANT-359','Quality hold: short shots on batch 4471'],['PLANT-357','Moulder-07 overheating, barrel zone 3 alarm']];
 $('lst').innerHTML=KEYS.map(k=>`<div style="white-space:nowrap"><span style="color:#7d8794">☐</span> <span style="color:#8db9ff">${k[0]}</span>  ${k[1]}</div>`).join('');
 function s6(t){const s="Take over the shift for me.",f=cl((t-w(19,1))/(L[19].t1-w(19,1)));$('ty').textContent=s.slice(0,Math.round(f*s.length));$('ca').style.opacity=(t*2%1)<.6?1:0;$('tl').style.opacity=Q(t,L[19].t1,.2);
  $('again').style.opacity=0;$('term').style.opacity=1;

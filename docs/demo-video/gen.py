@@ -1,4 +1,4 @@
-import sys,json,re,difflib,numpy as np,soundfile as sf
+import sys,os,json,re,difflib,numpy as np,soundfile as sf
 import asr, sherpa_onnx, librosa
 from voice_samples import supertonic
 T=supertonic()
@@ -12,7 +12,7 @@ L=[
 (1,'certain',.2,"Oil leaked|onto a *walkway.*",None),
 (1,'certain',1.0,"And a batch|was put on *hold.*","And a batch was put on hold."),
 (1,'stress',1.1,"But nobody said|*anything.*","But nobody said anything."),
-(1,'grave',.4,"So the morning shift starts|without *anyone* knowing.","So the morning shift starts, without anyone knowing."),
+(1,'grave',.4,"So the shift starts|without *anyone* knowing|what happened beforehand.","So the shift starts, without anyone knowing what happened beforehand."),
 (2,'certain',.3,"A factory hands over|more than a *thousand*|shifts a year.","A factory hands over more than a thousand shifts a year."),
 (2,'grave',.5,"Britain's safety regulator|says many accidents|happened because|a handover *failed.*","Britain's safety regulator says many accidents happened because a handover failed."),
 (3,'warm',.3,"*Vicis Works*|does the handover,|on *Jira,*|where the factory already|logs its problems.","Vicis Works does the handover, on Jira, where the factory already logs its problems."),
@@ -22,13 +22,13 @@ L=[
 (4,'certain',.3,"Then the few things|they *must* know,|one card at a time.","Then the few things they must know, one card at a time."),
 (4,'calm',.3,"Each card says|what happened,|and what to *do*|about it.","Each card says what happened, and what to do about it."),
 (4,'surprise',.4,"It even *remembers:*|this machine has|overheated before,|for the same reason.","It even remembers: this machine has overheated before, for the same reason."),
-(4,'calm',.2,"They *tick* each card|once it's read.","They tick each card once it's read."),
+(4,'calm',.2,"They *tick* each card|once it's read.","They tick each card, once it's red."),
 (4,'certain',.5,"Only *then*|can they take over|the shift.","Only then can they take over the shift."),
 (5,'light',.3,"Vicis works with|AI assistants too,|like *Claude.*","Vicis works with AI assistants too, like Claude."),
 (5,'unsure',.1,"But ask an AI|to take over the shift|for you...","But ask an AI to take over the shift for you..."),
 (5,'certain',.5,"and the app|says *no.*","and the app says no."),
 (5,'certain',.3,"It shows what|a *person*|has to read first.","It shows what a person has to read first."),
-(5,'warm',.5,"An AI can brief you.|But only a person|who's read what matters|can *take over.*","An AI can brief you. But only a person who's read what matters, can take over."),
+(5,'warm',.5,"An AI can brief you.|But only a person|who has read the list|can *take over.*","An AI can brief you. But only a person who has red the list, can take over."),
 (6,'tired',.6,"At the end|of a long night,|notes get *messy.*","At the end of a long night, notes get messy."),
 (6,'delight',.5,"Vicis turns them|into a *clear report,*|and nothing is saved|until you say *yes.*","Vicis turns them into a clear report! And nothing is saved, until you say yes."),
 (7,'light',.2,"Before going home,|*one click*|drafts the handover.","Before going home, one click drafts the handover."),
@@ -36,22 +36,33 @@ L=[
 (7,'certain',.3,"Check it, post it,|and the next shift *knows.*","Check it, post it, and the next shift knows."),
 (7,'light',.5,"Supervisors walk the floor,|so next, it comes|to their *phone.*","Supervisors walk the floor, so next, it comes to their phone."),
 (8,'delight',.5,"*One click*|sets up this demo,|so you can try it|*yourself.*","One click sets up this demo, so you can try it yourself."),
-(9,'calm',.3,"Next shift change,|the new crew walks in.","Next shift change, the new crew walks in."),
-(9,'warm',.6,"This time,|they *know.*","This time, they know."),
+(9,'calm',1.1,"Next shift change,|the new crew walks in.","Next shift change, the new crew walks in."),
+(9,'warm',1.0,"This time,|they *know.*","This time, they know."),
 (9,'warm',.2,"*Vicis* Works.","Vicis Works."),
-(9,'warm',2.5,"Your turn,|*fully known.*","Your turn. Fully known."),
+(9,'slow',.45,"Your turn.","Your turn..."),
+(9,'proud',2.5,"*Fully known.*","Fully, known."),
 ]
 REF=124  # Hz: the M1 voice's usual median pitch in this script
 # Mood: (speed, pitch shift in semitones, level in dB). Small moves; the text does most of the acting.
 MOOD={'calm':(.95,0,0),'light':(1.0,.3,0),'grave':(.92,-.8,-1),'certain':(.97,-.3,.5),'unsure':(.93,.2,-1),
-      'warm':(.95,.4,0),'delight':(1.03,1.2,1.5),'surprise':(1.0,.9,1),'tired':(.92,-.5,-1.5),'stress':(.82,-1.2,1)}
+      'warm':(.95,.4,0),'delight':(1.03,1.2,1.5),'surprise':(1.0,.9,1),'tired':(.92,-.5,-1.5),'stress':(.82,-1.2,1),'slow':(.5,0,0),'proud':(.7,0,2.5)}
 SR=44100
 norm=lambda s:re.sub(r"[^a-z0-9]","",s.lower().replace('80%','eighty').replace('1,000','thousand'))
+# Lines that say the same as last time keep their recording; delete voice.wav to record everything again.
+OLD={}
+if os.path.exists('voice.wav') and os.path.exists('timing.json'):
+    ov,_=sf.read('voice.wav',dtype='float32')
+    for o in json.load(open('timing.json'))['lines']:
+        if 'say' in o: OLD[o['say']]=(o,ov[int(o['t0']*SR):int(o['t1']*SR)])
 out=[];t=.5;aud=[np.zeros(int(t*SR),'float32')]  # the talking starts at 0.5 s
 for li,(sc,mood,pause,cap,spoken) in enumerate(L):
     # The script's silences are longer than a voice model leaves; a scene change also gets time to read the screen.
     pause=pause+(.9 if li+1<len(L) and L[li+1][0]!=sc else .15)
     say=spoken or cap.replace('|',' ').replace('*','')
+    if say in OLD:
+        o,x=OLD[say];k=t-o['t0'];D=len(x)/SR
+        out.append({**o,'scene':sc,'t0':t,'t1':t+D,'words':[{**q,'t':round(q['t']+k,3)} for q in o['words']]})
+        aud+=[x,np.zeros(int(pause*SR),'float32')];t+=D+pause;continue
     sp,semi,db=MOOD[mood]
     g=sherpa_onnx.GenerationConfig();g.sid=5;g.speed=sp*1.02;g.num_steps=8
     # Four takes; keep the one closest to the voice's usual pitch and liveliness, so every line sounds like the same person.
@@ -59,9 +70,13 @@ for li,(sc,mood,pause,cap,spoken) in enumerate(L):
     for take in range(10):
         y=np.array(T.generate(say,g).samples,dtype='float32')
         f,_,_=librosa.pyin(y[::2],fmin=60,fmax=320,sr=SR//2,frame_length=1024);f=f[~np.isnan(f)]
-        if len(f)<20: continue
-        sc=-abs(np.median(f)-REF)/REF-abs(np.std(f)/np.median(f)-.12)
-        if best is None or sc>best[0]: best=(sc,y)
+        if len(f)<20 and mood!='proud': continue
+        if mood=='proud':
+            n3=max(3,len(f)//3);sc_=(np.median(f[:n3])-np.median(f[-n3:]))/REF if len(f)>8 else -9
+            if best is None or sc_>best[0]: best=(sc_,y)
+            continue
+        q_=-abs(np.median(f)-REF)/REF-abs(np.std(f)/np.median(f)-.12)
+        if best is None or q_>best[0]: best=(q_,y)
         if take>=3 and abs(np.median(f)-REF)/REF<.1: break  # close enough to sound like the same person
     x=best[1] if best else np.array(T.generate(say,g).samples,dtype='float32')
     e=np.abs(x);nz=np.where(e>.012)[0];x=x[max(0,nz[0]-480):nz[-1]+1400];x[-300:]*=np.linspace(1,0,300)
@@ -81,14 +96,14 @@ for li,(sc,mood,pause,cap,spoken) in enumerate(L):
     tm=np.interp(pos[:-1],[pos[i] for i in kn]+[pos[-1]],[tm[i] for i in kn]+[D])
     # map caption words to spoken words
     cs=[norm(c[0]) for c in cw];ct=[]
-    map_={'moulder07':'molder'}
+    map_={'moulder07':'molder','read':'red'} if 'red' in ss else {'moulder07':'molder'}
     j=0
     for c in cs:
         c=map_.get(c,c)
         for k in range(j,len(ss)):
             if ss[k]==c or norm(sw[k]).startswith(c): j=k+1;ct.append(float(tm[k]));break
         else: ct.append(None); print('MISS',c,sw)
-    out.append(dict(scene=sc,t0=t,t1=t+D,words=[dict(w=c[0].replace('*',''),k='*' in c[0],c=c[1],t=round(t+(q or 0),3)) for c,q in zip(cw,ct)]))
+    out.append(dict(scene=sc,say=say,t0=t,t1=t+D,words=[dict(w=c[0].replace('*',''),k='*' in c[0],c=c[1],t=round(t+(q or 0),3)) for c,q in zip(cw,ct)]))
     # multiword key: *by itself.* etc
     ink=False
     for c,o in zip(cw,out[-1]['words']):

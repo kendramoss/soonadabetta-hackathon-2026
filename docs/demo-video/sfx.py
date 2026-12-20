@@ -94,7 +94,7 @@ t=np.arange(int(.35*SR))/SR;buzz=np.sign(np.sin(2*np.pi*110*t))*np.exp(-t*7)*.5;
 for i in range(3): put(pop(800+i*120),L[21]['t0']+.3+i*.35,.18,.4+.1*i)
 
 # Take the turn, and the closing line: a bright three-note chime
-for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(33,2)+i*.1,.09,.4+.1*i)
+for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.09,.4+.1*i); put(tone(f,2.2,2),W(34,0)+i*.1,.09,.4+.1*i)
 # The "Set up demo data" button: a solid click
 for tt in (W(25,4),W(29,1)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
 put(pop(900),W(25,4)+.35,.2)  # the draft appears
