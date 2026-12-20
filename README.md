@@ -2,17 +2,28 @@
 
 **Shift handover for factory lines, inside Jira.** *Your turn, fully briefed.*
 
-**[Watch the demo video](https://youtu.be/iEeDldVoerc)**
-
 When a shift ends, Vicis Works turns the plant's Jira issues into a short handover. The next supervisor knows what matters before taking over: they tick each Must know item as read first. An open safety issue stays on that list, shift after shift, until it is closed.
 
-<img src="docs/brand/vicis-works-logo.png" alt="Vicis Works" width="100%">
+<img src="docs/brand/vicis-works-banner.png" alt="Three smiling factory supervisors with Vicis Works on their phones" width="100%">
+
+## Links
+
+| What | Link |
+|---|---|
+| Demo video | https://youtu.be/iEeDldVoerc |
+| Install Vicis Works | https://kendramoss.github.io/vicis-works/install/ |
+| Website | https://kendramoss.github.io/vicis-works/ |
+| Full story on Medium | https://medium.com/@kendra.ting/vicis-works-on-jira-6b59e29ac352 |
+| Devpost (Codegeist 2026) | https://devpost.com/software/soonadabetta |
+| MCP server, for AI agents | `https://mcp.atlassian.com/forge/1863eba7-363a-4109-9d82-3756a9248dae` |
+| Safety source: UK Health and Safety Executive, "Shift handover" | https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm |
+| Free Atlassian developer site, to build it yourself | https://go.atlassian.com/cloud-dev |
 
 ## How to install and use it
 
 You need a Jira and Confluence Cloud site. Ask Vicis (step 4) also needs Rovo. The board works without it.
 
-1. [Install Vicis Works](https://developer.atlassian.com/console/install/1863eba7-363a-4109-9d82-3756a9248dae?signature=AYABeGFWLdnYDxb5mRidnXS4%2BmAAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBMB49XyG8DkR7IrsUMsFtjgAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIEVs5m0kvclpPivSAIBEIA7EB8fy25pA7%2BQW7DAx43D3U17LoxK8%2Bi094ojPPetoPlR2b6iUkLRmWdU%2B0zWzt7DCTR34L9Lrskb4zsAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHbpMFiuogs60dtdTIWQpEQAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMe%2Fd77CCjglDdw3gMAgEQgDtpHbUEuBrz%2FI%2F7r7muhVlnq5q1TFRDZlH2SjH5vt7G2NJ8YlVeWneKxJv89no8r0xICCewAXJsmudOvQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaspbcicDBjeUpp7djlkLTAAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxnHlgpl9IcAsJSCq8CARCAO5x%2FmKVtwbqn4v4wJtQLabHiWkNfDFN77voGZZkoOUfLMFsRY8wjDgLV8WRyUiYdccVf1qDoo7Ns2hYDAgAAAAAMAAAQAAAAAAAAAAAAAAAAABddluURkz6XCLORD2U6qi3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADLfP5%2FzlVjYLrMkMBH5icnarD0IMi5Y1P4uM85YhadaRIGu8GtEPOAxlmS5W64%2FMEfk4OsBE8okQGb%2FQoch7rnx5kU%3D&product=confluence&product=jira): click **Get app**, choose your site and keep both Jira and Confluence ticked. You need to be a site admin.
+1. Install Vicis Works, from the install link under [Links](#links): click **Get app**, choose your site and keep both Jira and Confluence ticked. You need to be a site admin.
 2. In Jira, open **Apps → Vicis Works · Shift Board**. **Does your site already have a project with the key `PLANT`?** If it has issues in it, the board shows those issues and does not offer the demo. To try the demo apart from them, open **Settings** first. Change the Jira project key and the Confluence space key to keys your site doesn't use, pick your time zone, and click **Save settings**.
 3. Click **Set up demo data** (Jira admins only). The app does the work itself, so there is no access screen to approve. In about a minute it creates:
    - a company-managed Jira project `PLANT` ("Plant Floor") with Line 1–3 components and 12 issues: the story of the shift that just ended in your time zone, plus the plant's history
@@ -126,7 +137,7 @@ Five situations from the demo plant, with what Vicis Works shows and the exact s
 
 A plant on three shifts hands over three times a day. Each handover is a chance for a warning to get lost.
 
-When it doesn't, the cost can be severe. The UK Health and Safety Executive notes that the Cullen Report into the Piper Alpha disaster found failure of information transmission at shift handover to be one contributing factor, and that most handover accidents involved planned maintenance work ([HSE, shift handover](https://www.hse.gov.uk/humanfactors/topics/shift-handover.htm)). In a plant that already logs its breakdowns, safety issues and quality holds in Jira, the information exists. What is missing is a handover built from it.
+When it doesn't, the cost can be severe. The UK Health and Safety Executive notes that the Cullen Report into the Piper Alpha disaster found failure of information transmission at shift handover to be one contributing factor, and that most handover accidents involved planned maintenance work (HSE, "Shift handover", under [Links](#links)). In a plant that already logs its breakdowns, safety issues and quality holds in Jira, the information exists. What is missing is a handover built from it.
 
 **Who it's for:** plants that hand over by word of mouth, paper logbook, whiteboard or group chat, apart from the system where the work is logged. Vicis Works is for production and maintenance supervisors whose maintenance, safety and quality work is already in Jira or Jira Service Management, so the handover costs no extra typing. Plants that log breakdowns only in a separate CMMS need those issues in Jira first (see [Limits](#limits-and-whats-next)).
 
@@ -373,7 +384,7 @@ tests/                     node:test: pure logic, plus services and actions with
 
 ### Setup
 
-You need Node.js 22 or later (the app runs on Forge's `nodejs22.x` runtime; use whatever Node version your Forge CLI asks for) and an [Atlassian developer site](https://go.atlassian.com/cloud-dev) with **Rovo enabled**.
+You need Node.js 22 or later (the app runs on Forge's `nodejs22.x` runtime; use whatever Node version your Forge CLI asks for) and an Atlassian developer site (free, see [Links](#links)) with **Rovo enabled**.
 
 ```bash
 git clone https://github.com/kendramoss/soonadabetta-hackathon-2026.git vicis-works
