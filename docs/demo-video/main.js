@@ -166,12 +166,39 @@ function hardHat(head,R){const m=new THREE.MeshStandardMaterial({color:'#f4f4f2'
  if(HAT=='brim'){lip(()=>.095);for(const x of[-.36,0,.36])ridge(x,.03,.4,2.74,m,.004)}
  if(HAT=='vent'){lip(()=>.014);for(const x of[-.55,-.2,.2,.55])ridge(x,.014,.75,1.35,dk,-.004);
   const pts=[];for(let k=0;k<=30;k++){const a=-2.2+4.4*k/30;pts.push(new THREE.Vector3(Math.sin(a)*R*.975,-.225-Math.cos(a)*R*.975,.1))}add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,.011,8),dk)}}
+// Bodies (?body=): vest = hi-vis vest over a dark work shirt, suit = one-piece overalls with reflective bands, bib = dungarees over a shirt.
+// v is the shift colour, so every body still shows which shift the person is on.
+const BODY=QS.get('body')||'vest';
+function body(g,v,skin,dark){const refl=new THREE.MeshStandardMaterial({color:'#e9edf0',roughness:.3,emissive:'#e9edf0',emissiveIntensity:.22,side:THREE.DoubleSide}),shirt=std('#3b4a63',.85,0),denim=std('#2f4a78',.85,0),boot=std(BODY=='bib'?'#6b4527':'#1d2026',.6,0),sole=std('#0f1114',.9,0),glove=std('#3a3f47',.8,0);
+ v.side=denim.side=THREE.DoubleSide;
+ const mesh=(geo,m,par,x=0,y=0,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;par.add(o);return o};
+ // torso: a smooth turned shape, flattened front to back; wrap() lays cloth on part of it (0 = front)
+ const PR=[[.74,.02],[.75,.15],[.79,.2],[.88,.215],[1.0,.222],[1.14,.238],[1.26,.245],[1.35,.228],[1.42,.18],[1.47,.1],[1.5,.07]],
+  rad=y=>{let k=0;while(k<PR.length-2&&y>PR[k+1][0])k++;const[a,b]=[PR[k],PR[k+1]],f=(y-a[0])/(b[0]-a[0]),q=f*f*(3-2*f);return a[1]+(b[1]-a[1])*(.5*f+.5*q)},
+  wrap=(y0,y1,off,m,ph=0,half=Math.PI)=>{const pts=[];for(let k=0;k<=22;k++){const y=y0+(y1-y0)*k/22;pts.push(new THREE.Vector2(rad(y)+off,y))}const o=mesh(new THREE.LatheGeometry(pts,half>3?48:24,ph-half,half*2),m,g);o.scale.z=.84;return o};
+ // limbs taper and swing from the top; y inside a limb runs down from 0
+ const limb=(x,y,len,r0,r1,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);const pts=[new THREE.Vector2(0,r0*.9)];for(let k=0;k<=6;k++){const a=Math.PI/2*(1-k/6);pts.push(new THREE.Vector2(Math.cos(a)*r0,Math.sin(a)*r0*.9))}pts.push(new THREE.Vector2(r1,-len),new THREE.Vector2(0,-len));
+   mesh(new THREE.LatheGeometry(pts.reverse(),20),m,q);q.cuff=(d,h,off,mt)=>{const f=d/len,r=r0+(r1-r0)*f+off;mesh(new THREE.CylinderGeometry(r,r,h,20,1),mt,q,0,-d,0)};return q};
+ const top={vest:shirt,suit:v,bib:v}[BODY],low={vest:dark,suit:v,bib:denim}[BODY];
+ const legs=[-1,1].map(d=>{const q=limb(d*.105,.8,.66,.105,.085,low);
+  mesh(new THREE.SphereGeometry(1,20,10,0,Math.PI*2,0,Math.PI/2).scale(.092,.115,.15),boot,q,0,-.775,.045);mesh(new THREE.CylinderGeometry(1,1,.028,24).scale(.097,1,.156),sole,q,0,-.785,.045);mesh(new THREE.CylinderGeometry(.088,.088,.12,18),boot,q,0,-.68,0);
+  if(BODY=='suit')q.cuff(.42,.05,.006,refl);if(BODY=='bib')q.cuff(.6,.06,.014,denim);return q});
+ const arms=[-1,1].map(d=>{const q=limb(d*.245,1.345,.4,.078,.056,top);q.rotation.z=d*.17;
+  mesh(new THREE.SphereGeometry(.068,18,14).scale(.9,1.1,.95),BODY=='suit'?glove:skin,q,0,-.45,0);mesh(new THREE.SphereGeometry(.026,10,8).scale(1,1.5,1),BODY=='suit'?glove:skin,q,-d*.03,-.44,.055);
+  if(BODY=='vest')q.cuff(.385,.04,.008,shirt);if(BODY=='suit'){q.cuff(.21,.045,.005,refl);q.cuff(.38,.05,.014,glove)}
+  if(BODY=='bib')q.cuff(.21,.04,.012,v);return q});
+ if(BODY=='bib')for(const q of arms)q.children[0].material=v;
+ wrap(.74,1.5,0,top);
+ if(BODY=='vest'){wrap(.74,.85,.006,dark);wrap(.86,1.44,.018,v,Math.PI,Math.PI-.16);
+  wrap(.93,.985,.022,refl,Math.PI,Math.PI-.16);wrap(1.08,1.135,.022,refl,Math.PI,Math.PI-.16);for(const d of[-1,1])for(const b of[0,Math.PI])wrap(1.135,1.43,.022,refl,b+d*.62,.11)}
+ if(BODY=='suit'){wrap(.955,1.0,.008,dark);wrap(1.11,1.165,.005,refl);wrap(1.0,1.46,.006,dark,0,.025);wrap(1.4,1.5,.014,v);for(const d of[-1,1])wrap(1.22,1.31,.008,dark,d*.5,.2)}
+ if(BODY=='bib'){wrap(.74,1.0,.014,denim);wrap(1.0,1.27,.016,denim,0,.72);wrap(1.08,1.19,.024,std('#3d5c90',.85,0),0,.34);for(const d of[-1,1]){wrap(1.24,1.46,.018,denim,d*.6,.13);wrap(1.0,1.46,.016,denim,Math.PI+d*.42,.13);wrap(1.225,1.265,.026,std('#d9b44a',.35,.6),d*.6,.07)}}
+ return{legs,arms}}
 function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
  const part=(geo,m,x,y,p=g,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
  const limb=(x,y,len,r,m)=>{const q=new THREE.Group();q.position.set(x,y,0);g.add(q);part(new THREE.CapsuleGeometry(r,len,4,8),m,0,-len/2-r,q);return q};
  // a short body under a big head
- const legs=[limb(-.11,.78,.5,.085,dark),limb(.11,.78,.5,.085,dark)],arms=[limb(-.3,1.36,.4,.065,v),limb(.3,1.36,.4,.065,v)];
- part(new THREE.CapsuleGeometry(.23,.36,4,14),v,0,1.1);
+ const{legs,arms}=body(g,v,skin,dark);
  const R=.4,head=new THREE.Group();head.position.set(0,1.46,0);g.add(head);
  const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);
  hardHat(head,R);
