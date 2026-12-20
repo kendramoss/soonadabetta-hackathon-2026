@@ -102,25 +102,29 @@ const MOODS={neutral:{open:.92,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd
 const mixMood=(a,b,f)=>{const o={};for(const k in a)o[k]=a[k]+(b[k]-a[k])*f;return o};
 const moodOf=m=>typeof m=='string'?MOODS[m]:m<.6?mixMood(MOODS.neutral,MOODS.tired,m/.6):mixMood(MOODS.tired,MOODS.exhausted,(m-.6)/.4);
 function drawFace(c,W,H,st,skin,p,look){c.clearRect(0,0,W,H);const ink='#1b1d22';c.lineCap=c.lineJoin='round';
- const ey=H*.56,rx=st=='a'?27:40,ry=st=='a'?37:33;
- for(const sd of[-1,1]){const x=W/2+sd*(st=='a'?74:84);
-  if(p.smile>.5){c.strokeStyle=ink;c.lineWidth=13;c.beginPath();c.moveTo(x-rx,ey+8);c.quadraticCurveTo(x,ey-ry*1.1,x+rx,ey+8);c.stroke()}
-  else{c.save();c.beginPath();c.ellipse(x,ey,rx,ry,0,0,Math.PI*2);c.clip();
-   const lx=look*rx*.3;
-   if(st=='a'){c.fillStyle=ink;c.fillRect(x-rx,ey-ry,2*rx,2*ry);c.fillStyle='#fff';c.beginPath();c.arc(x-rx*.28+lx*.4,ey-ry*.38,rx*.34,0,7);c.fill();c.beginPath();c.arc(x+rx*.3+lx*.4,ey+ry*.25,rx*.13,0,7);c.fill()}
+ const B=st=='b',ey=H*.55,rx=B?40:36,ry=B?33:47,gap=B?84:94;
+ // cheeks: a soft warm patch under each eye (less when tired)
+ for(const sd of[-1,1]){const g=c.createRadialGradient(W/2+sd*(gap+18),ey+ry+16,0,W/2+sd*(gap+18),ey+ry+16,44);g.addColorStop(0,`rgba(240,110,100,${.32*(1-.6*p.bags)})`);g.addColorStop(1,'rgba(240,110,100,0)');c.fillStyle=g;c.fillRect(0,0,W,H)}
+ for(const sd of[-1,1]){const x=W/2+sd*gap;
+  if(p.smile>.5){c.strokeStyle=ink;c.lineWidth=15;c.beginPath();c.moveTo(x-rx*.95,ey+10);c.quadraticCurveTo(x,ey-ry*1.05,x+rx*.95,ey+10);c.stroke()}
+  else{const lx=look*rx*.28;
+   const lid=ey-ry+2*ry*(1-p.open),edge=xx=>{const u=(xx-x)/rx;return lid+p.droop*ry*.5*u*sd+(p.open<.97?ry*.16*(1-u*u):0)};
+   c.save();c.beginPath();c.ellipse(x,ey,rx,ry,0,0,Math.PI*2);c.clip();
+   if(p.open<.97){c.beginPath();c.moveTo(x-rx-6,ey+ry+6);c.lineTo(x+rx+6,ey+ry+6);for(let k=20;k>=0;k--){const xx=x-rx-6+(2*rx+12)*k/20;c.lineTo(xx,edge(xx))}c.closePath();c.clip()}
+   if(!B){c.fillStyle=ink;c.fillRect(x-rx,ey-ry,2*rx,2*ry);c.fillStyle='#fff';c.beginPath();c.ellipse(x-rx*.3+lx*.5,ey-ry*.36,rx*.3,ry*.24,-.4,0,7);c.fill();c.globalAlpha=.85;c.beginPath();c.arc(x+rx*.32+lx*.5,ey+ry*.3,rx*.12,0,7);c.fill();c.globalAlpha=1}
    else{c.fillStyle='#fbfaf6';c.fillRect(x-rx,ey-ry,2*rx,2*ry);c.fillStyle='#6b4428';c.beginPath();c.arc(x+lx,ey+3,ry*.78,0,7);c.fill();c.fillStyle=ink;c.beginPath();c.arc(x+lx,ey+3,ry*.4,0,7);c.fill();c.fillStyle='#fff';c.beginPath();c.arc(x+lx-ry*.25,ey-ry*.2,ry*.2,0,7);c.fill()}
-   // upper lid: skin from the top down to the lid edge; tired lids droop at the outer corner
-   const lid=ey-ry+2*ry*(1-p.open),edge=xx=>lid+p.droop*ry*.55*((xx-x)*sd/rx);
-   c.restore();c.save();c.beginPath();c.ellipse(x,ey,rx+4,ry+4,0,0,Math.PI*2);c.clip();c.fillStyle=skin;c.beginPath();c.moveTo(x-rx-6,ey-ry-6);c.lineTo(x+rx+6,ey-ry-6);c.lineTo(x+rx+6,edge(x+rx+6));c.lineTo(x-rx-6,edge(x-rx-6));c.fill();c.restore();
-   if(p.open<.97){c.strokeStyle=ink;c.lineWidth=st=='a'?7:6;c.beginPath();const a0=Math.max(-rx,-rx*Math.sqrt(Math.max(0,1-((lid-ey)/ry)**2)));c.moveTo(x+a0,edge(x+a0));c.lineTo(x-a0,edge(x-a0));c.stroke()}
-   if(st=='b'){c.strokeStyle=ink;c.lineWidth=5;c.beginPath();c.ellipse(x,ey,rx,ry,0,Math.PI+.15,-.15);c.stroke()}}
-  if(p.bags>.05){c.strokeStyle=`rgba(80,45,45,${.45*p.bags})`;c.lineWidth=5;c.beginPath();c.moveTo(x-rx*.8,ey+ry+6);c.quadraticCurveTo(x,ey+ry+18,x+rx*.8,ey+ry+6);c.stroke()}
-  // brow: inner end up when sad or tired, down when focused
-  const by=ey-ry-24-p.up*14,bw=rx*1.7,inX=x-sd*bw/2,outX=x+sd*bw/2;c.strokeStyle=ink;c.lineWidth=st=='a'?12:10;c.beginPath();c.moveTo(inX,by-p.tilt*16);c.quadraticCurveTo(x,by-6-p.tilt*4,outX,by+p.tilt*14);c.stroke()}
- // mouth: small, under the eyes
- const my=ey+ry+52,mw=34;c.strokeStyle=ink;c.lineWidth=8;
- if(p.o>.15){c.fillStyle='#5a2a2a';c.beginPath();c.ellipse(W/2,my+4,10+8*p.o,6+14*p.o,0,0,7);c.fill();c.stroke()}
- else{c.beginPath();c.moveTo(W/2-mw,my);c.quadraticCurveTo(W/2,my+p.mouth*26,W/2+mw,my);c.stroke()}}
+   c.restore();
+   if(p.open<.97){
+    // the lid line itself, only across the eye
+    c.save();c.beginPath();c.ellipse(x,ey,rx+5,ry+5,0,0,Math.PI*2);c.clip();c.strokeStyle=ink;c.lineWidth=8;c.beginPath();for(let k=0;k<=20;k++){const xx=x-rx-4+(2*rx+8)*k/20;k?c.lineTo(xx,edge(xx)):c.moveTo(xx,edge(xx))}c.stroke();c.restore()}
+   if(B){c.strokeStyle=ink;c.lineWidth=5;c.beginPath();c.ellipse(x,ey,rx,ry,0,Math.PI+.15,-.15);c.stroke()}}
+  if(p.bags>.05){c.strokeStyle=`rgba(70,40,45,${.42*p.bags})`;c.lineWidth=6;c.beginPath();c.moveTo(x-rx*.75,ey+ry+8);c.quadraticCurveTo(x,ey+ry+22,x+rx*.75,ey+ry+8);c.stroke()}
+  // brow: thick and short; inner end up when sad or tired, down when focused
+  const by=ey-ry-30-p.up*16,bw=rx*1.55,inX=x-sd*bw/2,outX=x+sd*bw/2;c.strokeStyle=ink;c.lineWidth=B?11:16;c.beginPath();c.moveTo(inX,by-p.tilt*18);c.quadraticCurveTo(x,by-8-p.tilt*4,outX,by+p.tilt*15);c.stroke()}
+ // mouth
+ const my=ey+ry+60,mw=28;c.strokeStyle=ink;c.lineWidth=10;
+ if(p.o>.15){c.fillStyle='#6a2c30';c.beginPath();c.ellipse(W/2,my+4,9+8*p.o,6+14*p.o,0,0,7);c.fill();c.lineWidth=7;c.stroke()}
+ else{c.beginPath();c.moveTo(W/2-mw,my);c.quadraticCurveTo(W/2,my+p.mouth*28,W/2+mw,my);c.stroke()}}
 const SKIN=['#c99a74','#8d5a3b','#e8c2a0','#b07c55'];let nP=0;
 function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=std('#2b3038',.8,.1),v=std(vest,.6,0),me=nP++;
  const part=(geo,m,x,y,p=g,z=0)=>{const o=new THREE.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=true;p.add(o);return o};
@@ -130,8 +134,8 @@ function person(vest){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),dark=
  part(new THREE.CapsuleGeometry(.23,.36,4,14),v,0,1.1);
  const R=.4,head=new THREE.Group();head.position.set(0,1.46,0);g.add(head);
  const hd=part(new THREE.SphereGeometry(R,32,24),skin,0,R*.95,head);
- const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.33),std('#f2f2f2',.35,0),0,R*.95+.01,head);
- const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.33),head,.05);
+ const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.29),std('#f2f2f2',.35,0),0,R*.95+.01,head);
+ const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
  const FW=512,FH=420,fc=document.createElement('canvas');fc.width=FW;fc.height=FH;const fx=fc.getContext('2d'),ftx=new THREE.CanvasTexture(fc);ftx.colorSpace=THREE.SRGBColorSpace;ftx.anisotropy=8;
  const fm=new THREE.MeshStandardMaterial({map:ftx,transparent:true,roughness:.6,metalness:0,polygonOffset:true,polygonOffsetFactor:-2});
  const fp=new THREE.Mesh(new THREE.SphereGeometry(R*1.003,40,24,Math.PI/2-.8,1.6,Math.PI/2-.62,1.3),fm);fp.position.set(0,R*.95,0);head.add(fp);
@@ -182,7 +186,7 @@ function opening(t){
  MX.setLights(M.lights,0,t);MX.drawScreen(M.screen,0);bands.forEach(b=>{b.material.emissiveIntensity=0});hot.intensity=0;glow.material.opacity=0;
  drawSign('MOULDER-07','RUNNING','#3ccf8e',230);
  const c=K(t,[[0,[10,4.4,15.5,0,2.9,-3]],[.2,[-3,4.2,15,0,2.9,-3],L[1].t0-.6],[L[1].t0-.5,[3.3,2.3,9.4,2.8,1.7,5.1],1.6],[L[1].t0+1.2,[2.95,2.05,8.2,2.8,1.75,5.1],L[1].t1-L[1].t0]]);
- if(MOODQ&&t>L[1].t0)c.splice(0,6,2.8,2.1,8.9,2.8,1.75,5.1); // preview of one mood: close on both faces
+ if(MOODQ&&t>L[1].t0)c.splice(0,6,2.8,2.05,8.1,2.8,1.8,5.1); // preview of one mood: close on both faces
 cam.position.set(c[0],c[1],c[2]);cam.lookAt(c[3],c[4],c[5]);R.render(S,cam);
  $('clk').style.display='block';$('ck_t').textContent=fmt(h);$('ck_s').textContent=t>=L[1].t0-.25?'Shift change':NAMES[sh];$('ck_s').style.color=t>=L[1].t0-.25?'#c3ccd6':VEST[sh];
  [0,1,2].forEach(i=>{$('ck'+i).style.background=i==sh&&t<L[1].t0-.25?VEST[i]:'#2b3440'});$('ck_m').style.left=(((h-7)%24+24)%24)/24*300+'px';$('s1src').textContent='Illustration. The factory and its people are made up.'}
