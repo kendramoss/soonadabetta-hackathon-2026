@@ -5,6 +5,10 @@ v,sr=sf.read('voice.wav');import librosa
 v=librosa.resample(v,orig_sr=sr,target_sr=SR);v=v+.35*sosfilt(butter(2,4500,'high',fs=SR,output='sos'),v)  # a little air on the voice
 # The voice stops near 11.5 kHz; a soft exciter makes a little content above it from its own top band.
 _top=sosfilt(butter(2,[5000,11000],'band',fs=SR,output='sos'),v);v=v+.25*sosfilt(butter(4,11500,'high',fs=SR,output='sos'),np.tanh(_top*6))
+# The phone clip after the main video (#268): TAIL more seconds, from the video's end (dur), with no voice.
+import os
+TAIL=float(os.environ.get('TAIL','0'));D0=T['dur']
+if TAIL: v=np.concatenate([v[:int(D0*SR)],np.zeros(max(0,int(D0*SR)-len(v))+int(TAIL*SR))])
 N=len(v);m=np.zeros((N,2));rg=np.random.default_rng(3)
 # Sound design (#268): no music; the effects carry the video. Stereo, placed with pan (0 left, 1 right).
 def put(x,t,g,pan=.5):
@@ -94,6 +98,7 @@ for i,f in enumerate((523,659,784)): put(tone(f,1.4,3.5),L[17]['t0']+.45+i*.09,.
 # The "Set up demo data" button: a solid click
 for tt in (W(25,4),W(29,1)): put(click(1800)*1.4,tt+.05,.35);put(tone(900,.06,100),tt+.05,.35)
 put(pop(900),W(25,4)+.35,.2)  # the draft appears
+if TAIL: put(click(1800)*1.4,D0+2.95,.35);put(pop(900),D0+4.95,.2)  # the phone clip: the tap on Draft handover, the draft appearing
 # "But nobody said anything": every effect and the music fall silent just before it, and come back slowly after.
 _t=np.arange(N)/SR;_m0=L[5]['t0']-.7;_m1=L[6]['t0']-.2
 hush=np.clip(1-(_t-_m0)/.4,0,1)+np.clip((_t-_m1)/1.5,0,1)
@@ -116,6 +121,7 @@ if st:
     mu*=rms(v[np.abs(v)>.01])/rms(mu)*10**(float(os.environ.get('MUSIC_DB','-6'))/20)  # level under the voice, in dB
     # Same duck as the effects: about 8 dB under the narrator.
     out=out+mu*(duck*hush)[:,None]
+if TAIL: out*=np.clip((N/SR-np.arange(N)/SR)/1.2,0,1)[:,None]  # everything fades out with the phone clip
 # Soft limiter instead of a hard clip: peaks above -3 dBFS bend smoothly towards full scale.
 k=10**(-3/20);ab=np.abs(out);out=np.where(ab>k,np.sign(out)*(k+(1-k)*np.tanh((ab-k)/(1-k))),out)
 sf.write('mix.wav',out,SR)

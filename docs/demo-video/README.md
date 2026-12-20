@@ -28,3 +28,5 @@ Add music with `MUSIC=bright`, `lofi`, `pulse` or `warm`: original music made by
 `setup.sh` copies the current `docs/screenshots`. The boxes and zooms were placed on the 18 Dec 2026 versions, so new screenshots need new positions.
 
 The voice is Supertonic 3's stock "M1" (MIT licence), picked from `voice_samples.py`. Each line in `gen.py` has a mood that sets speed and pitch, and four takes are made so the one whose pitch fits the mood is kept. The renderer needs Chrome: set `CHROME` if it is not at /usr/bin/google-chrome.
+
+**Phone clip after the video:** `./clip.sh` makes `a/phone-clip.mp4` (9.2 s): a recording of Draft handover on the phone layout, `a/phone-draft-raw.webm`, in a phone frame beside one line of text, with the draft enlarged once it shows. `build.sh` adds it after the main video when it exists, and the mix runs on under it with the tap's click. The recording was made in Chrome signed in to the demo site, emulating a 390×844 phone at 3× (it stays in `a/`, which is not in git).
