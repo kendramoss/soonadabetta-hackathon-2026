@@ -169,7 +169,7 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
   geo.computeVertexNormals();const hs=new THREE.Mesh(geo,hm);hs.position.y=hc;hs.castShadow=true;head.add(hs)
   // pointed tufts growing out of the fringe edge, so it looks cut into pieces
   const at=(th,ph)=>{const r=R*(1.03+.05*sm((th-.88)/.45));return new THREE.Vector3(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r)};
-  for(let k=0;k<5;k++){const d=(-.7+k*.35)*side,ph=Math.PI/2+d,e=edge(d),len=.06+.03*((k*7+me)%3)/2,
+  for(let k=0;k<3;k++){const d=(-.35+k*.45)*side,ph=Math.PI/2+d,e=edge(d),len=.06+.03*((k*7+me)%3)/2,
    a0=at(Math.max(.97,e-.16),ph),a1=at(e+len/R,ph+.09*side),dir=a1.clone().sub(a0),L=dir.length();
    const pts=[];for(let q=0;q<=12;q++){const u=q/12;pts.push(new THREE.Vector2(.042*Math.pow(1-u,.55)+.0001,u*L))}const cg=new THREE.LatheGeometry(pts,14);const cn=new THREE.Mesh(cg,hm);cn.position.copy(a0);cn.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),dir.normalize());cn.castShadow=true;head.add(cn)}}
  // tuft: a few pointed locks under the brim
