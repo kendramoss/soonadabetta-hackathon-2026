@@ -90,7 +90,7 @@ const OP={};
  for(let x=-18;x<=18;x+=3){const g=add(new THREE.PlaneGeometry(2.3,1.6),OP.win,x,7.4,-15.84);g.castShadow=false}}
 // The crew (#268): big heads with eyes that show how they feel. CHAR picks the look: a round (eyes with whites
 // and lids), b big-eyed cartoon (large shiny eyes, strong brows), c pebble (black oval eyes, no whites).
-const QS=new URLSearchParams(location.search),CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
+const QS=new URLSearchParams(location.search),HMODE=QS.get('hairmode')||'cap',CHAR=QS.get('char')||'a',MOODQ=QS.get('mood');
 // Faces are drawn, not modelled: a canvas painted on the front of the head, redrawn when the mood changes.
 // a: dark oval eyes with a shine; b: white eyes with a brown iris.
 const MOODS={neutral:{open:1,droop:0,tilt:0,up:0,bags:0,smile:0,mouth:0,o:0,hd:0},
@@ -118,7 +118,7 @@ function drawBangs(c,W,H,hr){const m=W/2,col=hr.col;c.fillStyle=col;
  c.closePath();c.fill();
  // a few strands so it reads as hair
  if(hr.bang!='none'&&hr.bang!='curly'){c.strokeStyle=shade;c.lineWidth=5;for(let k=-3;k<=3;k++){const x=m+k*52;c.beginPath();c.moveTo(x,4);c.quadraticCurveTo(x+(hr.bang=='side'?28:k*4),30,x+(hr.bang=='side'?46:k*7),hr.bang=='side'?Math.max(30,70-k*10):hr.bang=='part'?40+Math.abs(k)*14:78);c.stroke()}}}
-function drawFace(c,W,H,st,skin,p,look,hr){c.clearRect(0,0,W,H);const ink='#1b1d22';c.lineCap=c.lineJoin='round';if(hr)drawBangs(c,W,H,hr);
+function drawFace(c,W,H,st,skin,p,look,hr){c.clearRect(0,0,W,H);const ink='#1b1d22';c.lineCap=c.lineJoin='round';
  const B=st=='b',ey=H*.55,rx=B?40:36,ry=B?33:47,gap=B?84:94;
  for(const sd of[-1,1]){const x=W/2+sd*gap;
   if(p.smile>.5){c.strokeStyle=ink;c.lineWidth=15;c.beginPath();c.moveTo(x-rx*.95,ey+10);c.quadraticCurveTo(x,ey-ry*1.05,x+rx*.95,ey+10);c.stroke()}
@@ -152,14 +152,15 @@ function person(vest,hi){const g=new THREE.Group(),skin=std(SKIN[nP%4],.65,0),da
  const hat=part(new THREE.SphereGeometry(R*1.04,32,12,0,Math.PI*2,0,Math.PI*.29),std('#f2f2f2',.35,0),0,R*.95+.01,head);
  const brim=part(new THREE.CylinderGeometry(R*1.0,R*1.0,.022,32),std('#f2f2f2',.35,0),0,R*.95+.01+R*1.04*Math.cos(Math.PI*.29),head,.05);
  const hr=HAIRS[(hi??me)%HAIRS.length],hm=new THREE.MeshStandardMaterial({color:hr.col,roughness:.85,side:THREE.DoubleSide}),hc=R*.95;
- const shell=(r,t0,t1,front)=>part(new THREE.SphereGeometry(r,32,16,front?0:Math.PI/2+.79,front?Math.PI*2:Math.PI*2-1.58,t0,t1-t0),hm,0,hc,head);
- shell(R*1.012,.6,.97,1); // band all round under the helmet
- const deep={short:1.5,bob:1.95,pony:1.45,curly:1.5,bun:1.45,buzz:1.3,long:2.0}[hr.back];
- shell(R*1.012,.6,deep,0);if(hr.back=='bob'||hr.back=='long')shell(R*1.06,1.0,deep,0);
- if(hr.back=='long'){const q=part(new THREE.CapsuleGeometry(.2,.42,4,12),hm,0,hc-.42,head,-R*.62);q.scale.set(1.5,1,.55)}
- if(hr.back=='pony'){const q=part(new THREE.CapsuleGeometry(.08,.34,4,10),hm,0,hc-.12,head,-R*1.08);q.rotation.x=-.35;part(new THREE.SphereGeometry(.06,10,8),hm,0,hc+.08,head,-R*1.0)}
- if(hr.back=='bun')part(new THREE.SphereGeometry(.15,16,12),hm,0,hc+R*Math.cos(1.25),head,-R*Math.sin(1.25)-.07);
- if(hr.back=='curly')for(let k=0;k<11;k++){const ph=Math.PI/2+1.0+k*(2*Math.PI-2.0)/10,th=1.15+(k%2)*.25;part(new THREE.SphereGeometry(.085,10,8),hm,-Math.cos(ph)*Math.sin(th)*R*1.02,hc+Math.cos(th)*R*1.02,head,Math.sin(ph)*Math.sin(th)*R*1.02)}
+ // hair modes (?hairmode=): none, cap (smooth hair showing under the helmet), tufts (cap plus rounded bangs)
+ if(HMODE!='none'){const shell=(r,t0,t1,front)=>part(new THREE.SphereGeometry(r,40,16,front?0:Math.PI/2+.9,front?Math.PI*2:Math.PI*2-1.8,t0,t1-t0),hm,0,hc,head);
+  shell(R*1.015,.6,1.06,1);
+  const deep={short:1.55,bob:1.85,pony:1.5,curly:1.55,bun:1.5,buzz:1.35,long:1.9}[hr.back];shell(R*1.015,.6,deep,0);
+  if(hr.back=='pony'){const q=part(new THREE.CapsuleGeometry(.075,.3,6,12),hm,0,hc-.1,head,-R*1.08);q.rotation.x=-.3}
+  if(hr.back=='bun')part(new THREE.SphereGeometry(.14,20,14),hm,0,hc+R*Math.cos(1.25),head,-R*Math.sin(1.25)-.06);
+  if(hr.back=='long'){const q=part(new THREE.CapsuleGeometry(.17,.34,6,14),hm,0,hc-.38,head,-R*.66);q.scale.set(1.6,1,.5)}
+  if(HMODE=='tufts')for(let k=-3;k<=3;k++){const ph=Math.PI/2+k*.27,th=1.04+(k%2?0:.06),r=R*1.0,lk=new THREE.Mesh(new THREE.SphereGeometry(.075,16,12),hm);
+   lk.position.set(-Math.cos(ph)*Math.sin(th)*r,hc+Math.cos(th)*r,Math.sin(ph)*Math.sin(th)*r);lk.lookAt(lk.position.clone().multiplyScalar(2).setY(lk.position.y*2-hc));lk.scale.set(1.1,1.25,.42);lk.castShadow=true;head.add(lk)}}
  const FW=512,FH=420,fc=document.createElement('canvas');fc.width=FW;fc.height=FH;const fx=fc.getContext('2d'),ftx=new THREE.CanvasTexture(fc);ftx.colorSpace=THREE.SRGBColorSpace;ftx.anisotropy=8;
  const fm=new THREE.MeshStandardMaterial({map:ftx,transparent:true,roughness:.6,metalness:0,polygonOffset:true,polygonOffsetFactor:-2});
  const fp=new THREE.Mesh(new THREE.SphereGeometry(R*1.003,40,24,Math.PI/2-.8,1.6,Math.PI/2-.62,1.3),fm);fp.position.set(0,R*.95,0);head.add(fp);
