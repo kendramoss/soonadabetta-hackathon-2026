@@ -4,7 +4,7 @@ import apiModule, { route } from '@forge/api';
 const api = apiModule.default ?? apiModule;
 import { CONFIG } from '../lib/config.js';
 import { CATEGORY_LABEL } from '../lib/brief.js';
-import { formatLocal, getShiftByKey } from '../lib/shifts.js';
+import { formatLocal, getShiftByKey, shiftLabel } from '../lib/shifts.js';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -32,7 +32,7 @@ function photo(i) {
   if (!first?.id || !site) return '';
   const src = `${site}/rest/api/3/attachment/thumbnail/${encodeURIComponent(first.id)}`;
   const more = i.photos.length > 1 ? ` 1 of ${i.photos.length} photos, the rest are on the issue.` : '';
-  return `<p><ac:image ac:width="200" ac:alt="${esc(`Photo: ${first.name ?? i.key}`)}"><ri:url ri:value="${esc(src)}" /></ac:image></p>${quiet(`${first.demo ? 'Demo photo, made up.' : 'Photo from the issue.'}${more}`)}`;
+  return `<p><ac:image ac:width="200" ac:alt="${esc(`Photo: ${first.name ?? i.key}`)}"><ri:url ri:value="${esc(src)}" /></ac:image></p>${quiet(`${first.demo ? 'Demo photo, AI-generated.' : 'Photo from the issue.'}${more}`)}`;
 }
 
 function table(issues) {
@@ -148,15 +148,22 @@ function isPageOf(page, shift) {
 
 /** { page, title }: this shift's page, or a title no other shift's page has. */
 async function pageFor(spaceId, shift) {
-  // Page titles had no year before #253: "Handover: Night shift · Mon 7 Dec, 23:00–07:00".
-  const before = `Handover: ${shift.label}`;
-  const title = before.replace(/(\d{1,2} [A-Z][a-z]{2}),/, `$1 ${shift.key.slice(0, 4)},`);
-  for (const t of [title, `${title} (${new Date(shift.start).toISOString().slice(11, 16)} UTC)`]) {
+  const year = (t) => t.replace(/(\d{1,2} [A-Z][a-z]{2}),/, `$1 ${shift.key.slice(0, 4)},`);
+  const utc = ` (${new Date(shift.start).toISOString().slice(11, 16)} UTC)`;
+  const title = year(`Handover: ${shift.label}`);
+  // Older titles of the same page: 24-hour times before AM/PM, and no year before #253
+  // ("Handover: Night shift · Mon 7 Dec, 23:00–07:00"). Kept as they are, so a shift never gets a second page.
+  const h24 = `Handover: ${shiftLabel(shift, undefined, { h24: true })}`;
+  const older = [...new Set([`Handover: ${shift.label}`, year(h24), `${year(h24)}${utc}`, h24])].filter((t) => t !== title);
+  for (const t of [title, `${title}${utc}`]) {
     const page = await findPageByTitle(spaceId, t);
     if (page && isPageOf(page, shift)) return { page, title: t };
     if (page) continue;
-    const old = await findPageByTitle(spaceId, before);
-    return { page: old && isPageOf(old, shift) ? old : null, title: t };
+    for (const o of older) {
+      const old = await findPageByTitle(spaceId, o);
+      if (old && isPageOf(old, shift)) return { page: old, title: o };
+    }
+    return { page: null, title: t };
   }
   throw new Error(`Other pages already use the title "${title}"`);
 }

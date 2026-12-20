@@ -82,6 +82,6 @@ test('each issue shows its newest photo from Jira, labelled, and none without ph
   assert.match(one, /Photo from the issue\.</);
 
   const demo = page({ ...issue, photos: [{ id: '1', name: 'x.jpg', demo: true }, { id: '2' }, { id: '3' }] });
-  assert.match(demo, /Demo photo, made up\. 1 of 3 photos, the rest are on the issue\./);
+  assert.match(demo, /Demo photo, AI-generated\. 1 of 3 photos, the rest are on the issue\./);
   assert.equal(demo.match(/ac:image /g).length, 1);
 });

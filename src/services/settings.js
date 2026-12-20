@@ -46,7 +46,7 @@ export async function saveSettings(input = {}) {
   }
   if (input.firstShiftStart !== undefined) {
     const h = Number(input.firstShiftStart);
-    if (!Number.isInteger(h) || h < 0 || h > 23) throw new Error('The first shift must start on the hour, 00:00 to 23:00.');
+    if (!Number.isInteger(h) || h < 0 || h > 23) throw new Error('The first shift must start on the hour, 12:00 AM to 11:00 PM.');
     next.firstShiftStart = h;
   }
   if (input.categoryLabels !== undefined) {

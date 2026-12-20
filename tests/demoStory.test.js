@@ -14,7 +14,7 @@ test('the demo story has 12 issues on the configured lines', () => {
 });
 
 test('deadlines in comments follow the shift: the TC-3 check is due 2h after it ends', () => {
-  assert.match(story[0].comments[1], /check by 09:00/);
+  assert.match(story[0].comments[1], /check by 9:00 AM/);
 });
 
 test('issue fields carry the seed label, the line as a component, and optional priority', () => {

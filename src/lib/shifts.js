@@ -134,17 +134,23 @@ export function resolveShift(selector, now = new Date(), cfg = CONFIG) {
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Mon 7 Dec, 23:00" in plant-local time. */
-export function formatLocal(date, cfg = CONFIG) {
-  const t = new Date(date).getTime();
-  const d = new Date(t + offsetAt(t, cfg));
-  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+/** A clock time with AM or PM: (23, 0) → "11:00 PM", (0, 5) → "12:05 AM". With h24: "23:00". */
+export function clockTime(h, m, { h24 = false } = {}) {
+  if (h24) return `${pad(h)}:${pad(m)}`;
+  return `${h % 12 || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-/** "Night shift · Mon 7 Dec, 23:00–07:00" */
-export function shiftLabel(inst, cfg = CONFIG) {
-  const end = formatLocal(inst.end, cfg).split(', ')[1];
-  return `${inst.name} shift · ${formatLocal(inst.start, cfg)}–${end}`;
+/** "Mon 7 Dec, 11:00 PM" in plant-local time. h24 gives "Mon 7 Dec, 23:00", as page titles had before. */
+export function formatLocal(date, cfg = CONFIG, opts = {}) {
+  const t = new Date(date).getTime();
+  const d = new Date(t + offsetAt(t, cfg));
+  return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${clockTime(d.getUTCHours(), d.getUTCMinutes(), opts)}`;
+}
+
+/** "Night shift · Mon 7 Dec, 11:00 PM–7:00 AM" */
+export function shiftLabel(inst, cfg = CONFIG, opts = {}) {
+  const end = formatLocal(inst.end, cfg, opts).split(', ')[1];
+  return `${inst.name} shift · ${formatLocal(inst.start, cfg, opts)}–${end}`;
 }
 
 export const SHIFT_LENGTH_MS = 8 * HOUR;

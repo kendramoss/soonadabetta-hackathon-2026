@@ -233,8 +233,12 @@ function PhotoPicker({ onChange, initial = [], description = 'Pictures up to 10 
 
 
 // Times are shown in the plant's time zone (Plant settings), not the viewer's.
-// For a short line on a narrow screen: "23:00–07:00" and "Conveyor-2" stay in one piece at its end.
-const whole = (text) => String(text ?? '').replace(/(\d)–(?=\d)/g, '$1\u2060–\u2060').replace(/(\w)-(?=\d)/g, '$1\u2011');
+// For a short line on a narrow screen: "11:00 PM–7:00 AM" and "Conveyor-2" stay in one piece at its end.
+const whole = (text) =>
+  String(text ?? '')
+    .replace(/(\d) ([AP]M)\b/g, '$1\u00a0$2')
+    .replace(/([\dM])–(?=\d)/g, '$1\u2060–\u2060')
+    .replace(/(\w)-(?=\d)/g, '$1\u2011');
 // A machine label as the plant writes it: moulder-07 → Moulder-07.
 const cap = (m) => (m ? m.charAt(0).toUpperCase() + m.slice(1) : m);
 /** A Jira comment as Vicis shows it: "Raj (outgoing supervisor): text" → the text, then who. */
@@ -663,7 +667,7 @@ function WriteHandover({ onSave, onTidy, busy, issues = [], draft, aiOn }) {
           minimumRows={4}
           maxHeight={GROWS}
           defaultValue={text}
-          placeholder="e.g. Stores promised the ABS top-up by 16:00. Check dryer 2 before then."
+          placeholder="e.g. Stores promised the ABS top-up by 4:00 PM. Check dryer 2 before then."
           onChange={(e) => setText(e.target.value)}
         />
         <SpeakHint />
@@ -885,7 +889,7 @@ function PlantSettings({ settings, clock, ai, onSave, saver, busy, progress, sav
     { label: 'Three 8-hour shifts', value: '3x8' },
     { label: 'Two 12-hour shifts', value: '2x12' },
   ];
-  const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: h }));
+  const hourOptions = Array.from({ length: 24 }, (_, h) => ({ label: `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`, value: h }));
   const save = () =>
     onSave({
       timeZone,
