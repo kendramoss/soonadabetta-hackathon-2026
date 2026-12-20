@@ -58,7 +58,7 @@ The app answers "Not recorded yet" with the Must know items to read. It records 
 
 | Criterion | Where to look |
 |---|---|
-| Technological implementation | One Forge app: Jira pages, an issue glance and issue panel, workflow validators, a scheduled trigger, a Rovo agent with eight actions, and the same actions as `rovo:mcp` tools. 303 automated tests. See [How it uses the Atlassian platform](README.md#how-it-uses-the-atlassian-platform) in the README |
+| Technological implementation | One Forge app: Jira pages, an issue glance and issue panel, workflow validators, a scheduled trigger, a Rovo agent with eight actions and a `rovo:skill`, and the same actions as `rovo:mcp` tools. 303 automated tests. See [How it uses the Atlassian platform](README.md#how-it-uses-the-atlassian-platform) in the README |
 | Design | One card at a time, photos before words, colour kept for warnings, and a layout that fits a phone |
 | Potential impact | Shift handovers in factories that already log their work in Jira. Every takeover is recorded |
 | Innovation | The confirmation rule is enforced by the app itself, so it holds for people and for AI agents alike |

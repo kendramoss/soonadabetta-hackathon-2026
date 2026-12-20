@@ -56,7 +56,7 @@ It runs entirely on Atlassian, with no outside servers. If you choose to speak t
 
 ![The Shift Board on the demo plant: two of the three Must know items are ticked as read, so Take the turn is still locked. The photos are AI-generated](docs/screenshots/shift-board.png)
 
-**Try it:** [how to install and use it](#how-to-install-and-use-it). Ask Vicis needs Rovo; the board works without it. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, a `SKILL.md` for agents, and eligible for Runs on Atlassian.
+**Try it:** [how to install and use it](#how-to-install-and-use-it). Ask Vicis needs Rovo; the board works without it. [Status](#status) lists what works today. For developers: eight MCP tools through `rovo:mcp`, a `SKILL.md` for agents (also installed in Rovo as a `rovo:skill`), and eligible for Runs on Atlassian.
 
 | Looking for | Section |
 |---|---|
@@ -219,7 +219,7 @@ Vicis Works is built to be run by agents as well as people. Its eight actions ar
 
 ![A draft agent in Rovo Studio using three of these tools: asked to brief on the last shift, it lists the Must know items with links to the Jira issues](docs/screenshots/studio-agent.png)
 
-Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. A skill file, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. Here is how it goes when a supervisor takes the turn through an AI agent:
+Every call is checked against the person's own Jira permissions for the plant project, using the identity Atlassian passes with the call, and a call that doesn't say who is asking gets nothing. A skill file, [`skills/vicis-works/SKILL.md`](skills/vicis-works/SKILL.md), tells any agent how to run a handover with these tools. The same file is installed in Rovo as a `rovo:skill` for Vicis. Here is how it goes when a supervisor takes the turn through an AI agent:
 
 ![Taking the turn through an AI agent: the supervisor says they are taking over, the agent calls take-the-turn, the app answers Not recorded and lists three items, the supervisor confirms all three, and only then is the turn recorded](docs/diagrams/mcp.svg)
 
@@ -238,7 +238,8 @@ To connect: a site admin turns on tools at **admin.atlassian.com â†’ your site â
 | UI Kit `Frame` | Two small pages inside the board: the photo viewer, and the popup that listens to speech |
 | `scheduledTrigger` | Builds each handover after its shift ends and publishes it to Confluence; reports stored account IDs to Atlassian every week |
 | `rovo:agent` + 8 `action`s | Vicis: read the shift, draft and format notes, take the turn, leave notes, write up reports; Rovo asks the person to confirm each write |
-| `rovo:mcp` | The same eight actions as MCP tools, with a `SKILL.md` for agents |
+| `rovo:skill` | `vicis-handover-skill`: the handover steps from `SKILL.md`, installed in Rovo and given to Vicis, with the eight actions as its tools |
+| `rovo:mcp` | The same eight actions as MCP tools, with the same `SKILL.md` for any agent |
 | `llm` (Forge LLM) | Built, but not in this release's manifest, because Forge bills it to the app's developer. Fixed rules tidy and draft notes instead, and Rovo writes and translates with its own AI |
 | `jira:workflowValidator` | The two workflow checks: how it was fixed, and handover signed |
 | Confluence REST | A page for each handover, and known-fix pages found by machine and line label |
