@@ -54,6 +54,22 @@ modules:
       function: privacyReport
       interval: hour
 
+  # ── Rovo skill: how to run a good handover with these actions (same text as skills/vicis-works/SKILL.md) ──
+  rovo:skill:
+    - key: vicis-handover-skill
+      source:
+        dir: skills/vicis-works
+      dependencies:
+        tools:
+            - get-shift-brief
+            - get-carry-overs
+            - get-line-history
+            - take-the-turn
+            - leave-handover-note
+            - draft-handover
+            - format-note
+            - write-up-report
+
   # ── Rovo agent: ask follow-up questions about the handover ──
   rovo:agent:
     - key: vicis-agent
@@ -157,6 +173,8 @@ modules:
         - draft-handover
         - format-note
         - write-up-report
+      skills:
+        - vicis-handover-skill
 
   # ── The same actions, exposed as MCP tools (Best app with Atlassian MCP bonus) ──
   rovo:mcp:
