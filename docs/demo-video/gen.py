@@ -27,7 +27,7 @@ L=[
 (5,'light',.3,"Vicis works with|*AI agents* too.","Vicis works with AI agents too."),
 (5,'unsure',1.5,"But ask an AI agent|to take over the shift|for you...","But ask an AI agent to take over the shift for you..."),
 (5,'certain',.5,"and the app|says *no.*","and the app says no."),
-(5,'certain',.3,"It shows what|a *person*|has to check|and agree to|before taking over.","It shows what a person has to check and agree to before taking over."),
+(5,'certain',.3,"It shows what|a *person*|has to check|and agree to|before taking over.|Other AI agents|can connect too,|over *MCP.*|They get|the *same answer.*","It shows what a person has to check and agree to before taking over. Other AI agents can connect too, over M C P. They get the same answer."),
 (5,'warm',.6,"An AI agent can brief you.|But the app|*records nothing*|until every item|is *confirmed.*|Then a person's name|goes on it.|That's *accountability.*","An AI agent can brief you. But the app records nothing, until every item is confirmed. Then a person's name goes on it. That's accountability."),
 (6,'tired',.6,"At the end|of a long night,|notes get *messy.*|People *mistype,*|and *ramble.*|Workers can either type|or *voice them*|on the app.","At the end of a long night, notes get messy. People mistype, and ramble. Workers can either type, or voice them, on the app."),
 (6,'delight',.5,"Vicis turns them|into a *clear report,*|and nothing is saved|until you say *yes.*","Vicis turns them into a clear report! And nothing is saved, until you say yes."),
@@ -95,7 +95,7 @@ for li,(sc,mood,pause,cap,spoken) in enumerate(L):
     tm=np.interp(pos[:-1],[pos[i] for i in kn]+[pos[-1]],[tm[i] for i in kn]+[D])
     # map caption words to spoken words
     cs=[norm(c[0]) for c in cw];ct=[]
-    map_={'moulder07':'molder','read':'red'} if 'red' in ss else {'moulder07':'molder'}
+    map_={'moulder07':'molder','mcp':'m',**({'read':'red'} if 'red' in ss else {})}
     j=0
     for c in cs:
         c=map_.get(c,c)

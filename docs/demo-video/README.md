@@ -34,3 +34,5 @@ The voice is Supertonic 3's stock "M1" (MIT licence), picked from `voice_samples
 **Phone clip after the video:** `./clip.sh` makes `a/phone-clip.mp4` (9.2 s): a recording of Draft handover on the phone layout, `a/phone-draft-raw.webm`, in a phone frame beside one line of text, with the draft enlarged once it shows. `build.sh` adds it after the main video when it exists, and the mix runs on under it with the tap's click. The recording was made in Chrome signed in to the demo site, emulating a 390×844 phone at 3× (it stays in `a/`, which is not in git).
 
 **Real recordings:** `a/real/*.mp4` were recorded on the demo Jira site on 21 Dec 2026 (ticking the cards and taking over, Vicis asked to take over, rough notes into a report). `recframes.sh` turns them into pictures in `a/rec`; run it once before `film.mjs` (`build.sh` runs it). In `main.js`, `rcd()` matches a recording's own time to the narrator's words.
+
+**Thumbnails:** `thumb.mjs` takes clean frames of the factory scene, `thumb/*.html` are the three designs, and `OUT=folder node thumb/shot.mjs` draws them.

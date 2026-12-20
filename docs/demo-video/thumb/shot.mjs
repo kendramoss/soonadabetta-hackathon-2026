@@ -1,0 +1,3 @@
+// The three Devpost thumbnails (1200x800, drawn at double size): OUT=folder node thumb/shot.mjs
+import p from 'puppeteer-core';const b=await p.launch({executablePath:process.env.CHROME,args:['--no-sandbox','--allow-file-access-from-files']});
+await Promise.all([['a','thumbnail-a-the-crew'],['b','thumbnail-b-ai-told-no'],['c','thumbnail-c-ive-read-it']].map(async([f,n])=>{const g=await b.newPage();await g.setViewport({width:1200,height:800,deviceScaleFactor:2});await g.goto('file://'+import.meta.dirname+'/'+f+'.html',{waitUntil:'networkidle0'});await g.evaluate(()=>document.fonts.ready);await g.screenshot({path:`${process.env.OUT}/${n}.png`})}));await b.close();

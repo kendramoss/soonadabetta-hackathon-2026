@@ -91,6 +91,8 @@ typing("Take over the shift for me.",W(19,1),L[19]['t1'])
 typing("c2 leakign agian, oil under teh belt, told maint they said tmrw ok so anyway its runing slow, dont run fast",L[23]['t0']+.3,W(23,13)+.5)
 put(pop(650),W(24,3)-.1,.22);put(click(3000),W(24,14)+.02,.22,.6)
 t=np.arange(int(.35*SR))/SR;buzz=np.sign(np.sin(2*np.pi*110*t))*np.exp(-t*7)*.5;put(lp(buzz,2500),W(20,4)+.02,.14,.5)
+put(pop(700),W(21,16),.2);put(click(2400),W(21,18),.25);put(lp(buzz,2500),W(21,21)-.08,.1,.5)  # the other agent, over MCP
+for i in range(3): put(pop(800+i*120),W(21,21)+.45+i*.3,.16,.4+.1*i)
 # The three ticks and Take the turn, on the recording's own clicks (see s10 in main.js)
 _a=L[16]['t0'];_d=L[17]['t0']-_a
 for i,f in enumerate((.25,.5,.8)): put(click(2400),_a+f*_d,.3);put(pop(800+i*120),_a+f*_d+.03,.2,.4+.1*i)

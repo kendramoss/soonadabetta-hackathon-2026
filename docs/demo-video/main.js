@@ -381,8 +381,13 @@ function rcd(id,t,k,map,ys,wd){const im=frameOf(k,t,map),c=$('r'+id),s=im.width/
 function place(id,t,wd,a,b){const m=P(t,a,.45)*(b?1-P(t,b,.45):1);$('rw'+id).style.left=(960-wd/2)+(420-(960-wd/2))*m+'px'}
 function s6(t){const a=w(19,1),e=L[19].t1,n0=w(20,4);
  if(t<e+1.05)rcd('6',t,'agent',[[L[18].t0,1.0],[a,1.45],[e-.05,3.3],[e+.1,3.55],[e+.3,4.6],[e+.5,8.4],[e+1.05,8.6]],[[0,[330,1]],[e+.12,[20,1],.35]],700);
- else rcd('6',t,'no',[[e+1.05,.45],[e+1.5,1.4],[e+1.65,1.9],[e+1.75,3.5],[n0-.35,9.1],[n0+.25,10.1],[L[21].t1,12.3]],[[0,[20,1]],[n0-.6,[125,1],.4]],700);
- const n=Q(t,n0-.03,.25);place('6',t,700,n0-.35);$('no').style.opacity=n;$('no').style.transform=`scale(${1.25-.25*n})`}
+ else rcd('6',t,'no',[[e+1.05,.45],[e+1.5,1.4],[e+1.65,1.9],[e+1.75,3.5],[n0-.35,9.1],[n0+.25,10.1],[w(21,13),12.3]],[[0,[20,1]],[n0-.6,[125,1],.4]],700);
+ const n=Q(t,n0-.03,.25);place('6',t,700,n0-.35);$('no').style.opacity=n;$('no').style.transform=`scale(${1.25-.25*n})`;
+ // another AI agent over MCP: the app's real reply, word for word, drawn large enough to read
+ const m0=w(21,14)-.1,m=P(t,m0,.45),on=t>=m0;$('rw6').style.opacity=1-m;if(on)$('no').style.opacity=1-m;$('mcp').style.opacity=m;$('mcp').style.transform=`translateY(${50*(1-m)}px)`;
+ const pop=(i,a)=>{const q=Q(t,a,.35);$(i).style.opacity=q;$(i).style.transform=`translateY(${16*(1-q)}px)`};
+ pop('mq',w(21,16));pop('mt',w(21,18));pop('mr',w(21,21)-.1);[0,1,2].forEach(i=>pop('mi'+i,w(21,21)+.45+i*.3));
+ $('s6src').textContent=on?'The app’s real reply to an outside AI agent over MCP, 21 Dec 2026. Screen redrawn.':'Real recording: Vicis, the app’s AI agent, in Jira. Waiting sped up.'}
 function s10(t,x){$('rw10').style.display=x==2?'none':'block';$('phf').style.display=x==2?'block':'none';
  $('s10src').textContent=x==2?'Real recording: the board on a phone, demo data':'Real recording on the demo Jira site. Name blurred, waiting sped up.';
  if(x==2){const c=$('rp').getContext('2d'),a=L[28].t0;c.drawImage(frameOf('phone',t,[[a+.2,.2],[L[28].t1+.6,4.2]]),0,0,585,1266);$('phf').style.transform=`translateY(${60*(1-O((t-a+.15)/.6))}px) scale(.76)`;return}
