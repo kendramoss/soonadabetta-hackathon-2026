@@ -78,7 +78,7 @@ Supervisors have not tested it yet. That is the next step.
 
 Vicis Works is one Forge app. The Shift Board, the Vicis agent and the MCP tools share the same services (handover, ranking, plant memory, notes and turn), so they always give the same answer.
 
-*Diagram: One set of Forge functions powers the board, the agent and the MCP tools (Vicis Works architecture · 2 sources, 3 shared actions, 3 ways in)*
+*Diagram: One set of Forge functions powers the board, the agent and the MCP tools (Vicis Works architecture · 2 sources, 8 shared actions, 3 ways in)*
 
 - **Forge modules**: `jira:globalPage` (Shift Board, UI Kit), `scheduledTrigger` (every five minutes), jira:issueGlance (Happened before? on each plant issue), `rovo:agent` (Vicis), eight `action` modules (four that read: shift brief, carry-overs, line history, draft the handover; one that formats a note and saves nothing; three that write: leave a handover note, take the turn, write up a report), and `rovo:mcp`, which exposes the same eight actions as MCP tools.
 - **Data**: production lines are Jira components; categories (safety, line down, quality hold, breakdown) are labels; machines are `machine-*` labels. Handovers, notes, the turn record and Plant settings are kept in Forge storage; handovers are also written to Confluence.

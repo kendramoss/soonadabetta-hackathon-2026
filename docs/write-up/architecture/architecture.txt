@@ -200,7 +200,7 @@ The account always comes from Forge's own invocation context, never from what a 
 
 - Write only when asked. Agents preview write-ups and drafts, and post only after the person says yes.
 
-- Nothing is lost quietly. A 21st comment in a shift is refused with a message; a handover too big to store is trimmed with a notice. #165 #115
+- Told, not lost quietly. A 21st comment in a shift is refused with a message; a handover too big to store is trimmed with a notice. #165 #115
 
 - People can leave. When an Atlassian account is closed, its name and ID come off the stored records within about a week. The records stay. #176
 
@@ -224,7 +224,7 @@ From Atlassian's Forge limits, read 12 Dec, against what the demo site uses (13 
 
 | Run time per handover build | 55 s | 3.1 s | 6%
 
-| Memory per call | 512 MB | not measured | not measured
+| Memory per call | 256 MB | not measured | not measured
 
 | Jira API points | 65,000 an hour, shared by every site | 1 per handover build | <1%
 
